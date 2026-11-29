@@ -177,7 +177,7 @@ export function buildWorld(scene: THREE.Object3D): World {
   const p2 = geo.attributes.position;
   const colors = new Float32Array(p2.count * 3);
   const c = new THREE.Color();
-  const grassA = new THREE.Color('#4f9a3f'), grassB = new THREE.Color('#79bf55'), forest = new THREE.Color('#3b7a35');
+  const grassA = new THREE.Color('#4f9440'), grassB = new THREE.Color('#86c25a'), forest = new THREE.Color('#3a7232');
   for (let i = 0; i < p2.count; i += 3) {
     const x = (p2.getX(i) + p2.getX(i + 1) + p2.getX(i + 2)) / 3;
     const y = (p2.getY(i) + p2.getY(i + 1) + p2.getY(i + 2)) / 3;
@@ -194,6 +194,8 @@ export function buildWorld(scene: THREE.Object3D): World {
       c.copy(grassA).lerp(grassB, n);
       if (fbm(x * 0.03 + 50, z * 0.03) > 0.55) c.lerp(forest, 0.6);
     }
+    // Small per-face shade changes give the faceted, hand-made look
+    c.offsetHSL(0, 0, (hash(Math.floor(x * 7), Math.floor(z * 7)) - 0.5) * 0.05);
     for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (i + k) * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -203,8 +205,13 @@ export function buildWorld(scene: THREE.Object3D): World {
   scene.add(terrain);
 
   // ---------- Water ----------
-  const waterMat = new THREE.MeshStandardMaterial({ color: '#2f7fd6', transparent: true, opacity: 0.78, roughness: 0.15, metalness: 0.1 });
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), waterMat);
+  const waterMat = new THREE.MeshStandardMaterial({ color: '#2a6cb0', transparent: true, opacity: 0.82, roughness: 0.06, metalness: 0.3, flatShading: true });
+  waterMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = timeU;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed.z += sin(position.x * 0.35 + uTime * 1.3) * 0.09 + cos(position.y * 0.3 + uTime * 1.1) * 0.09;`);
+  };
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE, 120, 120), waterMat);
   water.rotation.x = -Math.PI / 2;
   water.position.y = WATER_Y;
   scene.add(water);
@@ -230,8 +237,9 @@ export function buildWorld(scene: THREE.Object3D): World {
   const trunks = new THREE.InstancedMesh(trunkGeo, std('#6b4a2b'), MAXT);
   const pineLo = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.04), MAXT);
   const pineHi = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.06), MAXT);
-  const rounds = new THREE.InstancedMesh(roundGeo, windy(std('#ffffff'), 0.08), MAXT);
-  for (const m of [trunks, pineLo, pineHi, rounds]) { m.castShadow = true; m.receiveShadow = true; m.count = 0; }
+  const rounds = new THREE.InstancedMesh(roundGeo, windy(std('#ffffff'), 0.08), MAXT * 3);
+  const pineTop = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.08), MAXT);
+  for (const m of [trunks, pineLo, pineHi, rounds, pineTop]) { m.castShadow = true; m.receiveShadow = true; m.count = 0; }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), E = new THREE.Euler();
   const put = (im: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry: number, col?: THREE.Color) => {
     Q.setFromEuler(E.set(0, ry, 0));
@@ -260,13 +268,17 @@ export function buildWorld(scene: THREE.Object3D): World {
     const tint = new THREE.Color().setHSL(0.27 + rand() * 0.08, 0.5, 0.25 + rand() * 0.1);
     if (rand() < 0.55) {
       put(pineLo, x, y + 1.0 * s, z, 1.4 * s, 1.3 * s, 1.4 * s, ry, tint);
-      put(pineHi, x, y + 2.4 * s, z, 1.0 * s, 1.1 * s, 1.0 * s, ry, tint.clone().offsetHSL(0, 0, 0.05));
+      put(pineHi, x, y + 2.3 * s, z, 1.05 * s, 1.0 * s, 1.05 * s, ry + 0.5, tint.clone().offsetHSL(0, 0, 0.04));
+      put(pineTop, x, y + 3.4 * s, z, 0.7 * s, 0.85 * s, 0.7 * s, ry + 1, tint.clone().offsetHSL(0, 0, 0.08));
     } else {
-      put(rounds, x, y + 1.6 * s, z, 1.4 * s, 1.2 * s, 1.4 * s, ry, tint.clone().offsetHSL(-0.04, 0.1, 0.08));
+      const t2 = tint.clone().offsetHSL(-0.04, 0.1, 0.08);
+      put(rounds, x, y + 1.7 * s, z, 1.35 * s, 1.15 * s, 1.35 * s, ry, t2);
+      put(rounds, x + 0.7 * s, y + 1.35 * s, z + 0.3 * s, 0.9 * s, 0.8 * s, 0.9 * s, ry + 1, t2.clone().offsetHSL(0, 0, -0.04));
+      put(rounds, x - 0.5 * s, y + 2.25 * s, z - 0.4 * s, 0.85 * s, 0.75 * s, 0.85 * s, ry + 2, t2.clone().offsetHSL(0.02, 0, 0.05));
     }
     if (height(x, z) < 2.9) addCircle(x, z, 0.5 * s);
   }
-  scene.add(trunks, pineLo, pineHi, rounds);
+  scene.add(trunks, pineLo, pineHi, rounds, pineTop);
 
   // ---------- Rocks ----------
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), std('#ffffff'), 260);
@@ -289,7 +301,13 @@ export function buildWorld(scene: THREE.Object3D): World {
 
   // ---------- Grass tufts & flowers ----------
   const tuftGeo = new THREE.ConeGeometry(0.08, 0.7, 3).translate(0, 0.35, 0);
-  const tufts = new THREE.InstancedMesh(tuftGeo, windy(std('#ffffff', { roughness: 1 }), 0.25), 7000);
+  {
+    const tp = tuftGeo.attributes.position;
+    const tc = new Float32Array(tp.count * 3);
+    for (let i = 0; i < tp.count; i++) { const k = 0.45 + 0.75 * Math.min(1, tp.getY(i) / 0.7); tc.set([k, k, k * 0.9], i * 3); }
+    tuftGeo.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+  }
+  const tufts = new THREE.InstancedMesh(tuftGeo, windy(std('#ffffff', { roughness: 1, vertexColors: true }), 0.25), 7000);
   tufts.count = 0;
   const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.12, 0), std('#ffffff'), 900);
   flowers.count = 0;

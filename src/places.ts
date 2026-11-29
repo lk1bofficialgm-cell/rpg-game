@@ -119,7 +119,7 @@ export const DUNGEONS: DungeonDef[] = [
 // ---------------------------------------------------------------------
 const std = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.9, ...extra });
-const glowMat = (color: THREE.ColorRepresentation) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
+const glowMat = (color: THREE.ColorRepresentation) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(3), toneMapped: false });
 
 function add(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, mat);
@@ -209,16 +209,25 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
   }
   const M = new THREE.Matrix4();
   const col = new THREE.Color();
-  const floor = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 0.4, TILE), std('#ffffff'), floorTiles.length);
-  floor.receiveShadow = true;
+  // Floors: four worn stone slabs per tile, over a dark grout base
+  const base = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 0.2, TILE), std('#141210'), floorTiles.length);
+  const floor = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE / 2 - 0.09, 0.3, TILE / 2 - 0.09), std('#ffffff', { roughness: 0.8 }), floorTiles.length * 4);
+  floor.receiveShadow = base.receiveShadow = true;
+  const Q = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3(1, 1, 1), E = new THREE.Euler();
   floorTiles.forEach(([c, r], i) => {
     const [x, z] = toW(c, r);
-    M.makeTranslation(x, -0.2, z);
-    floor.setMatrixAt(i, M);
-    col.set(def.floor).offsetHSL(0, 0, (rnd() - 0.5) * 0.06);
-    if (rnd() < 0.15) col.lerp(new THREE.Color(def.moss), 0.35);
-    floor.setColorAt(i, col);
+    M.makeTranslation(x, -0.18, z);
+    base.setMatrixAt(i, M);
+    for (let k = 0; k < 4; k++) {
+      Q.setFromEuler(E.set((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.06, (rnd() - 0.5) * 0.02));
+      M.compose(V.set(x + ((k % 2) - 0.5) * (TILE / 2), -0.16 + rnd() * 0.05, z + (Math.floor(k / 2) - 0.5) * (TILE / 2)), Q, SC);
+      floor.setMatrixAt(i * 4 + k, M);
+      col.set(def.floor).offsetHSL(0, (rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.08);
+      if (rnd() < 0.12) col.lerp(new THREE.Color(def.moss), 0.35);
+      floor.setColorAt(i * 4 + k, col);
+    }
   });
+  group.add(base);
   const WALL_H = 3.2;
   const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, WALL_H, TILE), std('#ffffff'), wallTiles.length);
   walls.castShadow = true;
@@ -237,6 +246,7 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
   const mossMat = std(def.moss, def.id === 'mines' ? { emissive: def.moss, emissiveIntensity: 1.2 } : {});
   const torchFlame = glowMat(def.torch);
   const torches: Dungeon['torches'] = [];
+  const bricks: Array<{ x: number; y: number; z: number; w: number; along: boolean }> = [];
   const DIRS: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   for (const [c, r] of wallTiles) {
     for (const [dc, dr] of DIRS) {
@@ -244,9 +254,12 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
       const [x, z] = toW(c, r);
       const fx = x + dc * (TILE / 2 + 0.02), fz = z + dr * (TILE / 2 + 0.02);
       const along = dc !== 0;
-      for (let k = 1; k < 4; k++) {
-        const line = add(group, new THREE.BoxGeometry(along ? 0.05 : TILE, 0.08, along ? TILE : 0.05), lineMat, fx, k * 0.8, fz);
-        line.castShadow = false;
+      // Brick courses, offset every other row
+      for (let row = 0; row < 3; row++) {
+        const y = 0.55 + row * 1.05;
+        const xs = row % 2 ? [-TILE / 2 + TILE / 8, 0, TILE / 2 - TILE / 8] : [-TILE / 4, TILE / 4];
+        const ws = row % 2 ? [TILE / 4, TILE / 2, TILE / 4] : [TILE / 2, TILE / 2];
+        xs.forEach((o, j) => bricks.push({ x: fx + (along ? 0 : o), y, z: fz + (along ? o : 0), w: ws[j] - 0.1, along }));
       }
       if (rnd() < 0.25) {
         const m = add(group, new THREE.BoxGeometry(along ? 0.06 : 0.3 + rnd(), 0.8 + rnd() * 1.4, along ? 0.3 + rnd() : 0.06), mossMat, fx, 0.5 + rnd() * 0.8, fz + (along ? (rnd() - 0.5) * 2 : 0));
@@ -265,6 +278,19 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
       }
     }
   }
+
+  const brickMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), std('#ffffff', { roughness: 0.95 }), Math.max(1, bricks.length));
+  brickMesh.castShadow = false;
+  brickMesh.receiveShadow = true;
+  bricks.forEach((b, i) => {
+    M.compose(V.set(b.x, b.y + (rnd() - 0.5) * 0.04, b.z), Q.identity(), SC.set(b.along ? 0.14 : b.w, 0.92, b.along ? b.w : 0.14));
+    brickMesh.setMatrixAt(i, M);
+    col.set(def.wall).offsetHSL(0, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.1 + 0.03);
+    brickMesh.setColorAt(i, col);
+  });
+  SC.set(1, 1, 1);
+  group.add(brickMesh);
+  void lineMat;
 
   // Special tiles
   const doors: Dungeon['doors'] = [], cracks: Dungeon['cracks'] = [], spikes: Dungeon['spikes'] = [], keys: Dungeon['keys'] = [];
@@ -420,7 +446,7 @@ export function sealGate() {
 export function loreStone() {
   const g = new THREE.Group();
   add(g, new THREE.BoxGeometry(1.1, 2.4, 0.5), std('#77757e'), 0, 1.2, 0).rotation.z = 0.05;
-  const rune = add(g, new THREE.BoxGeometry(0.5, 0.9, 0.05), new THREE.MeshBasicMaterial({ color: '#7fe3ff', toneMapped: false }), 0, 1.4, 0.27);
+  const rune = add(g, new THREE.BoxGeometry(0.5, 0.9, 0.05), new THREE.MeshBasicMaterial({ color: new THREE.Color('#7fe3ff').multiplyScalar(2.5), toneMapped: false }), 0, 1.4, 0.27);
   rune.add(halo('#7fe3ff', 2));
   return { g, rune };
 }
@@ -431,7 +457,7 @@ export function fountain() {
   add(g, new THREE.CylinderGeometry(2.6, 2.8, 0.7, 12, 1, true), std('#c8c4d0', { side: THREE.DoubleSide }), 0, 0.35, 0);
   add(g, new THREE.CylinderGeometry(2.5, 2.5, 0.1, 12), new THREE.MeshStandardMaterial({ color: '#ff9ce6', emissive: '#ff5ccf', emissiveIntensity: 0.8, transparent: true, opacity: 0.85 }), 0, 0.5, 0);
   add(g, new THREE.CylinderGeometry(0.3, 0.4, 2, 8), std('#d8d4e0'), 0, 1, 0);
-  add(g, new THREE.IcosahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: '#ffd6f5', toneMapped: false }), 0, 2.3, 0).add(halo('#ff8ce0', 4));
+  add(g, new THREE.IcosahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd6f5').multiplyScalar(3), toneMapped: false }), 0, 2.3, 0).add(halo('#ff8ce0', 4));
   return g;
 }
 

@@ -10,11 +10,13 @@ export class Particles {
   private m = new THREE.Matrix4();
   private c = new THREE.Color();
   private readonly max: number;
+  private boost = 1;
   constructor(scene: THREE.Scene, max = 900, glow = true) {
     this.max = max;
     const mat = new THREE.MeshBasicMaterial({
       transparent: true, depthWrite: false, blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: false,
     });
+    this.boost = glow ? 2.5 : 1;
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat, max);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
     this.mesh.frustumCulled = false;
@@ -54,7 +56,7 @@ export class Particles {
       const s = p.size * (0.4 + k * 0.6);
       this.m.makeScale(s, s, s).setPosition(p.x, p.y, p.z);
       this.mesh.setMatrixAt(n, this.m);
-      this.mesh.setColorAt(n, this.c.setRGB(p.r * k, p.g * k, p.b * k));
+      this.mesh.setColorAt(n, this.c.setRGB(p.r * k * this.boost, p.g * k * this.boost, p.b * k * this.boost));
       n++;
     }
     this.mesh.count = n;
@@ -144,6 +146,7 @@ export const sfx = {
   roar: () => { tone(70, 1.2, 'sawtooth', 0.35, 0.6); noise(1.0, 0.5, 200, 0.5, 80); },
   quest: () => [392, 523, 659].forEach((f, i) => tone(f, 0.4, 'triangle', 0.13, 1, i * 0.12)),
   step: () => noise(0.05, 0.05, 300, 1),
+  clang: () => { tone(1400, 0.18, 'square', 0.07, 0.7); tone(2100, 0.12, 'triangle', 0.06); noise(0.1, 0.35, 4000, 2); },
 };
 
 // ---------- Music: a gentle adventure loop, and a tense boss loop ----------

@@ -5,13 +5,20 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#0c1330" />
-    <title>Embervale</title>
+    <title>Embervale RPG</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@600;800&display=swap" rel="stylesheet" />
   </head>
   <body>
     <canvas id="c"></canvas>
+    <div id="loading">
+      <div class="lcard">
+        <div class="ltitle">EMBERVALE</div>
+        <div class="ltrack"><i id="loadbar"></i></div>
+        <div id="loadtext">Summoning the Royal Knight…</div>
+      </div>
+    </div>
     <div id="vignette"></div>
     <div id="floaters"></div>
 
@@ -52,6 +59,7 @@
           <button data-act="fire" aria-label="Fireball">✹</button>
           <button data-act="potion" aria-label="Potion">♥<em id="potbadge">0</em></button>
           <button data-act="talk" id="talkbtn" aria-label="Talk">E</button>
+          <button id="blockbtn" aria-label="Block (hold)">⛨</button>
         </div>
       </div>
     </div>

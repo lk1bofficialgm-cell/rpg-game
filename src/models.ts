@@ -1,10 +1,12 @@
 // Low-poly characters and monsters built from simple shapes.
 import * as THREE from 'three';
+import type { Knight } from './knight';
 
 export interface Model {
   root: THREE.Group;
   mats: THREE.MeshStandardMaterial[];
   parts: Record<string, THREE.Object3D>;
+  anim?: Knight;
 }
 
 function maker() {
@@ -155,8 +157,11 @@ export function slime(color = '#3ec46d'): Model {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const jelly = mat(color, { transparent: true, opacity: 0.85, roughness: 0.2 });
-  const blob = add(body, new THREE.SphereGeometry(0.7, 10, 8), jelly, 0, 0.5, 0);
+  const jelly = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: 0.82, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.1, flatShading: false });
+  jelly.userData.baseEmissive = jelly.emissive.clone();
+  jelly.userData.baseIntensity = 1;
+  mats.push(jelly);
+  const blob = add(body, new THREE.SphereGeometry(0.7, 28, 20), jelly, 0, 0.5, 0);
   blob.scale.set(1, 0.78, 1);
   add(body, new THREE.IcosahedronGeometry(0.28, 0), mat(new THREE.Color(color).multiplyScalar(0.6)), 0, 0.45, 0);
   const eye = mat('#111');

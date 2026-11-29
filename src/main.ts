@@ -2,7 +2,14 @@ import './style.css';
 import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
 import { DUNGEONS, TILE, buildDungeon, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
-import { chest, goblin, humanoid, knight, marker, skeleton, slime, tint, warden, wolf, type Model } from './models';
+import { chest, marker, slime, tint, warden, wolf, type Model } from './models';
+import { Knight, PALETTES, loadKnight } from './knight';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Particles, audioStart, isMuted, musicTick, setMusic, sfx, toggleMute } from './fx';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -25,14 +32,62 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.95;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog('#9fd3f2', 55, 185);
 scene.background = new THREE.Color('#9fd3f2');
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 700);
+// Reflections for the knight's steel and gold
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.7;
+
+// Post-processing: bloom for glowing things, then a soft cinematic grade
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 0 : 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.5, 1.15);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.38 }, uSat: { value: 1.16 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      c.rgb = mix(vec3(l), c.rgb, uSat);
+      c.rgb = (c.rgb - 0.5) * 1.05 + 0.5;
+      float d = distance(vUv, vec2(0.5));
+      c.rgb *= 1.0 - uVig * smoothstep(0.3, 0.85, d);
+      gl_FragColor = c;
+    }`,
+});
+composer.addPass(grade);
+
+// Gradient sky with a sun
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color('#3f86d8') }, horizon: { value: new THREE.Color('#bfe3f7') }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunColor: { value: new THREE.Color('#fff2d0') } },
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; varying vec3 vDir;
+    void main(){
+      float h = max(vDir.y, 0.0);
+      vec3 col = mix(horizon, top, pow(h, 0.55));
+      if (vDir.y < 0.0) col = horizon * 0.9;
+      float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+      col += sunColor * (pow(s, 900.0) * 3.0 + pow(s, 12.0) * 0.25);
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+});
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 16), skyMat);
+skyDome.renderOrder = -1;
+scene.add(skyDome);
+
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
+  composer.setSize(innerWidth, innerHeight);
+  bloom.resolution.set(innerWidth / 2, innerHeight / 2);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 70 : 55;
   camera.updateProjectionMatrix();
@@ -56,6 +111,14 @@ scene.add(hemi, sun, sun.target, villageLight, bossLight, fireLight);
 const outdoor = new THREE.Group();
 scene.add(outdoor);
 const world = buildWorld(outdoor);
+
+// Load the Royal Knight (the player, and the base for other knights)
+const knightAsset = await loadKnight((k) => { $('loadbar').style.width = `${Math.round(k * 100)}%`; }).catch((err) => {
+  $('loadtext').textContent = 'Could not load the knight model. Please refresh the page.';
+  throw err;
+});
+$('loading').classList.add('done');
+const knightModel = (palette: string, scale: number) => new Knight(knightAsset, PALETTES[palette], scale).asModel();
 
 // The level the player is in decides what is solid and where the ground is.
 const outdoorLevel: Level = {
@@ -89,27 +152,32 @@ const P = {
   hp: 100, maxHp: 100, mp: 50, maxMp: 50, st: 100, maxSt: 100,
   lvl: 1, xp: 0, gold: 0, potions: 3, baseAtk: 12, sword: 0, keys: 0,
   state: 'idle' as PState, t: 0, combo: 0, queued: false, lastAttack: -10, hitDone: false,
-  iframes: 0, rollX: 0, rollZ: 0, castCd: 0, stDelay: 0, phase: 0, speed: 0, kbx: 0, kbz: 0,
+  iframes: 0, rollX: 0, rollZ: 0, castCd: 0, stDelay: 0, phase: 0, speed: 0, kbx: 0, kbz: 0, blocking: false,
 };
 const atk = () => P.baseAtk + SWORDS[P.sword].atk;
 const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1));
 
-const hero = knight();
-hero.parts.armR.rotation.order = 'YXZ';
+const heroK = new Knight(knightAsset, PALETTES.hero, 0.9);
+const hero = heroK.asModel();
 scene.add(hero.root);
-const trailMat = new THREE.MeshBasicMaterial({ color: '#cfefff', transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
-const trail = new THREE.Mesh(new THREE.RingGeometry(0.8, 2.3, 20, 1, 0.37, 2.4).rotateX(Math.PI / 2), trailMat);
-trail.position.y = 1.15;
+const trailMat = new THREE.MeshBasicMaterial({ color: '#cfefff', transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+const trail = new THREE.Mesh(new THREE.RingGeometry(0.8, 2.4, 24, 1, 0.37, 2.4).rotateX(Math.PI / 2), trailMat);
+trail.position.y = 1.25;
 hero.root.add(trail);
+const spinMat = trailMat.clone();
+const spinRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 3.1, 48, 1, 0, Math.PI * 1.6).rotateX(Math.PI / 2), spinMat);
+spinRing.position.y = 1.2;
+hero.root.add(spinRing);
 
 function setSwordGlow() {
-  const blade = (hero.parts.blade as THREE.Mesh).material as THREE.MeshStandardMaterial;
+  const blade = heroK.byName.get('blade')!;
   const g = SWORDS[P.sword].glow;
   blade.userData.baseEmissive = new THREE.Color(g);
   blade.userData.baseIntensity = g === '#000000' ? 0 : 1.6;
   blade.emissive.set(g);
   blade.emissiveIntensity = blade.userData.baseIntensity;
   trailMat.color.set(g === '#000000' ? '#cfefff' : g);
+  spinMat.color.copy(trailMat.color);
 }
 
 // =====================================================================
@@ -141,26 +209,26 @@ function hurtFlash() { vignette.classList.remove('hit'); void vignette.offsetWid
 // Enemies
 // =====================================================================
 interface EType {
-  name: string; kind: 'slime' | 'wolf' | 'humanoid' | 'big'; hp: number; dmg: number; speed: number; range: number;
+  name: string; kind: 'slime' | 'wolf' | 'knight' | 'big'; hp: number; dmg: number; speed: number; range: number;
   windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean;
 }
 const TYPES: Record<string, EType> = {
   slime: { name: 'Slime', kind: 'slime', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => slime() },
   caveSlime: { name: 'Cave Slime', kind: 'slime', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => slime('#9a5ce0') },
   wolf: { name: 'Grey Wolf', kind: 'wolf', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: wolf },
-  goblin: { name: 'Goblin', kind: 'humanoid', hp: 66, dmg: 16, speed: 3.5, range: 2.0, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.55, aggro: 12, lunge: 0, make: goblin },
-  skeleton: { name: 'Skeleton', kind: 'humanoid', hp: 58, dmg: 14, speed: 3.6, range: 2.1, windup: 0.55, cd: 1.2, xp: 24, gold: 10, r: 0.5, aggro: 10, lunge: 3, make: () => skeleton() },
+  goblin: { name: 'Brigand', kind: 'knight', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => knightModel('brigand', 0.86) },
+  skeleton: { name: 'Cursed Knight', kind: 'knight', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => knightModel('cursed', 0.9) },
   boneKnight: {
-    name: 'The Bone Knight', kind: 'humanoid', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,
-    make: () => skeleton({ scale: 1.8, helmet: true, armor: '#6a6a78', eyes: '#ff4a3a' }),
+    name: 'The Bone Knight', kind: 'knight', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,
+    make: () => knightModel('boneKnight', 1.5),
   },
   sentinel: {
     name: 'The Stone Sentinel', kind: 'big', hp: 700, dmg: 28, speed: 2.4, range: 3.4, windup: 0.9, cd: 1.3, xp: 220, gold: 120, r: 1.5, aggro: 14, lunge: 0, boss: true,
     make: () => { const m = warden(); m.root.scale.setScalar(0.55); return m; },
   },
   guardian: {
-    name: 'The Vault Guardian', kind: 'humanoid', hp: 850, dmg: 30, speed: 3.8, range: 3.2, windup: 0.65, cd: 1.0, xp: 320, gold: 150, r: 1.1, aggro: 13, lunge: 9, boss: true,
-    make: () => skeleton({ scale: 2, helmet: true, armor: '#3e3e66', eyes: '#b18cff' }),
+    name: 'The Vault Guardian', kind: 'knight', hp: 850, dmg: 30, speed: 3.8, range: 3.2, windup: 0.65, cd: 1.0, xp: 320, gold: 150, r: 1.1, aggro: 13, lunge: 9, boss: true,
+    make: () => knightModel('guardian', 1.65),
   },
 };
 interface Zone { x: number; z: number; r: number; types: string[]; max: number; timer: number }
@@ -257,10 +325,16 @@ function updateEnemy(e: Enemy, dt: number) {
   e.t += dt;
   e.flash = Math.max(0, e.flash - dt);
   if (e.state === 'dead') {
-    const s = Math.max(0.01, 1 - e.t * 1.4) * e.base;
-    e.m.root.scale.setScalar(s);
-    e.m.root.rotation.z = e.t * 2;
-    if (e.t > 0.8) {
+    if (e.m.anim) {
+      e.m.anim.play('Kneel', { once: true, speed: 1.6, fade: 0.1 });
+      e.m.anim.update(dt);
+      e.m.root.position.y = e.y - Math.max(0, e.t - 0.6) * 2.2;
+    } else {
+      const s = Math.max(0.01, 1 - e.t * 1.4) * e.base;
+      e.m.root.scale.setScalar(s);
+      e.m.root.rotation.z = e.t * 2;
+    }
+    if (e.t > (e.m.anim ? 1.5 : 0.8)) {
       scene.remove(e.m.root);
       enemies.splice(enemies.indexOf(e), 1);
     }
@@ -283,7 +357,11 @@ function updateEnemy(e: Enemy, dt: number) {
     case 'chase':
       if (!alive || d > 30 || Math.hypot(e.x - e.zone.x, e.z - e.zone.z) > e.zone.r + 26) { e.state = 'wander'; e.wx = e.zone.x; e.wz = e.zone.z; break; }
       e.face = angLerp(e.face, toP, 1 - Math.exp(-dt * 10));
-      if (d < T.range + 0.2) { e.state = 'windup'; e.t = 0; break; }
+      if (d < T.range + 0.2) {
+        e.state = 'windup'; e.t = 0;
+        e.m.anim?.play('Slash', { restart: true, once: true, speed: (0.42 * 1.7) / T.windup, fade: 0.08 });
+        break;
+      }
       mx = dx; mz = dz; spd = T.speed;
       break;
     case 'windup':
@@ -362,6 +440,16 @@ function updateEnemy(e: Enemy, dt: number) {
     else if (e.state === 'strike') arm = -2.6 + ease(e.t / 0.12) * 3;
     p.armL.rotation.x = arm; p.armR.rotation.x = arm;
     if (e.state === 'strike' && e.t < dt * 1.5) { sfx.boom(); shake = Math.max(shake, 0.4); dust.ring(e.x + Math.sin(e.face) * 2, 0.2, e.z + Math.cos(e.face) * 2, '#9a8f80', 20, 6, 0.25, 0.5); }
+  } else if (T.kind === 'knight' && e.m.anim) {
+    const k = e.m.anim;
+    const busy = e.state === 'windup' || e.state === 'strike' || (e.state === 'recover' && e.t < 0.45);
+    if (!busy) {
+      if (e.state === 'hurt') k.play('Block', { speed: 2.5, fade: 0.06 });
+      else if (moving > 3) k.play('Run', { speed: clamp(moving / 6, 0.7, 1.5), fade: 0.2 });
+      else if (moving > 0.3) k.play('Walk', { speed: clamp(moving / 2.4, 0.6, 1.6), fade: 0.2 });
+      else k.play('Idle', { fade: 0.3 });
+    }
+    k.update(dt);
   } else {
     const s = Math.min(1, moving / 2);
     p.legL.rotation.x = Math.sin(e.phase * 1.4) * 0.8 * s;
@@ -387,7 +475,7 @@ function updateEnemy(e: Enemy, dt: number) {
   }
   const show = (e.hp < T.hp || e.state !== 'wander') && d < 30;
   if (show) {
-    const [sx, sy, vis] = project(e.x, e.y + (T.kind === 'slime' ? 1.6 : 2.3), e.z);
+    const [sx, sy, vis] = project(e.x, e.y + (T.kind === 'slime' ? 1.6 : T.kind === 'knight' ? 2.7 * e.base : 2.3), e.z);
     e.bar.style.display = vis ? 'block' : 'none';
     e.bar.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
     (e.bar.firstChild as HTMLElement).style.width = `${(Math.max(0, e.hp) / T.hp) * 100}%`;
@@ -721,17 +809,19 @@ function startSwing() {
   P.hitDone = false;
   const t = nearestEnemy(4.5);
   if (t) P.face = Math.atan2(t.x - P.x, t.z - P.z);
+  heroK.play(P.combo === 2 ? 'Spin' : 'Slash', { restart: true, once: true, speed: P.combo === 2 ? 2.6 : 2.8, fade: 0.06 });
   sfx.swing();
 }
 function swingHit() {
   const fx = Math.sin(P.face), fz = Math.cos(P.face);
-  const mult = P.combo === 2 ? 1.7 : 1;
-  const reach = P.combo === 2 ? 2.7 : 2.4;
+  const mult = P.combo === 2 ? 1.6 : 1;
+  const reach = P.combo === 2 ? 3.0 : 2.5;
+  const spin = P.combo === 2;
   let any = false;
   for (const e of enemies) {
     if (e.state === 'dead') continue;
     const dx = e.x - P.x, dz = e.z - P.z, d = Math.hypot(dx, dz);
-    if (d < reach + e.T.r && ((dx * fx + dz * fz) / (d || 1) > 0.2 || d < 1)) {
+    if (d < reach + e.T.r && (spin || (dx * fx + dz * fz) / (d || 1) > 0.2 || d < 1)) {
       const crit = Math.random() < 0.15;
       const dmg = Math.round(atk() * mult * rand(0.9, 1.1) * (crit ? 1.8 : 1));
       damageEnemy(e, dmg, crit, dx, dz, P.combo === 2 ? 11 : 7);
@@ -740,7 +830,7 @@ function swingHit() {
   }
   if (!B.beaten) {
     const dx = B.x - P.x, dz = B.z - P.z, d = Math.hypot(dx, dz);
-    if (d < reach + 2.2 && (dx * fx + dz * fz) / (d || 1) > 0.2) {
+    if (d < reach + 2.2 && (spin || (dx * fx + dz * fz) / (d || 1) > 0.2)) {
       const crit = Math.random() < 0.15;
       damageBoss(Math.round(atk() * mult * rand(0.9, 1.1) * (crit ? 1.8 : 1)), crit);
       any = true;
@@ -765,7 +855,7 @@ function roll() {
 }
 interface Fireball { mesh: THREE.Mesh; x: number; y: number; z: number; vx: number; vz: number; life: number }
 const fireballs: Fireball[] = [];
-const fireMat = new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false });
+const fireMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb347').multiplyScalar(3), toneMapped: false });
 function fire() {
   if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.castCd > 0) return;
   if (P.mp < 12) { floatText('Not enough MP', P.x, P.y + 2.4, P.z, 'info'); return; }
@@ -775,6 +865,7 @@ function fire() {
   if (t) P.face = Math.atan2(t.x - P.x, t.z - P.z);
   P.state = 'cast';
   P.t = 0;
+  heroK.play('WarCry', { restart: true, once: true, speed: 3, fade: 0.08 });
   const fx = Math.sin(P.face), fz = Math.cos(P.face);
   const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 1), fireMat);
   scene.add(mesh);
@@ -812,6 +903,25 @@ function drinkPotion() {
 }
 function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8) {
   if (P.iframes > 0 || P.state === 'dead' || mode !== 'play') return;
+  if (P.blocking && P.state === 'idle') {
+    const fx = Math.sin(P.face), fz = Math.cos(P.face);
+    const dx = sx - P.x, dz = sz - P.z, d = Math.hypot(dx, dz) || 1;
+    if ((dx * fx + dz * fz) / d > 0.15) {
+      P.st = Math.max(0, P.st - (10 + dmg * 0.6));
+      P.stDelay = 0.9;
+      sfx.clang();
+      sparks.burst(P.x + fx * 0.8, P.y + 1.3, P.z + fz * 0.8, '#ffd23f', 18, 6, 0.08, 0.35);
+      floatText('Blocked', P.x, P.y + 2.6, P.z, 'info');
+      P.kbx = -fx * 4; P.kbz = -fz * 4;
+      shake = Math.max(shake, 0.15);
+      dmg = Math.round(dmg * 0.15);
+      if (dmg <= 0) return;
+      P.hp -= dmg;
+      floatText(String(dmg), P.x, P.y + 2.2, P.z, 'hurt');
+      if (P.hp <= 0) { P.hp = 0; P.state = 'dead'; P.t = 0; setTimeout(showDeath, 1800); }
+      return;
+    }
+  }
   P.hp -= dmg;
   P.iframes = 0.6;
   shake = Math.max(shake, 0.35);
@@ -831,6 +941,7 @@ function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8) {
 
 // Input direction in world space (from keys + joystick, relative to camera)
 const keys = new Set<string>();
+let blockHeld = false;
 const stick = { x: 0, y: 0 };
 function moveDir(): [number, number] {
   let f = 0, r = 0;
@@ -858,16 +969,18 @@ function updatePlayer(dt: number) {
 
   switch (P.state) {
     case 'idle': {
-      const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1);
+      P.blocking = (keys.has('KeyQ') || blockHeld) && P.st > 1 && mode === 'play';
+      const sprint = !P.blocking && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+      const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1) * (P.blocking ? 0.35 : 1);
+      if (P.blocking) { P.st = Math.max(0, P.st - 6 * dt); P.stDelay = 0.5; }
       if (sprint && il > 0.1) { P.st = Math.max(0, P.st - 18 * dt); P.stDelay = 0.4; }
       vx = ix * sp; vz = iz * sp;
       if (il > 0.1) P.face = angLerp(P.face, Math.atan2(ix, iz), 1 - Math.exp(-dt * 14));
       break;
     }
     case 'attack': {
-      const dur = P.combo === 2 ? 0.5 : 0.36;
-      const hitAt = P.combo === 2 ? 0.22 : 0.12;
+      const dur = P.combo === 2 ? 0.74 : 0.5;
+      const hitAt = P.combo === 2 ? 0.34 : 0.22;
       const push = P.t < hitAt + 0.05 ? 3 : 0;
       vx = Math.sin(P.face) * push; vz = Math.cos(P.face) * push;
       if (!P.hitDone && P.t >= hitAt) { P.hitDone = true; swingHit(); }
@@ -886,7 +999,7 @@ function updatePlayer(dt: number) {
       break;
     }
     case 'cast':
-      if (P.t > 0.3) P.state = 'idle';
+      if (P.t > 0.45) P.state = 'idle';
       break;
     case 'hurt':
       if (P.t > 0.28) P.state = 'idle';
@@ -914,49 +1027,44 @@ function pushOut(x: number, z: number, r: number) {
 }
 
 function animateHero(dt: number) {
-  const p = hero.parts;
-  const sw = Math.min(1, P.speed / 6.5);
-  P.phase += dt * (4 + P.speed * 1.3);
   hero.root.position.set(P.x, P.y, P.z);
   hero.root.rotation.y = P.face;
-  p.body.rotation.set(0, 0, 0);
-  p.body.position.set(0, Math.abs(Math.sin(P.phase)) * 0.08 * sw, 0);
-  p.torso.rotation.set(0, 0, 0);
-  p.legL.rotation.x = Math.sin(P.phase) * 0.8 * sw;
-  p.legR.rotation.x = -Math.sin(P.phase) * 0.8 * sw;
-  p.armL.rotation.set(-Math.sin(P.phase) * 0.6 * sw, 0, 0);
-  p.armR.rotation.set(Math.sin(P.phase) * 0.5 * sw - 0.25, 0, 0);
-  const cape = hero.root.userData.cape as THREE.Object3D;
-  cape.rotation.x = 0.1 + sw * 0.6 + Math.sin(time * 7) * 0.06 * (0.3 + sw);
-  trailMat.opacity = Math.max(0, trailMat.opacity - dt * 6);
-
-  if (P.state === 'attack') {
-    const dur = P.combo === 2 ? 0.5 : 0.36;
-    const k = ease(P.t / (dur * 0.6));
-    if (P.combo === 0) { p.armR.rotation.set(-1.5, 1.4 - k * 2.8, 0); p.torso.rotation.y = 0.5 - k; }
-    else if (P.combo === 1) { p.armR.rotation.set(-1.5, -1.4 + k * 2.8, 0); p.torso.rotation.y = -0.5 + k; }
-    else { p.armR.rotation.set(-3.1 + k * 2.6, 0, 0); p.torso.rotation.x = -0.15 + k * 0.4; }
-    p.legL.rotation.x = 0.4; p.legR.rotation.x = -0.3;
-    if (P.t > dur * 0.15 && P.t < dur * 0.55) {
-      trailMat.opacity = 0.75;
-      trail.rotation.set(0, 0, P.combo === 2 ? Math.PI / 2 : 0);
-      trail.scale.set(P.combo === 1 ? -1 : 1, 1, 1);
+  heroK.model.rotation.x = 0;
+  trailMat.opacity = Math.max(0, trailMat.opacity - dt * 5);
+  spinMat.opacity = Math.max(0, spinMat.opacity - dt * 4);
+  switch (P.state) {
+    case 'idle':
+      if (P.blocking) {
+        heroK.play('Block', { fade: 0.1 });
+        const a = heroK.action('Block');
+        if (a && a.time > 0.5) a.time = 0.5;
+      } else if (P.speed > 3.8) heroK.play('Run', { speed: clamp(P.speed / 7, 0.8, 1.7), fade: 0.18 });
+      else if (P.speed > 0.4) heroK.play('Walk', { speed: clamp(P.speed / 2.4, 0.6, 1.8), fade: 0.18 });
+      else heroK.play('Idle', { fade: 0.25 });
+      break;
+    case 'attack': {
+      const dur = P.combo === 2 ? 0.74 : 0.5;
+      if (P.combo < 2 && P.t > dur * 0.3 && P.t < dur * 0.6) {
+        trailMat.opacity = 0.7;
+        trail.rotation.set(0, 0, 0);
+        trail.scale.set(P.combo === 1 ? -1 : 1, 1, 1);
+      }
+      if (P.combo === 2 && P.t > dur * 0.25 && P.t < dur * 0.75) { spinMat.opacity = 0.6; spinRing.rotation.y -= dt * 16; }
+      break;
     }
-  } else if (P.state === 'roll') {
-    const a = Math.min(1, P.t / 0.45) * Math.PI * 2;
-    p.body.rotation.x = a;
-    p.body.position.set(0, 0.7 - 0.7 * Math.cos(a) - 0.2, -0.7 * Math.sin(a));
-    p.legL.rotation.x = -1.2; p.legR.rotation.x = -1.2;
-  } else if (P.state === 'cast') {
-    p.armR.rotation.set(-1.6, 0, 0);
-    p.armL.rotation.set(-1.6, 0, 0);
-  } else if (P.state === 'hurt') {
-    p.torso.rotation.x = -0.35;
-  } else if (P.state === 'dead') {
-    const k = ease(P.t * 2);
-    p.body.rotation.x = -Math.PI / 2 * k;
-    p.body.position.y = 0.25 * k;
+    case 'roll':
+      heroK.play('Run', { speed: 2.3, fade: 0.06 });
+      heroK.model.rotation.x = 0.35;
+      if (Math.random() < 0.6) dust.burst(P.x, P.y + 0.2, P.z, '#c8b48a', 1, 1.5, 0.15, 0.4, -1, 0.5);
+      break;
+    case 'hurt':
+      heroK.play('Block', { speed: 2.5, fade: 0.06 });
+      break;
+    case 'dead':
+      heroK.play('Kneel', { once: true, speed: 1.3, fade: 0.2 });
+      break;
   }
+  heroK.update(dt);
   const blink = P.iframes > 0 && P.state !== 'roll' && Math.floor(time * 20) % 2 === 0;
   hero.root.visible = !blink;
 }
@@ -969,6 +1077,8 @@ interface NPC { id: string; name: string; m: Model; x: number; z: number; face: 
 const npcs: NPC[] = [];
 function addNPC(id: string, name: string, m: Model, x: number, z: number, face: number, talk: () => Dialog, wander = false) {
   scene.add(m.root);
+  m.anim?.play('Idle');
+  m.anim?.mixer.setTime(Math.random() * 3);
   const mark = marker('!', '#ffd23f');
   mark.visible = false;
   scene.add(mark);
@@ -978,16 +1088,7 @@ const npcById = (id: string) => npcs.find((n) => n.id === id)!;
 
 let stage = 0, kills = 0, killsAtStage = 0, playTime = 0;
 
-const elder = humanoid({ shirt: '#6a4c93', pants: '#4a3a6a', hair: '#dddddd', beard: '#eeeeee', hat: 'wizard', hatColor: '#4a3a6a' });
-{
-  const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.9, 6), new THREE.MeshStandardMaterial({ color: '#6b4a2b', flatShading: true }));
-  staff.position.set(0, -0.3, 0.1);
-  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), new THREE.MeshStandardMaterial({ color: '#7fd3ff', emissive: '#3fb3ff', emissiveIntensity: 1.5 }));
-  gem.position.y = 1.0;
-  staff.add(gem);
-  elder.parts.armR.add(staff);
-  elder.parts.armR.rotation.x = -0.5;
-}
+const elder = knightModel('elder', 0.92);
 addNPC('elder', 'Elder Maren', elder, -3.2, 74.5, Math.PI * 0.75, () => {
   const E = 'Elder Maren';
   if (stage === 0) return {
@@ -1013,11 +1114,11 @@ addNPC('elder', 'Elder Maren', elder, -3.2, 74.5, Math.PI * 0.75, () => {
   if (stage < 7) return { name: E, lines: ['The shards will open the Seal. The Warden waits beyond it.', 'When it slams the ground, leave the red circle! When it glows, roll!'] };
   return { name: E, lines: ['The Warden sleeps once more. The whole valley sings your name, hero!', `They say there are still secrets out there. You have found ${secretCount()} of ${SECRET_TOTAL}.`] };
 });
-addNPC('healer', 'Healer Lysa', humanoid({ shirt: '#f0f0f0', pants: '#d0d0e0', hair: '#c0392b', hat: 'hood', hatColor: '#e8e8f0' }), 9.5, 70.5, Math.PI, () => ({
+addNPC('healer', 'Healer Lysa', knightModel('healer', 0.88), 9.5, 70.5, Math.PI, () => ({
   name: 'Healer Lysa', lines: ['Hold still... let the light mend you.', 'Your HP and MP are fully restored!'],
   onEnd: () => { P.hp = P.maxHp; P.mp = P.maxMp; sfx.heal(); sparks.burst(P.x, P.y + 1, P.z, '#5dff8a', 30, 3, 0.1, 1, -1, 3); },
 }));
-addNPC('shop', 'Pip the Merchant', humanoid({ shirt: '#2e8b57', pants: '#4a3420', hair: '#5a3a1a', apron: '#f0e0c0' }), -6.5, 83.5, Math.PI, () => {
+addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88), -6.5, 83.5, Math.PI, () => {
   const shop = (): Dialog => ({
     name: 'Pip the Merchant', lines: [`Potions! Fresh potions! You have ${P.gold} gold and ${P.potions} potions.`],
     choices: [
@@ -1033,7 +1134,7 @@ addNPC('shop', 'Pip the Merchant', humanoid({ shirt: '#2e8b57', pants: '#4a3420'
   };
   return shop();
 });
-addNPC('smith', 'Bram the Blacksmith', humanoid({ shirt: '#8a5a3a', pants: '#3a3a3a', hair: '#2c1a0a', beard: '#2c1a0a', apron: '#4a3a2a', scale: 1.1 }), 4.8, 81.6, Math.PI * 0.8, () => {
+addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0), 4.8, 81.6, Math.PI * 0.8, () => {
   const next = SWORDS[P.sword + 1];
   if (!next) return { name: 'Bram the Blacksmith', lines: ['That Starfall Edge is the finest blade I ever made. Go make it sing!'] };
   return {
@@ -1055,12 +1156,12 @@ addNPC('smith', 'Bram the Blacksmith', humanoid({ shirt: '#8a5a3a', pants: '#3a3
     ],
   };
 });
-addNPC('guard', 'Guard Tomas', humanoid({ shirt: '#7f8c8d', pants: '#34495e', hat: 'helmet', hatColor: '#95a5a6' }), 4.6, 32, Math.PI, () => ({
+addNPC('guard', 'Guard Tomas', knightModel('guard', 0.92), 4.6, 32, Math.PI, () => ({
   name: 'Guard Tomas', lines: P.lvl < 4
     ? ['Across this bridge the goblins get nasty.', `You're level ${P.lvl}. I'd train to at least level 4 before heading into the mines.`]
     : ['You look ready for anything.', 'The crypt is in the western woods, the mines are in the eastern hills. Bring torches. Well, you have a lantern. Good.'],
 }));
-addNPC('kid', 'Wren', humanoid({ shirt: '#e67e22', pants: '#2c3e50', hair: '#f1c40f', scale: 0.7 }), 3, 76, 0, () => ({
+addNPC('kid', 'Wren', knightModel('kid', 0.6), 3, 76, 0, () => ({
   name: 'Wren', lines: [
     ['There is a giant cracked boulder in the north-west woods, near the mountains.', 'Grandpa says fire makes rocks go BOOM.'],
     ['Have you seen the glowing stones? They tell old stories if you read them.', 'I found one by the south road!'],
@@ -1598,7 +1699,7 @@ function updateNPCs(dt: number) {
       }
       const dx = n.tx - n.x, dz = n.tz - n.z, d = Math.hypot(dx, dz);
       if (d > 0.3) {
-        const p = { x: n.x + (dx / d) * 2.2 * dt, z: n.z + (dz / d) * 2.2 * dt };
+        const p = { x: n.x + (dx / d) * 3.2 * dt, z: n.z + (dz / d) * 3.2 * dt };
         collide(p, 0.3);
         n.x = p.x; n.z = p.z;
         n.face = angLerp(n.face, Math.atan2(dx, dz), 1 - Math.exp(-dt * 8));
@@ -1611,12 +1712,12 @@ function updateNPCs(dt: number) {
     const y = groundY(n.x, n.z);
     n.m.root.position.set(n.x, y, n.z);
     n.m.root.rotation.y = n.face;
-    const p = n.m.parts;
-    p.legL.rotation.x = moving ? Math.sin(n.phase) * 0.7 : 0;
-    p.legR.rotation.x = moving ? -Math.sin(n.phase) * 0.7 : 0;
-    p.torso.position.y = 0.78 + Math.sin(n.phase) * 0.015;
-    p.head.rotation.z = n === talkingTo ? Math.sin(time * 6) * 0.06 : 0;
-    n.mark.position.set(n.x, y + 2.9 * n.m.root.scale.y + Math.sin(time * 3) * 0.12, n.z);
+    const k = n.m.anim;
+    if (k) {
+      k.play(moving ? (n.wander ? 'Run' : 'Walk') : 'Idle', { speed: moving ? 1 : 1, fade: 0.25 });
+      k.update(dt);
+    }
+    n.mark.position.set(n.x, y + 3.0 * n.m.root.scale.y + Math.sin(time * 3) * 0.12, n.z);
   }
 }
 
@@ -1698,8 +1799,8 @@ function showTitle() {
 }
 function controlsHTML() {
   const rows = mobile
-    ? [['Left stick', 'Move'], ['Drag screen', 'Camera'], ['⚔', 'Sword combo'], ['⤳', 'Dodge roll'], ['✹', 'Fireball'], ['♥', 'Potion'], ['E', 'Talk, open, enter'], ['☰', 'Menu']]
-    : [['WASD', 'Move'], ['Shift', 'Sprint'], ['Click / J', 'Sword combo'], ['Space', 'Dodge roll'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
+    ? [['Left stick', 'Move'], ['Drag screen', 'Camera'], ['⚔', 'Sword combo'], ['⛨ (hold)', 'Block'], ['⤳', 'Dodge dash'], ['✹', 'Fireball'], ['♥', 'Potion'], ['E', 'Talk, open, enter'], ['☰', 'Menu']]
+    : [['WASD', 'Move'], ['Shift', 'Sprint'], ['Click / J', 'Sword combo (3rd hit spins)'], ['Hold Q', 'Block with shield'], ['Space', 'Dodge dash'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
   return `<div class="keys">${rows.map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div>`;
 }
 function startGame(s: Record<string, unknown> | null) {
@@ -1910,6 +2011,9 @@ const stickEnd = (e: PointerEvent) => { if (e.pointerId !== stickId) return; sti
 stickEl.addEventListener('pointerup', stickEnd);
 stickEl.addEventListener('pointercancel', stickEnd);
 const ACTIONS: Record<string, () => void> = { attack, roll, fire, potion: drinkPotion, talk: () => (mode === 'dialog' ? advance() : interact()) };
+const blockBtn = $('blockbtn');
+blockBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); blockBtn.setPointerCapture(e.pointerId); blockHeld = true; });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) blockBtn.addEventListener(ev, () => { blockHeld = false; });
 document.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => {
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); audioStart(); ACTIONS[b.dataset.act!](); });
 });
@@ -2074,8 +2178,13 @@ function updateSky(dt: number) {
     });
     for (const t of d.torches) t.flame.scale.setScalar(1 + Math.sin(time * 15 + t.x * 3) * 0.15);
     if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
+    skyDome.visible = false;
+    scene.environmentIntensity = 0.3;
+    grade.uniforms.uVig.value = 0.55;
     return;
   }
+  skyDome.visible = true;
+  grade.uniforms.uVig.value = 0.38;
   fog.near = 55; fog.far = 185;
   for (const l of torchLights) l.intensity = 0;
   let elev: number;
@@ -2087,13 +2196,18 @@ function updateSky(dt: number) {
   tmpC.copy(skyNight).lerp(skyDay, day).lerp(skyDusk, dusk * day + dusk * 0.3 * night);
   (scene.background as THREE.Color).copy(tmpC);
   scene.fog!.color.copy(tmpC);
+  skyMat.uniforms.horizon.value.copy(tmpC);
+  skyMat.uniforms.top.value.set('#06091c').lerp(new THREE.Color('#3a7ed6'), day).lerp(new THREE.Color('#5a5aa0'), dusk * 0.4);
+  scene.environmentIntensity = 0.18 + 0.4 * day;
   const ang = dayT < 0.7 ? (dayT / 0.7) * Math.PI : ((dayT - 0.7) / 0.3) * Math.PI;
   const dir = new THREE.Vector3(Math.cos(ang), Math.max(0.25, Math.abs(Math.sin(ang))), 0.45).normalize();
   sun.position.set(P.x + dir.x * 70, P.y + dir.y * 70, P.z + dir.z * 70);
+  skyMat.uniforms.sunDir.value.set(dir.x * (day > 0.3 ? 1 : -1), dir.y, dir.z);
+  skyMat.uniforms.sunColor.value.set(day > 0.3 ? (dusk > 0.3 ? '#ffb070' : '#fff2d0') : '#c8d8ff').multiplyScalar(day > 0.3 ? 1 : 0.35);
   sun.target.position.set(P.x, P.y, P.z);
-  sun.intensity = 0.35 + 2.3 * day;
+  sun.intensity = 0.3 + 2.0 * day;
   sun.color.set(day > 0.5 ? (dusk > 0.3 ? '#ffc890' : '#fff1d6') : '#9db4ff');
-  hemi.intensity = 0.35 + 0.75 * day;
+  hemi.intensity = 0.3 + 0.55 * day;
   hemi.color.set(day > 0.5 ? '#d6ecff' : '#4a5a8a');
   villageLight.intensity = night * 80;
   playerLight.position.set(P.x, P.y + 3, P.z);
@@ -2212,7 +2326,8 @@ function loop(now: number) {
     f.el.style.opacity = vis ? String(Math.max(0, 1 - Math.max(0, f.t - 0.5) * 2.5)) : '0';
     if (f.t > 0.9) { f.el.remove(); floats.splice(i, 1); }
   }
-  renderer.render(scene, camera);
+  skyDome.position.copy(camera.position);
+  composer.render(realDt);
   requestAnimationFrame(loop);
 }
 

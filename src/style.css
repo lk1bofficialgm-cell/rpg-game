@@ -282,3 +282,14 @@ blockquote { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid #7fe3ff;
   #menu .tabs button { font-size: 13px; padding: 9px 4px; }
 }
 .maptitle { text-align: center; font-family: var(--title); color: var(--gold); margin-top: 8px; letter-spacing: 1px; }
+
+/* Loading screen */
+#loading { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: radial-gradient(ellipse at center, #1b2246, #070914); transition: opacity 0.6s; }
+#loading.done { opacity: 0; pointer-events: none; }
+#loading .lcard { width: min(360px, 80vw); text-align: center; }
+#loading .ltitle { font-family: var(--title); font-weight: 900; font-size: 40px; letter-spacing: 6px; color: var(--gold); margin-bottom: 18px; }
+#loading .ltrack { height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+#loading .ltrack i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #e9a92a, #ffe27a); transition: width 0.2s; }
+#loadtext { margin-top: 12px; font-size: 14px; opacity: 0.7; }
+.acts #blockbtn { pointer-events: auto; position: absolute; right: 150px; bottom: 40px; width: 54px; height: 54px; border-radius: 50%; border: 2px solid var(--edge); background: rgba(62, 95, 138, 0.7); color: var(--ink); font-size: 22px; touch-action: none; }
+.acts #blockbtn:active { background: rgba(255, 210, 63, 0.5); }
