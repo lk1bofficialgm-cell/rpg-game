@@ -32,7 +32,78 @@ export function pushBox(p: { x: number; z: number }, r: number, x0: number, x1: 
 export interface DungeonDef {
   id: string; name: string; map: string[]; entrance: [number, number]; secret?: boolean;
   wall: string; floor: string; fog: string; torch: string; moss: string;
-  types: string[]; mini: string; reward: 'shard' | 'sword';
+  types: string[]; mini: string; reward: 'shard' | 'sword' | 'stairs';
+  /** Endless Depths floor number (only set on generated floors) */
+  depth?: number;
+}
+
+// ---------------------------------------------------------------------
+// The Endless Depths: a new random floor every time you go down
+// ---------------------------------------------------------------------
+const DEPTH_LOOKS = [
+  { wall: '#4d4a5c', floor: '#55525e', fog: '#06050c', torch: '#b06bff', moss: '#5a3f8a' },
+  { wall: '#5e4a3e', floor: '#4f443b', fog: '#0c0604', torch: '#ff7a2a', moss: '#a3461c' },
+  { wall: '#3f5a5a', floor: '#45564f', fog: '#030a0a', torch: '#5fe0c8', moss: '#2f7a66' },
+  { wall: '#5a3e46', floor: '#4e3f44', fog: '#0a0305', torch: '#ff4a6a', moss: '#8a2f44' },
+];
+const DEPTH_MONSTERS = [
+  ['slime', 'wolf', 'spider'], ['skeleton', 'caveSlime', 'spider'], ['goblin', 'wolf', 'skeleton'], ['spider', 'skeleton', 'goblin'],
+];
+const DEPTH_BOSSES = ['boneKnight', 'sentinel', 'guardian'];
+
+/** Rooms joined by corridors. Room 1 holds the way out (S); the last room holds the floor boss (B) and the way down (R). */
+export function makeDepthsDef(floor: number, seedBase = Date.now()): DungeonDef {
+  let seed = (seedBase + floor * 7919) % 2147483647 || 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const ri = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
+  const W = 26, H = 30;
+  const g: string[][] = Array.from({ length: H }, () => Array(W).fill('#'));
+  type Room = { c: number; r: number; w: number; h: number };
+  const rooms: Room[] = [];
+  const want = Math.min(8, 5 + Math.floor(floor / 3));
+  for (let tries = 0; tries < 300 && rooms.length < want; tries++) {
+    const w = ri(4, 7), h = ri(3, 6);
+    const c = ri(1, W - w - 2), r = ri(1, H - h - 2);
+    if (rooms.some((o) => c < o.c + o.w + 2 && c + w + 2 > o.c && r < o.r + o.h + 2 && r + h + 2 > o.r)) continue;
+    rooms.push({ c, r, w, h });
+  }
+  // Order rooms into a path from bottom to top so the walk is a journey.
+  rooms.sort((a, b) => b.r + b.h / 2 - (a.r + a.h / 2));
+  for (const o of rooms) for (let r = o.r; r < o.r + o.h; r++) for (let c = o.c; c < o.c + o.w; c++) g[r][c] = '.';
+  const mid = (o: Room): [number, number] => [o.c + Math.floor(o.w / 2), o.r + Math.floor(o.h / 2)];
+  for (let i = 1; i < rooms.length; i++) {
+    let [c0, r0] = mid(rooms[i - 1]);
+    const [c1, r1] = mid(rooms[i]);
+    const horizFirst = rnd() < 0.5;
+    const stepC = () => { while (c0 !== c1) { c0 += Math.sign(c1 - c0); if (g[r0][c0] === '#') g[r0][c0] = '.'; } };
+    const stepR = () => { while (r0 !== r1) { r0 += Math.sign(r1 - r0); if (g[r0][c0] === '#') g[r0][c0] = '.'; } };
+    if (horizFirst) { stepC(); stepR(); } else { stepR(); stepC(); }
+  }
+  const put = (o: Room, ch: string, avoidCenter = false) => {
+    for (let k = 0; k < 40; k++) {
+      const c = ri(o.c, o.c + o.w - 1), r = ri(o.r, o.r + o.h - 1);
+      if (g[r][c] !== '.') continue;
+      if (avoidCenter) { const [mc, mr] = mid(o); if (Math.abs(c - mc) + Math.abs(r - mr) < 2) continue; }
+      g[r][c] = ch;
+      return;
+    }
+  };
+  const first = rooms[0], last = rooms[rooms.length - 1];
+  { const [c, r] = mid(first); g[r][c] = 'S'; }
+  { const [c, r] = mid(last); g[r][c] = 'R'; g[Math.max(last.r, r - 1)][c] = g[Math.max(last.r, r - 1)][c] === '.' ? 'B' : g[Math.max(last.r, r - 1)][c]; }
+  if (!g.some((row) => row.includes('B'))) put(last, 'B');
+  const monsters = Math.min(4, 2 + Math.floor(floor / 3));
+  for (const o of rooms.slice(1, -1)) {
+    for (let k = 0; k < monsters; k++) put(o, 'e', true);
+    if (rnd() < 0.3) put(o, 'C', true);
+    if (floor >= 2 && rnd() < 0.4) put(o, '^', true);
+  }
+  const look = DEPTH_LOOKS[(floor - 1) % DEPTH_LOOKS.length];
+  return {
+    id: `depths-${floor}-${seedBase}`, name: `The Endless Depths · Floor ${floor}`, entrance: [0, 0], ...look,
+    types: DEPTH_MONSTERS[(floor - 1) % DEPTH_MONSTERS.length], mini: DEPTH_BOSSES[(floor - 1) % DEPTH_BOSSES.length],
+    reward: 'stairs', depth: floor, map: g.map((row) => row.join('')),
+  };
 }
 
 export const DUNGEONS: DungeonDef[] = [
@@ -359,9 +430,19 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
       add(group, new THREE.CylinderGeometry(0.9, 1.1, 1.1, 8), std('#6e6a70'), x, 0.55, z);
       add(group, new THREE.CylinderGeometry(1.1, 1.1, 0.15, 8), std('#8a8690'), x, 1.15, z);
       const isSword = def.reward === 'sword';
+      const isStairs = def.reward === 'stairs';
       const shard = new THREE.Group();
       shard.position.set(x, 2.2, z);
-      if (isSword) {
+      if (isStairs) {
+        // A swirling portal leading one floor deeper
+        const purple = glowMat('#b06bff');
+        const ring = add(shard, new THREE.TorusGeometry(1.0, 0.09, 8, 40), purple, 0, 0, 0);
+        ring.castShadow = false;
+        const ring2 = add(shard, new THREE.TorusGeometry(0.65, 0.06, 8, 32), glowMat('#e0c0ff'), 0, 0, 0);
+        ring2.rotation.y = Math.PI / 2;
+        ring2.castShadow = false;
+        shard.add(halo('#b06bff', 4));
+      } else if (isSword) {
         const blue = glowMat('#7fd3ff');
         add(shard, new THREE.BoxGeometry(0.14, 1.6, 0.05), blue, 0, 0.3, 0);
         add(shard, new THREE.BoxGeometry(0.6, 0.1, 0.12), gold, 0, -0.5, 0);
@@ -373,7 +454,7 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
       }
       shard.visible = false;
       group.add(shard);
-      const beam = add(group, new THREE.CylinderGeometry(0.9, 0.9, 12, 16, 1, true), new THREE.MeshBasicMaterial({ color: isSword ? '#7fd3ff' : '#ffb347', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), x, 6, z);
+      const beam = add(group, new THREE.CylinderGeometry(0.9, 0.9, 12, 16, 1, true), new THREE.MeshBasicMaterial({ color: isStairs ? '#b06bff' : isSword ? '#7fd3ff' : '#ffb347', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), x, 6, z);
       beam.visible = false;
       beam.castShadow = false;
       reward = { x, z, shard, beam };

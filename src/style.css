@@ -202,6 +202,12 @@ kbd {
 .slot em { position: absolute; right: 3px; top: 2px; font-style: normal; font-size: 12px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000; }
 .slot .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(0, 0, 0, 0.65); }
 .slot[data-act='fire'] svg { color: #ffa04a; }
+.slot[data-act='whirl'] svg { color: #e8c8ff; }
+.slot[data-act='cry'] svg { color: #ffb08a; }
+.slot[data-act='charge'] svg { color: #9ad8ff; }
+.slot.skill { margin-left: 0; }
+#actionbar .slot.skill:first-of-type { margin-left: 8px; }
+.slot.warcry { border-color: #ff8a5a; box-shadow: inset 0 0 0 1px #000, inset 0 0 16px rgba(255, 120, 60, 0.7); }
 #xp {
   position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%);
   width: min(560px, 70vw); height: 12px;
@@ -335,6 +341,57 @@ kbd {
   overflow: hidden; display: none;
 }
 .ebar i { display: block; height: 100%; background: linear-gradient(180deg, #ff6b6b, #a81c24); }
+/* Elite monsters: wider gold-framed bar with their name above */
+.ebar.elite { width: 96px; height: 9px; overflow: visible; box-shadow: 0 0 0 1px #d89a3a, 0 0 10px rgba(255, 150, 60, 0.55); }
+.ebar.elite i { background: linear-gradient(180deg, #ffb35c, #c2410c); }
+.ebar.elite::before {
+  content: attr(data-name); position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); white-space: nowrap;
+  font-family: var(--title); font-size: 13px; font-weight: 700; color: #ffbf6a; text-shadow: 0 1px 2px #000, 0 0 4px #000; letter-spacing: 0.5px;
+}
+
+/* Loot on the ground */
+.loot {
+  position: absolute; left: 0; top: 0; padding: 2px 8px; white-space: nowrap; font-size: 12px; font-weight: 700; letter-spacing: 0.3px;
+  background: rgba(10, 6, 12, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); text-shadow: 0 1px 2px #000; will-change: transform;
+}
+.loot.r0 { color: #d8d2c4; }
+.loot.r1 { color: #6fa8ff; border-color: rgba(111, 168, 255, 0.45); }
+.loot.r2 { color: #ffd54a; border-color: rgba(255, 213, 74, 0.6); }
+.loot.r3 { color: #ff8a1f; border-color: #ff8a1f; box-shadow: 0 0 12px rgba(255, 138, 31, 0.6); }
+.float.pick { font-size: 15px; font-family: var(--body); }
+.float.pick.r0 { color: #d8d2c4; } .float.pick.r1 { color: #6fa8ff; } .float.pick.r2 { color: #ffd54a; } .float.pick.r3 { color: #ff8a1f; font-size: 19px; }
+
+/* Hero tab: equipment, bag, item card */
+.gear { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-bottom: 14px; }
+.gslot, .bcell {
+  position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-width: 0; text-align: left; cursor: pointer;
+  background: radial-gradient(circle at 30% 20%, #2e2034, #160e1a 80%); border: 1px solid var(--bronze); color: #e8dcc0; font: inherit;
+}
+.gslot i, .bcell i { font-style: normal; font-size: 20px; }
+.gslot span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gslot.empty { opacity: 0.55; }
+.gslot.sel, .bcell.sel { outline: 2px solid var(--gold-hi); outline-offset: 1px; }
+.r0.gslot, .r0.bcell { border-color: #8a8478; }
+.r1.gslot, .r1.bcell { border-color: #4a7ad8; color: #9fc2ff; }
+.r2.gslot, .r2.bcell { border-color: #d8a92a; color: #ffe08a; }
+.r3.gslot, .r3.bcell { border-color: #ff8a1f; color: #ffb36b; box-shadow: inset 0 0 12px rgba(255, 138, 31, 0.35); }
+.baggrid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; margin-bottom: 10px; }
+.bcell { justify-content: center; aspect-ratio: 1; padding: 0; }
+.bcell.empty { cursor: default; opacity: 0.35; }
+.bcell .up { position: absolute; right: 2px; top: 1px; font-size: 10px; color: #6be36b; }
+.label .mini { margin-left: 10px; padding: 3px 8px; font-size: 11px; background: #2a1a2e; color: var(--gold-hi); border: 1px solid var(--line); cursor: pointer; }
+.hint { color: #a89cb6; font-size: 13px; margin: 4px 0 12px; }
+.icard { margin: 4px 0 14px; padding: 12px 14px; background: linear-gradient(180deg, #1e1424, #140c18); border: 1px solid var(--line); }
+.icard .iname { font-family: var(--title); font-size: 18px; font-weight: 700; }
+.icard.r0 .iname { color: #e0dacb; } .icard.r1 .iname { color: #7fb2ff; } .icard.r2 .iname { color: #ffd54a; } .icard.r3 .iname { color: #ff8a1f; }
+.icard.r3 { border-color: #ff8a1f; box-shadow: 0 0 18px rgba(255, 138, 31, 0.25); }
+.icard .itype { font-size: 12px; color: #a89cb6; margin-bottom: 6px; }
+.icard ul { margin: 0 0 6px; padding-left: 18px; color: #9fc2ff; font-size: 14px; line-height: 1.6; }
+.icard .power { color: #ffb36b; font-size: 14px; margin: 4px 0 6px; }
+.icard .cmp { font-size: 13px; margin-bottom: 8px; }
+.icard .cmp.up { color: #6be36b; } .icard .cmp.down { color: #ff6b6b; }
+.icard .ibtns { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 720px) { .baggrid { grid-template-columns: repeat(6, minmax(0, 1fr)); } .gear { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .nametag { position: absolute; left: 0; top: 0; text-align: center; display: none; white-space: nowrap; will-change: transform; text-shadow: 0 1px 3px #000, 0 0 3px #000; }
 .nametag b { display: block; font-family: var(--title); font-size: 14px; color: var(--gold-hi); letter-spacing: 0.5px; }
 .nametag span { display: block; font-size: 12px; color: #d8cdbb; }
@@ -562,6 +619,10 @@ blockquote { margin: 0 0 8px; padding: 9px 14px; border-left: 2px solid var(--go
 .acts [data-act='potion'] em { position: absolute; right: -4px; top: -4px; font-style: normal; font-size: 11px; font-weight: 800; background: var(--hp); color: #fff; border-radius: 10px; padding: 1px 6px; border: 1px solid #000; }
 .acts [data-act='talk'] { right: 140px; bottom: 132px; width: 50px; height: 50px; font-size: 22px; opacity: 0.45; }
 .acts [data-act='talk'].ready { opacity: 1; border-color: var(--gold-hi); box-shadow: 0 0 0 2px #000, 0 0 16px rgba(243, 220, 162, 0.6); }
+.acts [data-act='whirl'] { right: 0; bottom: 172px; width: 50px; height: 50px; font-size: 22px; color: #e8c8ff; overflow: hidden; }
+.acts [data-act='cry'] { right: 58px; bottom: 150px; width: 50px; height: 50px; font-size: 22px; color: #ffb08a; overflow: hidden; }
+.acts [data-act='charge'] { right: 200px; bottom: 120px; width: 50px; height: 50px; font-size: 22px; color: #9ad8ff; overflow: hidden; }
+.acts .skill .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(0, 0, 0, 0.65); }
 .acts #blockbtn { right: 160px; bottom: 50px; width: 54px; height: 54px; font-size: 24px; }
 
 @media (pointer: coarse) {

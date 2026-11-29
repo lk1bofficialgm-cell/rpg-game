@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
-import { DUNGEONS, TILE, buildDungeon, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
+import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
 import { chest, marker, slime, spider, tint, warden, wolf, type Model } from './models';
 import { Knight, PALETTES, loadKnight, type Outfit } from './knight';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -11,6 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Particles, audioStart, isMuted, musicTick, setMusic, sfx, toggleMute } from './fx';
+import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
 const $ = (id: string) => document.getElementById(id)!;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -154,7 +155,38 @@ const P = {
   state: 'idle' as PState, t: 0, combo: 0, queued: false, lastAttack: -10, hitDone: false,
   iframes: 0, rollX: 0, rollZ: 0, castCd: 0, stDelay: 0, phase: 0, speed: 0, kbx: 0, kbz: 0, blocking: false, blockStart: -10,
 };
-const atk = () => P.baseAtk + SWORDS[P.sword].atk;
+// Gear: what you wear (gear) and what you carry (bag). G = the summed stats of everything you wear.
+const gear: Partial<Record<Slot, Item>> = {};
+const bag: Item[] = [];
+const BAG_MAX = 24;
+let G: Totals = totals(gear);
+let gearHp = 0, gearMp = 0;
+let warCryT = 0; // War Cry buff time left
+let whirlT = 0; // Whirlwind: the current spin is wider and stronger
+let chargeT = 0; // Charge: dashing forward, hitting everything in the way
+const chargeHit = new Set<unknown>();
+const SKILLS = {
+  whirl: { name: 'Whirlwind', mp: 15, cd: 3.5 },
+  cry: { name: 'War Cry', mp: 0, cd: 18 },
+  charge: { name: 'Charge', mp: 10, cd: 6 },
+} as const;
+type SkillId = keyof typeof SKILLS;
+const skillCd: Record<SkillId, number> = { whirl: 0, cry: 0, charge: 0 };
+let depthBest = 0; // deepest Endless Depths floor reached
+function applyGear() {
+  G = totals(gear);
+  const dh = G.hp - gearHp, dm = G.mp - gearMp;
+  P.maxHp += dh; P.maxMp += dm;
+  gearHp = G.hp; gearMp = G.mp;
+  P.hp = clamp(P.hp + Math.max(0, dh), 1, P.maxHp);
+  P.mp = clamp(P.mp + Math.max(0, dm), 0, P.maxMp);
+}
+const atk = () => Math.round((P.baseAtk + SWORDS[P.sword].atk + G.atk) * (warCryT > 0 ? 1.3 : 1));
+const critChance = () => 0.15 + G.crit / 100;
+const critMult = () => 1.8 + G.critDmg / 100;
+const atkSpeed = () => 1 + G.atkSpeed / 100;
+/** Share of damage your armor stops (War Cry adds some). */
+const armorCut = () => { const a = G.armor + (warCryT > 0 ? 20 : 0); return Math.min(0.7, a / (a + 60 + 4 * P.lvl)); };
 const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1));
 
 const heroK = new Knight(knightAsset, PALETTES.hero, 0.9);
@@ -249,18 +281,49 @@ interface Enemy {
   flash: number; hit: boolean; bar: HTMLElement; phase: number; base: number; mini?: string;
   /** Rest time left from 'recover' when a hit interrupted it, so hitting doesn't make enemies attack sooner. */
   cdLeft: number;
+  /** Elite modifiers, e.g. ['Swift', 'Vampiric'] */
+  mods?: string[];
 }
 const enemies: Enemy[] = [];
+const ELITE_MODS = ['Swift', 'Vampiric', 'Armored', 'Frenzied'] as const;
+const ELITE_COLOR: Record<string, string> = { Swift: '#7fe3ff', Vampiric: '#ff4a6a', Armored: '#c9c2b0', Frenzied: '#ff9a2a' };
 function spawnAt(T: EType, x: number, z: number, zone: Zone, mini?: string) {
+  // Deeper floors of the Endless Depths make everything tougher and richer.
+  const depth = dungeon?.def.depth ?? 0;
+  if (depth > 0) {
+    const f = depth - 1;
+    // Floor bosses follow one smooth curve (260 HP on floor 1, +45% per floor) whatever model they use.
+    const hp = T.boss ? 260 * (1 + 0.45 * f) : T.hp * (1 + 0.35 * f);
+    const dmg = T.boss ? T.dmg * (0.75 + 0.12 * f) : T.dmg * (1 + 0.16 * f);
+    T = { ...T, hp: Math.round(hp), dmg: Math.round(dmg), xp: Math.round(T.xp * (1 + 0.3 * f)), gold: Math.round(T.gold * (1 + 0.3 * f)) };
+  }
+  // Elites: rare, tougher monsters with special powers and guaranteed loot.
+  let mods: string[] | undefined;
+  if (!mini && !T.boss && Math.random() < (depth ? Math.min(0.3, 0.12 + depth * 0.012) : 0.07)) {
+    const pool = [...ELITE_MODS].sort(() => Math.random() - 0.5);
+    mods = pool.slice(0, depth >= 4 && Math.random() < 0.5 ? 2 : 1);
+    T = { ...T, name: `${mods[0]} ${T.name}`, hp: Math.round(T.hp * 2.6), dmg: Math.round(T.dmg * 1.35), xp: T.xp * 3, gold: T.gold * 3 };
+    if (mods.includes('Swift')) T = { ...T, speed: T.speed * 1.45, cd: T.cd * 0.7 };
+    if (mods.includes('Frenzied')) T = { ...T, windup: T.windup * 0.6, cd: T.cd * 0.8 };
+  }
   const m = T.make();
+  if (mods) {
+    m.root.scale.multiplyScalar(1.25);
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(T.r + 0.35, 0.06, 6, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(ELITE_COLOR[mods[0]]).multiplyScalar(2.5), toneMapped: false }));
+    aura.rotation.x = Math.PI / 2;
+    aura.position.y = 0.08;
+    aura.name = 'eliteAura';
+    m.root.add(aura);
+  }
   scene.add(m.root);
   const bar = document.createElement('div');
-  bar.className = 'ebar';
+  bar.className = mods ? 'ebar elite' : 'ebar';
   bar.innerHTML = '<i></i>';
+  if (mods) bar.dataset.name = `${T.name}${mods.length > 1 ? ' · ' + mods[1] : ''}`;
   floatLayer.append(bar);
   enemies.push({
     T, m, zone, x, z, y: groundY(x, z), face: mini ? 0 : rand(0, 6), hp: T.hp, state: 'wander', t: rand(0, 3), wx: x, wz: z,
-    kbx: 0, kbz: 0, lx: 0, lz: 0, flash: 0, hit: false, bar, phase: rand(0, 6), base: m.root.scale.x, mini, cdLeft: 0,
+    kbx: 0, kbz: 0, lx: 0, lz: 0, flash: 0, hit: false, bar, phase: rand(0, 6), base: m.root.scale.x, mini, cdLeft: 0, mods,
   });
 }
 function spawn(zone: Zone) {
@@ -275,6 +338,7 @@ function spawn(zone: Zone) {
 
 function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: number, kb = 7) {
   if (e.state === 'dead') return;
+  if (e.mods?.includes('Armored')) dmg = Math.max(1, Math.round(dmg * 0.6));
   e.hp -= dmg;
   e.flash = 0.15;
   floatText(String(dmg), e.x, e.y + 1.8, e.z, crit ? 'crit' : 'dmg');
@@ -300,15 +364,124 @@ function killEnemy(e: Enemy) {
   if (e.mini) miniBossDefeated(e.mini);
   sparks.burst(e.x, e.y + 0.8, e.z, '#ffe08a', e.T.boss ? 80 : 24, e.T.boss ? 10 : 7, 0.1, 0.7);
   dust.burst(e.x, e.y + 0.5, e.z, '#cccccc', 12, 3, 0.15, 0.8, -2, 1);
-  P.gold += e.T.gold;
+  const gold = Math.round(e.T.gold * (1 + G.gold / 100));
+  P.gold += gold;
   floatText(`+${e.T.xp} XP`, e.x, e.y + 2.4, e.z, 'xp');
-  floatText(`+${e.T.gold}g`, e.x + 0.6, e.y + 2.0, e.z, 'gold');
+  floatText(`+${gold}g`, e.x + 0.6, e.y + 2.0, e.z, 'gold');
+  if (G.powers.has('grovekeeper')) P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.04);
+  // Loot
+  const ilvl = itemLevel();
+  const n = e.T.boss ? 3 : e.mods ? 1 + (Math.random() < 0.5 ? 1 : 0) : Math.random() < 0.16 ? 1 : 0;
+  for (let i = 0; i < n; i++) {
+    const it = makeItem(ilvl, { find: G.find + (dungeon?.def.depth ?? 0) * 4, minRarity: i === 0 ? (e.T.boss ? 2 : e.mods ? 1 : undefined) : undefined, legendaryBonus: e.T.boss ? 5 : e.mods ? 1.5 : 0 });
+    dropItem(it, e.x + rand(-1.2, 1.2), e.z + rand(-1.2, 1.2));
+  }
+  if (Math.random() < 0.05) { P.potions++; floatText('+1 Potion', e.x - 0.6, e.y + 2.0, e.z, 'heal'); }
   sfx.coin();
   kills++;
   gainXp(e.T.xp);
   if (stage === 1) {
     if (kills - killsAtStage >= 6) setStage(2);
     else updateQuestUI();
+  }
+}
+
+// =====================================================================
+// Loot on the ground
+// =====================================================================
+const itemLevel = () => P.lvl + (dungeon?.def.depth ?? 0) * 2;
+interface Drop { it: Item; x: number; z: number; y: number; mesh: THREE.Group; label: HTMLElement; t: number }
+const drops: Drop[] = [];
+const SLOT_SHAPE: Record<Slot, () => THREE.BufferGeometry> = {
+  weapon: () => new THREE.BoxGeometry(0.12, 1.1, 0.05),
+  helm: () => new THREE.SphereGeometry(0.28, 10, 6, 0, Math.PI * 2, 0, Math.PI / 1.7),
+  armor: () => new THREE.BoxGeometry(0.55, 0.6, 0.18),
+  gloves: () => new THREE.BoxGeometry(0.3, 0.32, 0.14),
+  boots: () => new THREE.BoxGeometry(0.22, 0.34, 0.4),
+  ring: () => new THREE.TorusGeometry(0.2, 0.06, 8, 20),
+  amulet: () => new THREE.OctahedronGeometry(0.22),
+};
+function dropItem(it: Item, x: number, z: number) {
+  if (!walkable(x, z)) { x = P.x + rand(-1, 1); z = P.z + rand(-1, 1); }
+  const col = new THREE.Color(RARITY[it.rarity].color);
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(SLOT_SHAPE[it.slot](), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6 + it.rarity * 0.5, metalness: 0.6, roughness: 0.35 }));
+  body.position.y = 0.6;
+  body.castShadow = true;
+  g.add(body);
+  const beamCol = RARITY[it.rarity].beam;
+  if (beamCol) {
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.35, 0.35, it.rarity === 3 ? 14 : 8, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: beamCol, transparent: true, opacity: it.rarity === 3 ? 0.3 : 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = it.rarity === 3 ? 7 : 4;
+    g.add(beam);
+  }
+  const y = groundY(x, z);
+  g.position.set(x, y, z);
+  scene.add(g);
+  const label = document.createElement('div');
+  label.className = `loot r${it.rarity}`;
+  label.textContent = it.name;
+  floatLayer.append(label);
+  drops.push({ it, x, z, y, mesh: g, label, t: 0 });
+  if (it.rarity >= 2) { sfx.level(); sparks.burst(x, y + 1, z, RARITY[it.rarity].color, 24, 4, 0.1, 0.8, -2, 4); }
+}
+function removeDrop(d: Drop) {
+  scene.remove(d.mesh);
+  d.label.remove();
+  drops.splice(drops.indexOf(d), 1);
+}
+function clearDrops() { while (drops.length) removeDrop(drops[0]); }
+let bagFullT = 0;
+function updateDrops(dt: number) {
+  bagFullT -= dt;
+  // Name labels: stack them so items lying close together stay readable.
+  const placed: Array<[number, number, number]> = []; // x, y, half-width
+  const order = [...drops].sort((a, b) => b.it.rarity - a.it.rarity);
+  for (const d of order) {
+    const [sx, sy0, vis] = project(d.x, d.y + 1.3, d.z);
+    d.label.style.display = vis && mode !== 'title' ? '' : 'none';
+    if (!vis) continue;
+    const hw = d.it.name.length * 3.6 + 10;
+    let sy = sy0;
+    for (let k = 0; k < 8; k++) {
+      const clash = placed.find(([px, py, phw]) => Math.abs(px - sx) < hw + phw && Math.abs(py - sy) < 20);
+      if (!clash) break;
+      sy = clash[1] - 21;
+    }
+    placed.push([sx, sy, hw]);
+    d.label.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+  }
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.t += dt;
+    const body = d.mesh.children[0];
+    body.rotation.y += dt * 1.6;
+    body.position.y = 0.6 + Math.sin(d.t * 2.4) * 0.12;
+    if (mode !== 'play' || P.state === 'dead') continue;
+    if (Math.hypot(P.x - d.x, P.z - d.z) < 1.4) {
+      if (bag.length >= BAG_MAX) {
+        if (bagFullT <= 0) { floatText('Bag full! Open the Hero menu', P.x, P.y + 2.6, P.z, 'info'); bagFullT = 2; }
+        continue;
+      }
+      bag.push(d.it);
+      floatText(d.it.name, P.x, P.y + 2.4, P.z, `pick r${d.it.rarity}`);
+      sfx.coin();
+      removeDrop(d);
+      save();
+    }
+  }
+}
+/** Emberfall legendary: a burst of fire around a struck enemy. */
+function emberBurst(x: number, z: number) {
+  sfx.boom();
+  sparks.burst(x, 1, z, '#ff8c1a', 30, 7, 0.14, 0.5);
+  sparks.ring(x, 0.4, z, '#ffb347', 24, 6, 0.1, 0.4);
+  for (const e of enemies) {
+    if (e.state === 'dead') continue;
+    if (Math.hypot(e.x - x, e.z - z) < 3) damageEnemy(e, Math.round(atk() * 0.9), false, e.x - x, e.z - z, 6);
   }
 }
 
@@ -382,7 +555,9 @@ function updateEnemy(e: Enemy, dt: number) {
       const front = (dx * Math.sin(e.face) + dz * Math.cos(e.face)) / (d || 1);
       if (!e.hit && e.t > (T.lunge ? 0.05 : 0.1) && d < T.range + 0.5 && front > 0.2) {
         e.hit = true;
+        const before = P.hp;
         hurtPlayer(T.dmg, e.x, e.z, 8, e);
+        if (e.mods?.includes('Vampiric') && P.hp < before) { e.hp = Math.min(T.hp, e.hp + (before - P.hp) * 1.5); sparks.burst(e.x, e.y + 1, e.z, '#ff4a6a', 10, 3, 0.08, 0.4); }
       }
       if (e.t > 0.35) { e.state = 'recover'; e.t = 0; }
       break;
@@ -494,7 +669,7 @@ function updateEnemy(e: Enemy, dt: number) {
     e.bar.style.display = 'none';
     return;
   }
-  const show = (e.hp < T.hp || e.state !== 'wander') && d < 30;
+  const show = (e.hp < T.hp || e.state !== 'wander' || !!e.mods) && d < 30;
   if (show) {
     const [sx, sy, vis] = project(e.x, e.y + (T.kind === 'slime' ? 1.6 : T.kind === 'knight' ? 2.7 * e.base : 2.3), e.z);
     e.bar.style.display = vis ? 'block' : 'none';
@@ -572,6 +747,7 @@ function damageBoss(dmg: number, crit: boolean) {
     B.hp = 0;
     B.state = 'dead';
     B.t = 0;
+    for (let i = 0; i < 5; i++) dropItem(makeItem(itemLevel() + 2, { find: G.find + 50, minRarity: i < 2 ? 2 : 1, legendaryBonus: 10 }), B.x + rand(-3, 3), B.z + rand(-3, 3) + 3);
     sfx.roar();
     shake = 1;
     slamMark.g.visible = false;
@@ -851,50 +1027,107 @@ function startSwing() {
   P.hitDone = false;
   const t = nearestEnemy(4.5);
   if (t) P.face = Math.atan2(t.x - P.x, t.z - P.z);
-  heroK.play(P.combo === 2 ? 'Spin' : 'Slash', { restart: true, once: true, speed: P.combo === 2 ? 2.6 : 2.8, fade: 0.06 });
+  heroK.play(P.combo === 2 ? 'Spin' : 'Slash', { restart: true, once: true, speed: (P.combo === 2 ? 2.6 : 2.8) * atkSpeed(), fade: 0.06 });
   sfx.swing();
 }
 function swingHit() {
   const fx = Math.sin(P.face), fz = Math.cos(P.face);
-  const mult = P.combo === 2 ? 1.6 : 1;
-  const reach = P.combo === 2 ? 3.0 : 2.5;
+  const mult = (P.combo === 2 ? 1.6 : 1) * (whirlT > 0 ? 1.4 : 1);
   const spin = P.combo === 2;
-  let any = false, big = spin, killed = false;
+  const reach = spin ? (G.powers.has('ironGrip') || whirlT > 0 ? 4.6 : 3.0) : 2.5;
+  let any = false, big = spin, killed = false, hits = 0;
+  let firstHit: Enemy | null = null;
   for (const e of enemies) {
     if (e.state === 'dead') continue;
     const dx = e.x - P.x, dz = e.z - P.z, d = Math.hypot(dx, dz);
     if (d < reach + e.T.r && (spin || (dx * fx + dz * fz) / (d || 1) > 0.2 || d < 1)) {
-      const crit = Math.random() < 0.15;
-      const dmg = Math.round(atk() * mult * rand(0.9, 1.1) * (crit ? 1.8 : 1));
+      const crit = Math.random() < critChance();
+      const dmg = Math.round(atk() * mult * rand(0.9, 1.1) * (crit ? critMult() : 1));
+      firstHit ??= e;
       damageEnemy(e, dmg, crit, dx, dz, P.combo === 2 ? 11 : 7);
-      any = true;
-      if (crit) big = true;
+      any = true; hits++;
+      if (crit) { big = true; if (G.powers.has('whisperfang')) P.mp = Math.min(P.maxMp, P.mp + 4); }
       if ((e.state as EState) === 'dead') killed = true;
     }
   }
   if (!B.beaten) {
     const dx = B.x - P.x, dz = B.z - P.z, d = Math.hypot(dx, dz);
     if (d < reach + 2.2 && (spin || (dx * fx + dz * fz) / (d || 1) > 0.2)) {
-      const crit = Math.random() < 0.15;
-      damageBoss(Math.round(atk() * mult * rand(0.9, 1.1) * (crit ? 1.8 : 1)), crit);
-      any = true;
+      const crit = Math.random() < critChance();
+      damageBoss(Math.round(atk() * mult * rand(0.9, 1.1) * (crit ? critMult() : 1)), crit);
+      any = true; hits++;
     }
   }
   if (hitSecrets(P.x + fx * 2.2, P.z + fz * 2.2, 1.4, false)) any = true;
   // Hit-stop: a tiny freeze sells the impact. Bigger moments freeze a little longer.
+  if (hits && G.lifeOnHit) P.hp = Math.min(P.maxHp, P.hp + G.lifeOnHit * hits);
+  if (firstHit && G.powers.has('emberfall') && Math.random() < 0.2) emberBurst(firstHit.x, firstHit.z);
   if (any) {
     sfx.hit();
     freeze = killed ? 0.11 : big ? 0.08 : 0.05;
     shake = Math.max(shake, killed ? 0.35 : spin ? 0.3 : big ? 0.22 : 0.15);
   }
 }
+function useSkill(id: SkillId) {
+  if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.state === 'hurt') return;
+  const sk = SKILLS[id];
+  if (skillCd[id] > 0) { floatText(`${sk.name}: ${skillCd[id].toFixed(1)}s`, P.x, P.y + 2.4, P.z, 'info'); return; }
+  if (P.mp < sk.mp) { floatText('Not enough MP', P.x, P.y + 2.4, P.z, 'info'); return; }
+  P.mp -= sk.mp;
+  skillCd[id] = sk.cd;
+  if (id === 'whirl') {
+    whirlT = 0.9;
+    P.combo = 2;
+    startSwing();
+    sparks.ring(P.x, P.y + 0.6, P.z, '#e8c8ff', 36, 8, 0.12, 0.45);
+  } else if (id === 'cry') {
+    warCryT = 8;
+    P.state = 'cast'; P.t = 0;
+    heroK.play('WarCry', { restart: true, once: true, speed: 2, fade: 0.08 });
+    sfx.roar();
+    shake = Math.max(shake, 0.3);
+    floatText('WAR CRY', P.x, P.y + 2.8, P.z, 'crit');
+    sparks.ring(P.x, P.y + 0.3, P.z, '#ff8a5a', 48, 8, 0.16, 0.8);
+  } else {
+    const t = nearestEnemy(14, 0.3);
+    if (t) P.face = Math.atan2(t.x - P.x, t.z - P.z);
+    P.rollX = Math.sin(P.face); P.rollZ = Math.cos(P.face);
+    P.state = 'roll'; P.t = 0; P.iframes = 0.5;
+    chargeT = 0.45;
+    chargeHit.clear();
+    sfx.roll();
+    dust.burst(P.x, P.y + 0.2, P.z, '#c8b48a', 14, 3, 0.18, 0.6, -1, 1);
+  }
+}
+function updateSkills(dt: number) {
+  for (const k of Object.keys(skillCd) as SkillId[]) skillCd[k] = Math.max(0, skillCd[k] - dt);
+  whirlT = Math.max(0, whirlT - dt);
+  warCryT = Math.max(0, warCryT - dt);
+  if (chargeT > 0) {
+    chargeT -= dt;
+    for (const e of enemies) {
+      if (e.state === 'dead' || chargeHit.has(e) || Math.hypot(e.x - P.x, e.z - P.z) > 1.9 + e.T.r) continue;
+      chargeHit.add(e);
+      const crit = Math.random() < critChance();
+      damageEnemy(e, Math.round(atk() * 1.5 * (crit ? critMult() : 1)), crit, e.x - P.x, e.z - P.z, 13);
+      freeze = Math.max(freeze, 0.05);
+      shake = Math.max(shake, 0.25);
+      sfx.hit();
+    }
+    if (!B.beaten && !chargeHit.has(B) && B.state !== 'sleep' && B.state !== 'dead' && Math.hypot(B.x - P.x, B.z - P.z) < 3.5) {
+      chargeHit.add(B);
+      damageBoss(Math.round(atk() * 1.5), false);
+    }
+  }
+}
 function roll() {
-  if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.st < 22) return;
+  const cost = G.powers.has('galeborn') ? 0 : 22;
+  if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.st < cost) return;
   const [ix, iz] = moveDir();
   const l = Math.hypot(ix, iz);
   if (l > 0.1) { P.rollX = ix / l; P.rollZ = iz / l; } else { P.rollX = Math.sin(P.face); P.rollZ = Math.cos(P.face); }
   P.face = Math.atan2(P.rollX, P.rollZ);
-  P.st -= 22;
+  P.st -= cost;
   P.stDelay = 0.6;
   P.state = 'roll';
   P.t = 0;
@@ -931,13 +1164,15 @@ function explode(f: Fireball) {
   dust.burst(f.x, f.y, f.z, '#444444', 10, 3, 0.25, 0.9, -1, 2);
   fireLight.position.set(f.x, f.y + 1, f.z);
   fireLight.intensity = 60;
-  const dmgBase = atk() * 2.2;
+  const dmgBase = atk() * 2.2 * (1 + G.fire / 100);
+  const wide = G.powers.has('cinderCrown') ? 2 : 1;
+  if (wide > 1) sparks.ring(f.x, f.y, f.z, '#ff8c1a', 40, 9, 0.14, 0.5);
   for (const e of enemies) {
     if (e.state === 'dead') continue;
     const d = Math.hypot(e.x - f.x, e.z - f.z);
-    if (d < 3) damageEnemy(e, Math.round(dmgBase * rand(0.9, 1.1)), false, e.x - f.x, e.z - f.z, 10);
+    if (d < 3 * wide) damageEnemy(e, Math.round(dmgBase * rand(0.9, 1.1)), false, e.x - f.x, e.z - f.z, 10);
   }
-  if (!dungeon && !B.beaten && Math.hypot(B.x - f.x, B.z - f.z) < 3.6) damageBoss(Math.round(dmgBase * rand(0.9, 1.1)), false);
+  if (!dungeon && !B.beaten && Math.hypot(B.x - f.x, B.z - f.z) < 3.6 * wide) damageBoss(Math.round(dmgBase * rand(0.9, 1.1)), false);
   hitSecrets(f.x, f.z, 2.6, true);
 }
 function drinkPotion() {
@@ -973,13 +1208,13 @@ function parry(src: Enemy, fx: number, fz: number) {
 }
 function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
   if (P.iframes > 0 || P.state === 'dead' || mode !== 'play') return;
-  dmg = Math.round(dmg * dmgScale);
+  dmg = Math.max(1, Math.round(dmg * dmgScale * (1 - armorCut())));
   if (P.blocking && P.state === 'idle') {
     const fx = Math.sin(P.face), fz = Math.cos(P.face);
     const dx = sx - P.x, dz = sz - P.z, d = Math.hypot(dx, dz) || 1;
-    if (src && (dx * fx + dz * fz) / d > 0.15 && time - P.blockStart < PARRY_WINDOW) { parry(src, fx, fz); return; }
+    if (src && (dx * fx + dz * fz) / d > 0.15 && time - P.blockStart < PARRY_WINDOW + (G.powers.has('stoneskin') ? 0.15 : 0)) { parry(src, fx, fz); return; }
     if ((dx * fx + dz * fz) / d > 0.15) {
-      P.st = Math.max(0, P.st - (10 + dmg * 0.6));
+      if (!G.powers.has('stoneskin')) P.st = Math.max(0, P.st - (10 + dmg * 0.6));
       P.stDelay = 0.9;
       sfx.clang();
       sparks.burst(P.x + fx * 0.8, P.y + 1.3, P.z + fz * 0.8, '#ffd23f', 18, 6, 0.08, 0.35);
@@ -1025,6 +1260,8 @@ function moveDir(): [number, number] {
   if (keys.has('KeyA')) r -= 1;
   if (keys.has('KeyD')) r += 1;
   f += -stick.y; r += stick.x;
+  if (Math.abs(f) + Math.abs(r) > 0.05) { moveTarget = null; attackTarget = null; spotTarget = null; }
+  else if (moveTarget || attackTarget) return clickDir();
   const l = Math.hypot(f, r);
   if (l > 1) { f /= l; r /= l; }
   const sy = Math.sin(camYaw), cy = Math.cos(camYaw);
@@ -1048,16 +1285,16 @@ function updatePlayer(dt: number) {
       P.blocking = (keys.has('KeyQ') || blockHeld) && P.st > 1 && mode === 'play';
       if (P.blocking && !wasBlocking) P.blockStart = time;
       const sprint = !P.blocking && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
-      const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1) * (P.blocking ? 0.35 : 1);
-      if (P.blocking) { P.st = Math.max(0, P.st - 6 * dt); P.stDelay = 0.5; }
+      const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1) * (P.blocking ? 0.35 : 1) * (1 + G.move / 100);
+      if (P.blocking && !G.powers.has('stoneskin')) { P.st = Math.max(0, P.st - 6 * dt); P.stDelay = 0.5; }
       if (sprint && il > 0.1) { P.st = Math.max(0, P.st - 18 * dt); P.stDelay = 0.4; }
       vx = ix * sp; vz = iz * sp;
       if (il > 0.1) P.face = angLerp(P.face, Math.atan2(ix, iz), 1 - Math.exp(-dt * 14));
       break;
     }
     case 'attack': {
-      const dur = P.combo === 2 ? 0.74 : 0.5;
-      const hitAt = P.combo === 2 ? 0.34 : 0.22;
+      const dur = (P.combo === 2 ? 0.74 : 0.5) / atkSpeed();
+      const hitAt = (P.combo === 2 ? 0.34 : 0.22) / atkSpeed();
       const push = P.t < hitAt + 0.05 ? 3 : 0;
       vx = Math.sin(P.face) * push; vz = Math.cos(P.face) * push;
       if (!P.hitDone && P.t >= hitAt) { P.hitDone = true; swingHit(); }
@@ -1070,7 +1307,7 @@ function updatePlayer(dt: number) {
     }
     case 'roll': {
       const k = P.t / 0.45;
-      const sp = 13 * (1 - k * 0.6);
+      const sp = 13 * (1 - k * 0.6) * (chargeT > 0 ? 1.6 : 1);
       vx = P.rollX * sp; vz = P.rollZ * sp;
       if (P.t >= 0.45) P.state = 'idle';
       break;
@@ -1308,6 +1545,49 @@ const entrances: Entrance[] = dungeons.map((d) => {
 });
 const front = (e: { x: number; z: number; face: number }, k: number): [number, number] => [e.x + Math.sin(e.face) * k, e.z + Math.cos(e.face) * k];
 
+// The Endless Depths: a stairway near the village into random floors that get harder
+const depthsEnt = (() => {
+  const [x, z] = findWalkable(VILLAGE.x + 22, VILLAGE.z - 10);
+  const face = Math.atan2(VILLAGE.x - x, VILLAGE.z - z);
+  const g = caveEntrance('#b06bff');
+  g.position.set(x, worldGroundY(x, z) - 0.2, z);
+  g.rotation.y = face;
+  outdoor.add(g);
+  return { x, z, face };
+})();
+const depthsRun = { seed: Date.now() };
+function depthsDialog(): Dialog {
+  const choices: NonNullable<Dialog['choices']> = [{ label: 'Start at Floor 1', act: () => { setTimeout(() => enterDepths(1), 0); } }];
+  const cont = Math.max(1, depthBest - 1);
+  if (cont > 1) choices.push({ label: `Continue at Floor ${cont}`, act: () => { setTimeout(() => enterDepths(cont), 0); } });
+  choices.push({ label: 'Not now', act: () => {} });
+  return {
+    name: 'The Endless Depths',
+    lines: [depthBest
+      ? `A stairway that never ends. Each floor is new, harder, and richer in loot. Deepest floor reached: ${depthBest}.`
+      : 'A stairway that never ends. Each floor is new, harder, and richer in loot. Defeat the guardian on each floor to go deeper.'],
+    choices,
+  };
+}
+function disposeDepths(d: Dungeon) {
+  scene.remove(d.group);
+  d.group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry) m.geometry.dispose();
+  });
+  for (let i = chests.length - 1; i >= 0; i--) if (chests[i].where === d.def.id) { scene.remove(chests[i].m.root); chests.splice(i, 1); }
+}
+function enterDepths(floor: number) {
+  const old = dungeon;
+  const def = makeDepthsDef(floor, depthsRun.seed);
+  const d = buildDungeon(def, scene, 1000, 900);
+  for (const [x, z, r, c] of d.chests) addChest(`${def.id}-${r}-${c}`, x, z, 40 + floor * 25, 1, def.id);
+  if (old) old.group.visible = false;
+  enterDungeon({ d, x: depthsEnt.x, z: depthsEnt.z, face: depthsEnt.face });
+  if (old?.def.depth) setTimeout(() => disposeDepths(old), 600);
+  if (floor > depthBest) depthBest = floor;
+}
+
 // The cracked boulder that hides the vault
 const vaultEnt = entrances.find((e) => e.d.def.secret)!;
 const [bpx, bpz] = front(vaultEnt, 1.8);
@@ -1431,18 +1711,21 @@ function enterDungeon(e: Entrance) {
     camYaw = 0;
     camPos.set(P.x, 10, P.z + 8);
     toast(`Entering|${e.d.def.name}`, 'level');
+    updateQuestUI();
   });
 }
 // Switch the world back to the outdoors (used when walking out and when respawning).
 function leaveDungeonWorld() {
   if (!dungeon) return;
   dungeon.group.visible = false;
+  if (dungeon.def.depth) { const d = dungeon; setTimeout(() => disposeDepths(d), 600); depthsRun.seed = Date.now(); }
   dungeon = null;
   level = outdoorLevel;
   outdoor.visible = true;
   clearEnemies();
   bossBar.hidden = true;
   for (const z of zones) for (let i = 0; i < z.max; i++) spawn(z);
+  updateQuestUI();
 }
 function exitDungeon() {
   if (!dungeon) return;
@@ -1459,6 +1742,8 @@ let returnPos = { x: SPAWN.x, z: SPAWN.z, face: Math.PI };
 function clearEnemies() {
   for (const e of enemies) { scene.remove(e.m.root); e.bar.remove(); }
   enemies.length = 0;
+  clearDrops();
+  clearClick();
 }
 const fadeEl = $('fade');
 function transition(fn: () => void) {
@@ -1474,9 +1759,11 @@ function showReward(d: Dungeon) {
 }
 function miniBossDefeated(id: string) {
   flags.add(`boss:${id}`);
-  const d = dungeons.find((x) => x.def.id === id)!;
+  const d = dungeons.find((x) => x.def.id === id) ?? (dungeon?.def.id === id ? dungeon : null);
+  if (!d) return;
   showReward(d);
-  setTimeout(() => toast(d.def.reward === 'shard' ? 'The Ember Shard is revealed!' : 'A legendary blade is revealed!', 'quest'), 900);
+  updateQuestUI();
+  setTimeout(() => toast(d.def.reward === 'stairs' ? 'The way down opens!' : d.def.reward === 'shard' ? 'The Ember Shard is revealed!' : 'A legendary blade is revealed!', 'quest'), 900);
   save();
 }
 function takeReward(d: Dungeon) {
@@ -1485,6 +1772,12 @@ function takeReward(d: Dungeon) {
   d.reward.shard.visible = false;
   sfx.level();
   sparks.burst(d.reward.x, 2.2, d.reward.z, d.def.reward === 'shard' ? '#ff8c1a' : '#7fd3ff', 60, 7, 0.14, 1.2);
+  if (d.def.reward === 'stairs') {
+    const next = (d.def.depth ?? 1) + 1;
+    toast(`Floor ${next - 1} cleared|Going deeper…`, 'level');
+    setTimeout(() => enterDepths(next), 700);
+    return;
+  }
   if (d.def.reward === 'shard') {
     shards++;
     toast(`Ember Shard  ${shards} / 2`, 'big');
@@ -1617,7 +1910,10 @@ function setStage(n: number) {
   save();
 }
 function updateQuestUI() {
-  $('qtext').textContent = QUESTS[stage].text();
+  const depth = dungeon?.def.depth;
+  $('qtext').textContent = depth
+    ? (flags.has(`boss:${dungeon!.def.id}`) ? `Floor ${depth}: step into the portal to go deeper` : `Floor ${depth}: defeat the floor guardian`)
+    : QUESTS[stage].text();
   for (const n of npcs) n.mark.visible = (n.id === 'elder' && (stage === 0 || stage === 2)) || (n.id === 'smith' && stage === 3);
 }
 
@@ -1695,6 +1991,7 @@ function spots(): Spot[] {
       const [x, z] = front(e, 2.4);
       out.push({ x, z, label: `Enter ${e.d.def.name}`, act: () => enterDungeon(e) });
     }
+    { const [x, z] = front(depthsEnt, 2.4); out.push({ x, z, label: 'Enter the Endless Depths', act: () => openDialog(depthsDialog()) }); }
     for (const l of loreStones) out.push({ x: l.x, z: l.z, label: 'Read the rune stone', act: () => readLore(l.i) });
     out.push({ x: FOUNTAIN.x, z: FOUNTAIN.z, r: 4.4, label: 'Drink from the fountain', act: drinkFountain });
     if (!flags.has('gate')) out.push({ x: GATE.x, z: GATE.z + 2.5, r: 4.5, label: 'Inspect the Warden Seal', act: inspectGate });
@@ -1815,9 +2112,10 @@ function save() {
   if (mode === 'title') return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      x: dungeon ? returnPos.x : P.x, z: dungeon ? returnPos.z : P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp, maxMp: P.maxMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
-      baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened).map((c) => c.id),
-      flags: [...flags], shards, keys: P.keys, camSens, tut: tut.step,
+      x: dungeon ? returnPos.x : P.x, z: dungeon ? returnPos.z : P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp - gearHp, maxMp: P.maxMp - gearMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
+      gear: Object.values(gear), bag, depthBest,
+      baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened && !c.where.startsWith('depths')).map((c) => c.id),
+      flags: [...flags].filter((f) => !f.includes('depths-')), shards, keys: P.keys, camSens, tut: tut.step,
       beaten: B.beaten, dayT, playTime,
     }));
   } catch { /* storage unavailable */ }
@@ -1839,6 +2137,11 @@ function applySave(s: Record<string, unknown>) {
   if (s.beaten) { B.beaten = true; scene.remove(B.m.root); }
   shards = n('shards', 0); P.keys = n('keys', 0); camSens = n('camSens', 1); tut.step = n('tut', 99);
   if (Array.isArray(s.flags)) for (const f of s.flags as string[]) flags.add(f);
+  for (const it of Array.isArray(s.gear) ? s.gear : []) if (isItem(it)) gear[it.slot] = it;
+  for (const it of Array.isArray(s.bag) ? s.bag : []) if (isItem(it) && bag.length < BAG_MAX) bag.push(it);
+  depthBest = n('depthBest', 0);
+  gearHp = 0; gearMp = 0;
+  applyGear();
   applyFlags();
   setSwordGlow();
 }
@@ -1852,6 +2155,9 @@ const TIPS = [
   'Hold Q (or the shield button) to block with your shield.',
   'Raise your shield right before a hit lands to PARRY: no damage, and the enemy staggers.',
   'Follow the golden beam of light to find your next goal.',
+  'Monsters drop gear. Open the menu (Esc) and tap an item marked ▲ to wear it.',
+  'Glowing monsters with gold health bars are elites: tougher, but they always drop loot.',
+  'The Endless Depths near the village go down forever. Every floor is harder and richer.',
 ];
 function showTitle() {
   const s = loadSave();
@@ -1890,7 +2196,7 @@ function showHowTo() {
   const k = (t: string) => `<kbd>${t}</kbd>`;
   const controls = mobile
     ? [['Move', 'Left stick'], ['Look around', 'Drag the screen'], ['Attack', '⚔ (3rd hit spins)'], ['Block', 'Hold ⛨'], ['Dodge', '⤳'], ['Fireball', '✹'], ['Potion', '♥'], ['Talk / open', 'E'], ['Menu', '☰']]
-    : [['Move', 'W A S D'], ['Sprint', 'Shift'], ['Look around', 'Right-drag · Arrows'], ['Attack', 'Click · J'], ['Block', 'Hold Q'], ['Dodge', 'Space'], ['Fireball', 'F'], ['Potion', 'R'], ['Talk / open', 'E'], ['Menu', 'Esc']];
+    : [['Move', 'Click ground · W A S D'], ['Sprint', 'Shift'], ['Look around', 'Right-drag · Arrows'], ['Attack', 'Click enemy · J'], ['Skills', '2 Whirlwind · 3 War Cry · 4 Charge'], ['Block', 'Hold Q'], ['Dodge', 'Space'], ['Fireball', 'F'], ['Potion', 'R'], ['Talk / open', 'E'], ['Menu', 'Esc']];
   howEl.innerHTML = `
     <div class="howpanel win">
       <div class="wtitle">How to Play<button id="howclose" class="wclose" aria-label="Close">✕</button></div>
@@ -1925,7 +2231,7 @@ function showHowTo() {
 function controlsHTML() {
   const rows = mobile
     ? [['Left stick', 'Move'], ['Drag screen', 'Camera'], ['⚔', 'Sword combo'], ['⛨ (hold)', 'Block'], ['⤳', 'Dodge dash'], ['✹', 'Fireball'], ['♥', 'Potion'], ['E', 'Talk, open, enter'], ['☰', 'Menu']]
-    : [['WASD', 'Move'], ['Shift', 'Sprint'], ['Click / J', 'Sword combo (3rd hit spins)'], ['Hold Q', 'Block · tap just before a hit to parry'], ['Space', 'Dodge dash'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
+    : [['Click', 'Walk there, or attack the enemy you click (hold to keep going)'], ['WASD', 'Move'], ['Shift', 'Sprint'], ['J · Shift+click', 'Sword combo in place (3rd hit spins)'], ['2 · 3 · 4', 'Whirlwind · War Cry · Charge'], ['Hold Q', 'Block · tap just before a hit to parry'], ['Space', 'Dodge dash'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
   return `<div class="keys">${rows.map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div>`;
 }
 function startGame(s: Record<string, unknown> | null) {
@@ -2082,30 +2388,111 @@ function closeMenu() {
   sfx.ui();
 }
 const MENU_TITLES: Record<string, string> = { hero: 'Character', journal: 'Journal', map: 'World Map', settings: 'Settings' };
+// ---------- Hero tab: stats, equipment, bag ----------
+let selItem: string | null = null;
+const pct = (v: number) => `${Math.round(v)}%`;
+function itemCard(it: Item, where: 'bag' | 'gear') {
+  const worn = gear[it.slot];
+  const diff = where === 'bag' ? score(it) - score(worn) : 0;
+  const cmp = where === 'bag' && worn ? `<div class="cmp ${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲ Better' : '▼ Worse'} than your ${worn.name}</div>` : where === 'bag' ? '<div class="cmp up">▲ Empty slot</div>' : '';
+  const stats = Object.entries(it.stats).map(([k, v]) => `<li>${STAT_TEXT[k as Stat](v ?? 0)}</li>`).join('');
+  const power = it.power ? `<div class="power">✦ ${POWERS[it.power].text}</div>` : '';
+  const btns = where === 'bag'
+    ? `<button class="rbtn" id="it-equip">Equip</button><button class="rbtn danger" id="it-salvage">Salvage (+${salvageValue(it)}g)</button>`
+    : `<button class="rbtn" id="it-unequip">Take off</button>`;
+  return `<div class="icard r${it.rarity}"><div class="iname">${it.name}</div><div class="itype">${RARITY[it.rarity].name} ${SLOT_NAMES[it.slot]} · Item level ${it.ilvl}</div><ul>${stats}</ul>${power}${cmp}<div class="ibtns">${btns}</div></div>`;
+}
+function renderHero(body: HTMLElement) {
+  const need = xpNeed(P.lvl);
+  const sel = bag.find((i) => i.id === selItem) ?? Object.values(gear).find((i) => i?.id === selItem) ?? null;
+  const selWhere = sel && bag.includes(sel) ? 'bag' : 'gear';
+  body.innerHTML = `
+    <div class="hero-top">
+      <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
+      <div class="grow"><div class="label">Experience</div><div class="meter xp"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${P.xp} / ${need} XP to next level${depthBest ? ` · Deepest floor: ${depthBest}` : ''}</small></div>
+    </div>
+    <div class="statgrid">
+      <div><span>Health</span><b>${Math.ceil(P.hp)} / ${P.maxHp}</b></div>
+      <div><span>Magic</span><b>${Math.floor(P.mp)} / ${P.maxMp}</b></div>
+      <div><span>Attack</span><b>${atk()}</b></div>
+      <div><span>Armor</span><b>${G.armor} <small>(-${pct(armorCut() * 100)} dmg)</small></b></div>
+      <div><span>Critical</span><b>${pct(critChance() * 100)} · ×${critMult().toFixed(2)}</b></div>
+      <div><span>Attack speed</span><b>+${G.atkSpeed}%</b></div>
+      <div><span>Move speed</span><b>+${G.move}%</b></div>
+      <div><span>Better loot</span><b>+${G.find}%</b></div>
+    </div>
+    <div class="label">Equipment</div>
+    <div class="gear">${SLOTS.map((sl) => {
+      const it = gear[sl];
+      return `<button class="gslot ${it ? `r${it.rarity}` : 'empty'} ${it && it.id === selItem ? 'sel' : ''}" data-gear="${sl}"><i>${SLOT_ICON[sl]}</i><span>${it ? it.name : SLOT_NAMES[sl]}</span></button>`;
+    }).join('')}</div>
+    <div class="label">Bag <b class="count">${bag.length} / ${BAG_MAX}</b> ${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage all Common & Magic</button>' : ''}</div>
+    <div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
+      const it = bag[k];
+      if (!it) return '<div class="bcell empty"></div>';
+      const better = score(it) > score(gear[it.slot]);
+      return `<button class="bcell r${it.rarity} ${it.id === selItem ? 'sel' : ''}" data-bag="${it.id}" title="${it.name}"><i>${SLOT_ICON[it.slot]}</i>${better ? '<b class="up">▲</b>' : ''}</button>`;
+    }).join('')}</div>
+    <div id="itemview">${sel ? itemCard(sel, selWhere) : '<p class="hint">Tap an item to see it. ▲ means it beats what you wear.</p>'}</div>
+    <div class="label">Treasures</div>
+    <div class="bag">
+      <div><i class="ic coin"></i><b>${P.gold}</b><span>Gold</span></div>
+      <div><i class="ic flask"></i><b>${P.potions}</b><span>Potions</span></div>
+      <div><i class="ic key"></i><b>${P.keys}</b><span>Keys</span></div>
+      <div><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards} / 2</b><span>Ember Shards</span></div>
+    </div>`;
+  body.querySelectorAll<HTMLElement>('[data-bag]').forEach((b) => { b.onclick = () => { selItem = b.dataset.bag!; sfx.ui(); renderMenu(); }; });
+  body.querySelectorAll<HTMLElement>('[data-gear]').forEach((b) => { b.onclick = () => { const it = gear[b.dataset.gear as Slot]; if (it) { selItem = it.id; sfx.ui(); renderMenu(); } }; });
+  const eq = body.querySelector<HTMLButtonElement>('#it-equip');
+  if (eq && sel) eq.onclick = () => equip(sel);
+  const sv = body.querySelector<HTMLButtonElement>('#it-salvage');
+  if (sv && sel) sv.onclick = () => salvage([sel]);
+  const un = body.querySelector<HTMLButtonElement>('#it-unequip');
+  if (un && sel) un.onclick = () => unequip(sel.slot);
+  const sa = body.querySelector<HTMLButtonElement>('#salv-all');
+  if (sa) sa.onclick = () => salvage(bag.filter((i) => i.rarity <= 1));
+}
+function equip(it: Item) {
+  const i = bag.indexOf(it);
+  if (i < 0) return;
+  bag.splice(i, 1);
+  const old = gear[it.slot];
+  if (old) bag.push(old);
+  gear[it.slot] = it;
+  applyGear();
+  sfx.level();
+  selItem = it.id;
+  save();
+  renderMenu();
+}
+function unequip(slot: Slot) {
+  const it = gear[slot];
+  if (!it) return;
+  if (bag.length >= BAG_MAX) { toast('Your bag is full'); return; }
+  delete gear[slot];
+  bag.push(it);
+  applyGear();
+  save();
+  renderMenu();
+}
+function salvage(items: Item[]) {
+  let g = 0;
+  for (const it of items) { const i = bag.indexOf(it); if (i >= 0) { bag.splice(i, 1); g += salvageValue(it); } }
+  if (!g) return;
+  P.gold += g;
+  sfx.coin();
+  toast(`Salvaged for ${g} gold`);
+  selItem = null;
+  save();
+  renderMenu();
+}
+
 function renderMenu() {
   $('menutitle').textContent = menuTab === 'map' && dungeon ? dungeon.def.name : MENU_TITLES[menuTab];
   document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === menuTab));
   const body = $('menubody');
   if (menuTab === 'hero') {
-    const need = xpNeed(P.lvl);
-    body.innerHTML = `
-      <div class="hero-top">
-        <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
-        <div class="grow"><div class="label">Experience</div><div class="meter xp"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${P.xp} / ${need} XP to next level</small></div>
-      </div>
-      <div class="statgrid">
-        <div><span>Health</span><b>${Math.ceil(P.hp)} / ${P.maxHp}</b></div>
-        <div><span>Magic</span><b>${Math.floor(P.mp)} / ${P.maxMp}</b></div>
-        <div><span>Attack</span><b>${atk()}</b></div>
-        <div><span>Weapon</span><b>${SWORDS[P.sword].name}</b></div>
-      </div>
-      <div class="label">Bag</div>
-      <div class="bag">
-        <div><i class="ic coin"></i><b>${P.gold}</b><span>Gold</span></div>
-        <div><i class="ic flask"></i><b>${P.potions}</b><span>Potions</span></div>
-        <div><i class="ic key"></i><b>${P.keys}</b><span>Keys</span></div>
-        <div><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards} / 2</b><span>Ember Shards</span></div>
-      </div>`;
+    renderHero(body);
   } else if (menuTab === 'journal') {
     const lore = loreStones.filter((l) => flags.has(`secret:lore:${l.i}`));
     const cracks = [...flags].filter((f) => f.startsWith('secret:crack')).length;
@@ -2189,9 +2576,99 @@ function victory() {
 }
 
 // =====================================================================
+// Click to move, click to attack (mouse). Hold the button to keep walking or swinging.
+// Shift + click attacks in place. Keyboard and touch still work and take over.
+// =====================================================================
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const hitV = new THREE.Vector3();
+let mouseHeld = false, mouseX = 0, mouseY = 0;
+let moveTarget: { x: number; z: number } | null = null;
+let attackTarget: Enemy | 'boss' | null = null;
+let spotTarget: Spot | null = null;
+let pendingAttack = false;
+const clickMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe08a').multiplyScalar(2), transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+const clickRing = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.52, 28).rotateX(-Math.PI / 2), clickMat);
+scene.add(clickRing);
+function clearClick() { moveTarget = null; attackTarget = null; spotTarget = null; pendingAttack = false; }
+function groundAt(cx: number, cy: number): { x: number; z: number } | null {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  groundPlane.constant = -P.y;
+  return ray.ray.intersectPlane(groundPlane, hitV) ? { x: hitV.x, z: hitV.z } : null;
+}
+function enemyAt(cx: number, cy: number): Enemy | 'boss' | null {
+  if (!dungeon && !B.beaten && B.state !== 'sleep' && B.state !== 'dead') {
+    const [sx, sy, vis] = project(B.x, B.y + 3, B.z);
+    if (vis && Math.hypot(sx - cx, sy - cy) < 90) return 'boss';
+  }
+  let best: Enemy | null = null, bd = 48;
+  for (const e of enemies) {
+    if (e.state === 'dead') continue;
+    const [sx, sy, vis] = project(e.x, e.y + 0.9, e.z);
+    const d = Math.hypot(sx - cx, sy - cy);
+    if (vis && d < bd) { bd = d; best = e; }
+  }
+  return best;
+}
+function clickAt(cx: number, cy: number, fresh: boolean) {
+  const en = enemyAt(cx, cy);
+  if (en && (fresh || !moveTarget)) { attackTarget = en; moveTarget = null; spotTarget = null; if (fresh) pendingAttack = true; return; }
+  if (!fresh && attackTarget) return; // holding on an enemy keeps fighting it
+  const g = groundAt(cx, cy);
+  if (!g) return;
+  attackTarget = null;
+  moveTarget = g;
+  if (fresh) {
+    spotTarget = spots().find((s) => Math.hypot(s.x - g.x, s.z - g.z) < 2.4) ?? null;
+    clickRing.position.set(g.x, groundY(g.x, g.z) + 0.06, g.z);
+    clickRing.scale.setScalar(1);
+    clickMat.opacity = 0.9;
+  }
+}
+const clickReach = (t: Enemy | 'boss') => (t === 'boss' ? 4.4 : 2.1 + t.T.r);
+const targetPos = (t: Enemy | 'boss'): [number, number] => (t === 'boss' ? [B.x, B.z] : [t.x, t.z]);
+function clickDir(): [number, number] {
+  if (attackTarget) {
+    const [tx, tz] = targetPos(attackTarget);
+    const dx = tx - P.x, dz = tz - P.z, d = Math.hypot(dx, dz);
+    return d <= clickReach(attackTarget) ? [0, 0] : [dx / d, dz / d];
+  }
+  if (moveTarget) {
+    const dx = moveTarget.x - P.x, dz = moveTarget.z - P.z, d = Math.hypot(dx, dz);
+    if (d < 0.35) { moveTarget = null; return [0, 0]; }
+    return [dx / d, dz / d];
+  }
+  return [0, 0];
+}
+function updateClickControl() {
+  clickMat.opacity = Math.max(0, clickMat.opacity - 0.03);
+  clickRing.scale.multiplyScalar(1.015);
+  if (mode !== 'play' || P.state === 'dead') return;
+  if (mouseHeld && !attackTarget) clickAt(mouseX, mouseY, false);
+  if (attackTarget) {
+    const gone = attackTarget === 'boss' ? B.beaten || B.state === 'dead' || B.state === 'sleep' : attackTarget.state === 'dead' || !enemies.includes(attackTarget);
+    if (gone) { attackTarget = null; return; }
+    const [tx, tz] = targetPos(attackTarget);
+    if (Math.hypot(tx - P.x, tz - P.z) <= clickReach(attackTarget)) {
+      if (P.state === 'idle') P.face = Math.atan2(tx - P.x, tz - P.z);
+      if ((pendingAttack || mouseHeld) && (P.state === 'idle' || P.state === 'attack')) { attack(); pendingAttack = false; }
+    }
+  }
+  if (spotTarget && Math.hypot(spotTarget.x - P.x, spotTarget.z - P.z) < (spotTarget.r ?? 2.9) - 0.4) {
+    spotTarget = null;
+    moveTarget = null;
+    interact();
+  }
+}
+
+// =====================================================================
 // Input wiring
 // =====================================================================
-let camYaw = 0, camPitch = 0.34, camDist = 9.5, camSens = 1;
+// Top-down action-RPG camera: high and angled. Wheel zooms, right-drag still turns it.
+let camYaw = 0, camPitch = 0.95, camDist = 14, camSens = 1;
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
@@ -2218,6 +2695,9 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'Space' || e.code === 'KeyK') roll();
   else if (e.code === 'KeyF' || e.code === 'KeyL') fire();
   else if (e.code === 'KeyR' || e.code === 'Digit1') drinkPotion();
+  else if (e.code === 'Digit2') useSkill('whirl');
+  else if (e.code === 'Digit3') useSkill('cry');
+  else if (e.code === 'Digit4') useSkill('charge');
   else if (e.code === 'KeyE' || e.code === 'Enter') interact();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -2229,11 +2709,20 @@ canvas.addEventListener('pointerdown', (e) => {
   audioStart();
   if (mode === 'intro') { endIntro(); return; }
   if (mode === 'dialog') { advance(); return; }
-  if (e.pointerType === 'mouse' && e.button === 0) { attack(); return; }
+  if (e.pointerType === 'mouse' && e.button === 0) {
+    if (mode !== 'play') return;
+    mouseHeld = true; mouseX = e.clientX; mouseY = e.clientY;
+    if (e.shiftKey) { clearClick(); attack(); } else clickAt(e.clientX, e.clientY, true);
+    return;
+  }
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') {
+    mouseX = e.clientX; mouseY = e.clientY;
+    canvas.style.cursor = mode === 'play' && enemyAt(mouseX, mouseY) ? 'crosshair' : '';
+  }
   if (!drag || drag.id !== e.pointerId) return;
   camYaw -= (e.clientX - drag.x) * 0.006 * camSens;
   tut.looked += Math.abs(e.clientX - drag.x) * 0.006;
@@ -2242,8 +2731,9 @@ canvas.addEventListener('pointermove', (e) => {
 });
 const endDrag = (e: PointerEvent) => { if (drag?.id === e.pointerId) drag = null; };
 canvas.addEventListener('pointerup', endDrag);
+addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 0) mouseHeld = false; });
 canvas.addEventListener('pointercancel', endDrag);
-canvas.addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.01, 5, 18); }, { passive: true });
+canvas.addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.01, 6, 22); }, { passive: true });
 dlgEl.addEventListener('pointerdown', () => { if (!dlg?.d.choices || dlg.i < dlg.d.lines.length - 1) advance(); });
 
 // Touch joystick
@@ -2269,7 +2759,10 @@ stickEl.addEventListener('pointermove', moveStick);
 const stickEnd = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick.x = stick.y = 0; knob.style.transform = ''; };
 stickEl.addEventListener('pointerup', stickEnd);
 stickEl.addEventListener('pointercancel', stickEnd);
-const ACTIONS: Record<string, () => void> = { attack, roll, fire, potion: drinkPotion, talk: () => (mode === 'dialog' ? advance() : interact()) };
+const ACTIONS: Record<string, () => void> = {
+  attack, roll, fire, potion: drinkPotion, talk: () => (mode === 'dialog' ? advance() : interact()),
+  whirl: () => useSkill('whirl'), cry: () => useSkill('cry'), charge: () => useSkill('charge'),
+};
 for (const blockBtn of [$('blockbtn'), $('blockslot')]) {
   blockBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); blockBtn.setPointerCapture(e.pointerId); blockHeld = true; });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) blockBtn.addEventListener(ev, () => { blockHeld = false; });
@@ -2285,6 +2778,7 @@ const mm = $('minimap') as HTMLCanvasElement;
 const mctx = mm.getContext('2d')!;
 let hudCache = '';
 const slotFire = $('slot-fire'), slotFireCd = slotFire.querySelector('.cd') as HTMLElement, slotRoll = $('slot-roll');
+const skillCdEls = Object.fromEntries((Object.keys(SKILLS) as SkillId[]).map((id) => [id, [...document.querySelectorAll<HTMLElement>(`[data-act='${id}'] .cd`)]])) as Record<SkillId, HTMLElement[]>;
 const slotPotion = $('slot-potion'), potSlot = $('potslot'), blockSlot = $('blockslot'), slotTalk = $('slot-talk'), zoneEl = $('zone');
 /** The name of the area the hero is in, shown above the minimap. */
 function zoneName() {
@@ -2320,6 +2814,11 @@ function updateHUD(dt: number) {
   // Action bar: cooldowns, costs and counts
   slotFire.classList.toggle('off', P.mp < 12);
   slotFireCd.style.height = `${(P.castCd / 0.55) * 100}%`;
+  for (const id of Object.keys(SKILLS) as SkillId[]) {
+    const h = `${(skillCd[id] / SKILLS[id].cd) * 100}%`;
+    for (const cd of skillCdEls[id]) cd.style.height = h;
+  }
+  $('slot-cry').classList.toggle('warcry', warCryT > 0);
   slotRoll.classList.toggle('off', P.st < 22);
   slotPotion.classList.toggle('off', P.potions <= 0);
   potSlot.textContent = String(P.potions);
@@ -2547,7 +3046,7 @@ function updateCamera(dt: number) {
     return;
   }
   const bossFight = !B.beaten && B.state !== 'sleep';
-  const dist = dungeon ? Math.min(camDist, 11) + (bossBar.hidden ? 0 : 2) : camDist + (bossFight ? 4 : 0);
+  const dist = dungeon ? Math.min(camDist, 13) + (bossBar.hidden ? 0 : 2) : camDist + (bossFight ? 4 : 0);
   // Dungeons keep a fairly high camera, but walls now push it in (below), so it can sit lower than before.
   const pitch = dungeon ? Math.max(camPitch, 0.7) : camPitch;
   const tx = P.x, ty = P.y + 1.6, tz = P.z;
@@ -2613,9 +3112,12 @@ function loop(now: number) {
     updateBeam(realDt);
     updateTags();
     if (mode === 'play' || mode === 'dead' || mode === 'victory') {
+      updateClickControl();
       updatePlayer(dt);
+      updateSkills(dt);
       for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i]) updateEnemy(enemies[i], dt);
       if (dungeon) updateDungeon(dt); else { updateBoss(dt); updatePlaces(dt); }
+      updateDrops(dt);
       if (mode === 'play') playTime += dt;
       // Footsteps
       stepT += dt * P.speed;
@@ -2680,6 +3182,8 @@ if (new URLSearchParams(location.search).has('debug')) {
       P, B, enemies, npcs, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
+      drops, bag, gear, useSkill, enterDepths, depthsEnt, front, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
+      get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },
   });
 }
