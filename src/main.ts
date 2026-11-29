@@ -2,8 +2,8 @@ import './style.css';
 import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
 import { DUNGEONS, TILE, buildDungeon, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
-import { chest, marker, slime, tint, warden, wolf, type Model } from './models';
-import { Knight, PALETTES, loadKnight } from './knight';
+import { chest, marker, slime, spider, tint, warden, wolf, type Model } from './models';
+import { Knight, PALETTES, loadKnight, type Outfit } from './knight';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -118,7 +118,7 @@ const knightAsset = await loadKnight((k) => { $('loadbar').style.width = `${Math
   throw err;
 });
 $('loading').classList.add('done');
-const knightModel = (palette: string, scale: number) => new Knight(knightAsset, PALETTES[palette], scale).asModel();
+const knightModel = (palette: string, scale: number, outfit: Outfit = 'none') => new Knight(knightAsset, PALETTES[palette], scale, outfit).asModel();
 
 // The level the player is in decides what is solid and where the ground is.
 const outdoorLevel: Level = {
@@ -209,18 +209,19 @@ function hurtFlash() { vignette.classList.remove('hit'); void vignette.offsetWid
 // Enemies
 // =====================================================================
 interface EType {
-  name: string; kind: 'slime' | 'wolf' | 'knight' | 'big'; hp: number; dmg: number; speed: number; range: number;
+  name: string; kind: 'slime' | 'wolf' | 'knight' | 'big' | 'spider'; hp: number; dmg: number; speed: number; range: number;
   windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean;
 }
 const TYPES: Record<string, EType> = {
   slime: { name: 'Slime', kind: 'slime', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => slime() },
   caveSlime: { name: 'Cave Slime', kind: 'slime', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => slime('#9a5ce0') },
   wolf: { name: 'Grey Wolf', kind: 'wolf', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: wolf },
-  goblin: { name: 'Brigand', kind: 'knight', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => knightModel('brigand', 0.86) },
-  skeleton: { name: 'Cursed Knight', kind: 'knight', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => knightModel('cursed', 0.9) },
+  goblin: { name: 'Brigand', kind: 'knight', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => knightModel('brigand', 0.86, 'brigand') },
+  spider: { name: 'Giant Spider', kind: 'spider', hp: 52, dmg: 13, speed: 5.8, range: 1.9, windup: 0.4, cd: 1.0, xp: 22, gold: 9, r: 0.85, aggro: 13, lunge: 11, make: spider },
+  skeleton: { name: 'Wraith Knight', kind: 'knight', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => knightModel('cursed', 0.9, 'wraith') },
   boneKnight: {
     name: 'The Bone Knight', kind: 'knight', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,
-    make: () => knightModel('boneKnight', 1.5),
+    make: () => knightModel('boneKnight', 1.5, 'boneKnight'),
   },
   sentinel: {
     name: 'The Stone Sentinel', kind: 'big', hp: 700, dmg: 28, speed: 2.4, range: 3.4, windup: 0.9, cd: 1.3, xp: 220, gold: 120, r: 1.5, aggro: 14, lunge: 0, boss: true,
@@ -228,7 +229,7 @@ const TYPES: Record<string, EType> = {
   },
   guardian: {
     name: 'The Vault Guardian', kind: 'knight', hp: 850, dmg: 30, speed: 3.8, range: 3.2, windup: 0.65, cd: 1.0, xp: 320, gold: 150, r: 1.1, aggro: 13, lunge: 9, boss: true,
-    make: () => knightModel('guardian', 1.65),
+    make: () => knightModel('guardian', 1.65, 'guardian'),
   },
 };
 interface Zone { x: number; z: number; r: number; types: string[]; max: number; timer: number }
@@ -238,6 +239,8 @@ const zones: Zone[] = [
   { x: -32, z: -14, r: 16, types: ['goblin', 'wolf'], max: 5, timer: 0 },
   { x: 32, z: -18, r: 16, types: ['goblin', 'wolf', 'goblin'], max: 5, timer: 0 },
   { x: 0, z: -42, r: 9, types: ['goblin', 'wolf'], max: 3, timer: 0 },
+  { x: -62, z: -4, r: 14, types: ['spider', 'spider', 'wolf'], max: 4, timer: 0 },
+  { x: 62, z: 30, r: 14, types: ['spider', 'wolf'], max: 4, timer: 0 },
 ];
 type EState = 'wander' | 'chase' | 'windup' | 'strike' | 'recover' | 'hurt' | 'dead';
 interface Enemy {
@@ -422,6 +425,17 @@ function updateEnemy(e: Enemy, dt: number) {
     if (e.state === 'windup') sy = 1 - Math.min(0.35, e.t / T.windup * 0.35);
     p.body.position.y = hop + (e.state === 'strike' ? Math.sin(Math.min(1, e.t / 0.35) * Math.PI) * 0.9 : 0);
     p.body.scale.set(1 + (1 - sy) * 0.6, sy, 1 + (1 - sy) * 0.6);
+  } else if (T.kind === 'spider') {
+    const s = Math.min(1, moving / 3) + 0.15;
+    for (let i = 0; i < 8; i++) {
+      const leg = p[`l${i}`];
+      const side = i < 4 ? -1 : 1;
+      const base = side * (Math.PI / 2) - side * ((i % 4) - 1.5) * 0.45;
+      leg.rotation.y = base + Math.sin(e.phase * 2.2 + (i % 2) * Math.PI + (i < 4 ? 0 : Math.PI / 2)) * 0.35 * s;
+      leg.rotation.x = Math.max(0, Math.sin(e.phase * 2.2 + (i % 2) * Math.PI)) * -0.25 * s;
+    }
+    p.body.position.y = Math.abs(Math.sin(e.phase * 2.2)) * 0.05 + (e.state === 'windup' ? -0.15 : 0);
+    p.body.rotation.x = e.state === 'windup' ? -0.35 : e.state === 'strike' ? 0.15 : 0;
   } else if (T.kind === 'wolf') {
     const s = Math.min(1, moving / 3);
     p.l0.rotation.x = Math.sin(e.phase * 1.5) * 0.7 * s;
@@ -487,7 +501,7 @@ function updateEnemy(e: Enemy, dt: number) {
 // =====================================================================
 type BState = 'sleep' | 'wake' | 'idle' | 'slam' | 'throw' | 'charge' | 'wave' | 'recover' | 'enrage' | 'dead';
 const B = {
-  m: warden(), x: ARENA.x, z: ARENA.z - 3, y: 0.4, face: 0, hp: 1200, max: 1200,
+  m: warden(), x: ARENA.x, z: ARENA.z - 3, y: 0.4, face: 0, hp: 1800, max: 1800,
   state: 'sleep' as BState, t: 0, cd: 2, phase: 1, flash: 0, tx: 0, tz: 0, hit: false,
   thrown: 0, cx: 0, cz: 0, waveR: 0, waveHit: false, beaten: false, anim: 0,
 };
@@ -555,6 +569,20 @@ function damageBoss(dmg: number, crit: boolean) {
     shake = 1;
     slamMark.g.visible = false;
     waveMesh.visible = false;
+  } else if (B.phase === 2 && B.hp < B.max * 0.25) {
+    B.phase = 3;
+    B.state = 'enrage';
+    B.t = 0;
+    slamMark.g.visible = false;
+    sfx.roar();
+    shake = 1;
+    toast('The Warden calls its servants!', 'boss');
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const x = ARENA.x + Math.cos(a) * 9, z = ARENA.z + Math.sin(a) * 9;
+      spawnAt(TYPES.skeleton, x, z, { x, z, r: 12, types: [], max: 0, timer: 0 });
+      sparks.burst(x, 1, z, '#5ff3ff', 30, 5, 0.12, 0.8);
+    }
   } else if (B.phase === 1 && B.hp < B.max * 0.5) {
     B.phase = 2;
     B.state = 'enrage';
@@ -574,13 +602,19 @@ function bossHand(side: 'armL' | 'armR') {
   return v;
 }
 
+let dmgScale = 1;
 function updateBoss(dt: number) {
+  dmgScale = B.phase === 3 ? 1.35 : 1;
+  updateBossInner(dt);
+  dmgScale = 1;
+}
+function updateBossInner(dt: number) {
   B.t += dt;
   B.flash = Math.max(0, B.flash - dt);
   const dx = P.x - B.x, dz = P.z - B.z, d = Math.hypot(dx, dz);
   const toP = Math.atan2(dx, dz);
   const p = B.m.parts;
-  const fast = B.phase === 2;
+  const fast = B.phase >= 2;
   const pd = Math.hypot(P.x - ARENA.x, P.z - ARENA.z);
   B.anim += dt;
 
@@ -803,6 +837,7 @@ function attack() {
   startSwing();
 }
 function startSwing() {
+  tut.swings++;
   P.state = 'attack';
   P.t = 0;
   P.queued = false;
@@ -850,6 +885,7 @@ function roll() {
   P.state = 'roll';
   P.t = 0;
   P.iframes = 0.42;
+  tut.defended = true;
   sfx.roll();
   dust.burst(P.x, P.y + 0.2, P.z, '#c8b48a', 8, 2, 0.15, 0.5, -1, 1);
 }
@@ -903,6 +939,7 @@ function drinkPotion() {
 }
 function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8) {
   if (P.iframes > 0 || P.state === 'dead' || mode !== 'play') return;
+  dmg = Math.round(dmg * dmgScale);
   if (P.blocking && P.state === 'idle') {
     const fx = Math.sin(P.face), fz = Math.cos(P.face);
     const dx = sx - P.x, dz = sz - P.z, d = Math.hypot(dx, dz) || 1;
@@ -1088,7 +1125,7 @@ const npcById = (id: string) => npcs.find((n) => n.id === id)!;
 
 let stage = 0, kills = 0, killsAtStage = 0, playTime = 0;
 
-const elder = knightModel('elder', 0.92);
+const elder = knightModel('elder', 0.92, 'elder');
 addNPC('elder', 'Elder Maren', elder, -3.2, 74.5, Math.PI * 0.75, () => {
   const E = 'Elder Maren';
   if (stage === 0) return {
@@ -1114,11 +1151,11 @@ addNPC('elder', 'Elder Maren', elder, -3.2, 74.5, Math.PI * 0.75, () => {
   if (stage < 7) return { name: E, lines: ['The shards will open the Seal. The Warden waits beyond it.', 'When it slams the ground, leave the red circle! When it glows, roll!'] };
   return { name: E, lines: ['The Warden sleeps once more. The whole valley sings your name, hero!', `They say there are still secrets out there. You have found ${secretCount()} of ${SECRET_TOTAL}.`] };
 });
-addNPC('healer', 'Healer Lysa', knightModel('healer', 0.88), 9.5, 70.5, Math.PI, () => ({
+addNPC('healer', 'Healer Lysa', knightModel('healer', 0.88, 'healer'), 9.5, 70.5, Math.PI, () => ({
   name: 'Healer Lysa', lines: ['Hold still... let the light mend you.', 'Your HP and MP are fully restored!'],
   onEnd: () => { P.hp = P.maxHp; P.mp = P.maxMp; sfx.heal(); sparks.burst(P.x, P.y + 1, P.z, '#5dff8a', 30, 3, 0.1, 1, -1, 3); },
 }));
-addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88), -6.5, 83.5, Math.PI, () => {
+addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88, 'merchant'), -6.5, 83.5, Math.PI, () => {
   const shop = (): Dialog => ({
     name: 'Pip the Merchant', lines: [`Potions! Fresh potions! You have ${P.gold} gold and ${P.potions} potions.`],
     choices: [
@@ -1134,7 +1171,7 @@ addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88), -6.5, 83.5, Ma
   };
   return shop();
 });
-addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0), 4.8, 81.6, Math.PI * 0.8, () => {
+addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0, 'smith'), 4.8, 81.6, Math.PI * 0.8, () => {
   const next = SWORDS[P.sword + 1];
   if (!next) return { name: 'Bram the Blacksmith', lines: ['That Starfall Edge is the finest blade I ever made. Go make it sing!'] };
   return {
@@ -1156,12 +1193,12 @@ addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0), 4.8, 81.6, Mat
     ],
   };
 });
-addNPC('guard', 'Guard Tomas', knightModel('guard', 0.92), 4.6, 32, Math.PI, () => ({
+addNPC('guard', 'Guard Tomas', knightModel('guard', 0.92, 'guard'), 4.6, 32, Math.PI, () => ({
   name: 'Guard Tomas', lines: P.lvl < 4
     ? ['Across this bridge the goblins get nasty.', `You're level ${P.lvl}. I'd train to at least level 4 before heading into the mines.`]
     : ['You look ready for anything.', 'The crypt is in the western woods, the mines are in the eastern hills. Bring torches. Well, you have a lantern. Good.'],
 }));
-addNPC('kid', 'Wren', knightModel('kid', 0.6), 3, 76, 0, () => ({
+addNPC('kid', 'Wren', knightModel('kid', 0.6, 'kid'), 3, 76, 0, () => ({
   name: 'Wren', lines: [
     ['There is a giant cracked boulder in the north-west woods, near the mountains.', 'Grandpa says fire makes rocks go BOOM.'],
     ['Have you seen the glowing stones? They tell old stories if you read them.', 'I found one by the south road!'],
@@ -1724,7 +1761,7 @@ function updateNPCs(dt: number) {
 // =====================================================================
 // Game flow: title, save, death, victory
 // =====================================================================
-type Mode = 'title' | 'play' | 'dialog' | 'dead' | 'victory' | 'fade' | 'menu';
+type Mode = 'title' | 'play' | 'dialog' | 'dead' | 'victory' | 'fade' | 'menu' | 'intro';
 let mode: Mode = 'title';
 let time = 0;
 let dayT = 0.12;
@@ -1736,7 +1773,7 @@ function save() {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       x: dungeon ? returnPos.x : P.x, z: dungeon ? returnPos.z : P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp, maxMp: P.maxMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
       baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened).map((c) => c.id),
-      flags: [...flags], shards, keys: P.keys, camSens,
+      flags: [...flags], shards, keys: P.keys, camSens, tut: tut.step,
       beaten: B.beaten, dayT, playTime,
     }));
   } catch { /* storage unavailable */ }
@@ -1756,31 +1793,44 @@ function applySave(s: Record<string, unknown>) {
   const opened = Array.isArray(s.chests) ? (s.chests as string[]) : [];
   for (const c of chests) if (opened.includes(c.id)) { c.opened = true; c.m.parts.lid.rotation.x = -1.9; }
   if (s.beaten) { B.beaten = true; scene.remove(B.m.root); }
-  shards = n('shards', 0); P.keys = n('keys', 0); camSens = n('camSens', 1);
+  shards = n('shards', 0); P.keys = n('keys', 0); camSens = n('camSens', 1); tut.step = n('tut', 99);
   if (Array.isArray(s.flags)) for (const f of s.flags as string[]) flags.add(f);
   applyFlags();
   setSwordGlow();
 }
 
 const screen = $('screen');
+const TIPS = [
+  'Enemies flash red right before they attack. Dodge or block!',
+  'The third hit of your combo is a spin attack that hits everything around you.',
+  'Cracked walls hide secret rooms. Hit them.',
+  'Healer Lysa restores your HP and MP for free.',
+  'Hold Q (or the shield button) to block with your shield.',
+  'Follow the golden beam of light to find your next goal.',
+];
 function showTitle() {
   const s = loadSave();
   screen.hidden = false;
   screen.className = 'title';
+  $('hud').hidden = true;
   const sumLvl = s && typeof s.lvl === 'number' ? s.lvl : 1;
   const sumSecrets = s && Array.isArray(s.flags) ? (s.flags as string[]).filter((f) => f.startsWith('secret:')).length : 0;
   screen.innerHTML = `
-    <div class="card">
-      <div class="kicker">A 3D action RPG</div>
-      <h1>EMBERVALE</h1>
-      <div class="sub">The Stone Warden Awakens</div>
-      <div class="menu-list" id="title-menu">
-        ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} secrets found</small></button>` : ''}
-        <button id="b-new" class="${s ? '' : 'primary'}"><span>New Game</span></button>
+    <div class="lobby">
+      <div class="brand">
+        <div class="kicker">A 3D action RPG</div>
+        <h1>EMBERVALE</h1>
+        <div class="sub">The Stone Warden Awakens</div>
+      </div>
+      <nav class="menu-list" id="title-menu">
+        ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} of ${SECRET_TOTAL} secrets</small></button>` : ''}
+        <button id="b-new" class="${s ? '' : 'primary'}"><span>${s ? 'New Game' : 'Start Adventure'}</span></button>
         <button id="b-how"><span>How to Play</span></button>
         <button id="b-sound"><span>Sound: ${isMuted() ? 'Off' : 'On'}</span></button>
-      </div>
-    </div>`;
+      </nav>
+      <div class="tip"><b>Tip</b> <span id="tiptext">${TIPS[Math.floor(Math.random() * TIPS.length)]}</span></div>
+    </div>
+    <div class="hero-tag"><span>Your hero</span><b>The Royal Knight</b><small>Sword · Shield · Ember magic</small></div>`;
   $('b-new').onclick = () => {
     if (!s) { startGame(null); return; }
     sfx.ui();
@@ -1790,12 +1840,46 @@ function showTitle() {
     $('b-no').onclick = showTitle;
   };
   if (s) $('b-continue').onclick = () => startGame(s);
-  $('b-how').onclick = () => {
-    audioStart(); sfx.ui();
-    $('title-menu').innerHTML = `${controlsHTML()}<button id="b-back"><span>Back</span></button>`;
-    $('b-back').onclick = showTitle;
-  };
+  $('b-how').onclick = () => { audioStart(); sfx.ui(); showHowTo(); };
   $('b-sound').onclick = () => { audioStart(); toggleMute(); showTitle(); };
+}
+const howEl = $('howto');
+function showHowTo() {
+  howEl.hidden = false;
+  const k = (t: string) => `<kbd>${t}</kbd>`;
+  const controls = mobile
+    ? [['Move', 'Left stick'], ['Look around', 'Drag the screen'], ['Attack', '⚔ (3rd hit spins)'], ['Block', 'Hold ⛨'], ['Dodge', '⤳'], ['Fireball', '✹'], ['Potion', '♥'], ['Talk / open', 'E'], ['Menu', '☰']]
+    : [['Move', 'W A S D'], ['Sprint', 'Shift'], ['Look around', 'Right-drag · Arrows'], ['Attack', 'Click · J'], ['Block', 'Hold Q'], ['Dodge', 'Space'], ['Fireball', 'F'], ['Potion', 'R'], ['Talk / open', 'E'], ['Menu', 'Esc']];
+  howEl.innerHTML = `
+    <div class="howpanel">
+      <header><h2>How to Play</h2><button id="howclose" aria-label="Close">✕</button></header>
+      <div class="howgrid">
+        <section>
+          <h3>Your quest</h3>
+          <ol class="steps">
+            <li><b>Meet Elder Maren</b><span>She waits by the well in the village where you start.</span></li>
+            <li><b>Grow stronger</b><span>Fight monsters in the fields to level up and earn gold.</span></li>
+            <li><b>Find 2 Ember Shards</b><span>One in the Mossy Crypt (west), one in the Ember Mines (east).</span></li>
+            <li><b>Break the Warden Seal</b><span>Climb the northern pass and defeat the Stone Warden.</span></li>
+          </ol>
+          <div class="note">Follow the <b class="gold">golden beam of light</b>. It always marks your next goal.</div>
+        </section>
+        <section>
+          <h3>Controls</h3>
+          <div class="ctl">${controls.map(([a, b]) => `<div><span>${a}</span>${b.split(' · ').map(k).join(' ')}</div>`).join('')}</div>
+          <h3>Survival tips</h3>
+          <ul class="tips">
+            <li>Enemies <b>flash red</b> before they strike. Dodge through it or block.</li>
+            <li>Bram the blacksmith forges stronger swords.</li>
+            <li>${SECRET_TOTAL} secrets are hidden: cracked walls, rune stones, a fountain...</li>
+          </ul>
+        </section>
+      </div>
+      <footer><button id="howok" class="primary">Got it</button></footer>
+    </div>`;
+  const close = () => { howEl.hidden = true; sfx.ui(); };
+  $('howclose').onclick = close;
+  $('howok').onclick = close;
 }
 function controlsHTML() {
   const rows = mobile
@@ -1806,16 +1890,137 @@ function controlsHTML() {
 function startGame(s: Record<string, unknown> | null) {
   audioStart();
   sfx.ui();
-  if (s) applySave(s); else setSwordGlow();
+  if (s) applySave(s); else { setSwordGlow(); dayT = 0.1; }
   screen.hidden = true;
-  $('hud').hidden = false;
-  mode = 'play';
-  camYaw = 0;
+  howEl.hidden = true;
+  camYaw = P.face + Math.PI;
   for (const z of zones) for (let i = 0; i < z.max; i++) spawn(z);
   updateQuestUI();
-  if (!s) toast('Talk to Elder Maren', 'quest');
-  else toast('Welcome back, hero');
+  if (s) {
+    mode = 'play';
+    $('hud').hidden = false;
+    camPos.set(P.x + Math.sin(camYaw) * 9, P.y + 4, P.z + Math.cos(camYaw) * 9);
+    toast('Welcome back, hero');
+  } else startIntro();
   save();
+}
+
+// ---------- Intro fly-in ----------
+let introT = 0, introStart = 0;
+const INTRO_LEN = 7;
+function startIntro() {
+  mode = 'intro';
+  introT = 0;
+  introStart = performance.now();
+  $('letterbox').hidden = false;
+  $('hud').hidden = true;
+}
+function endIntro() {
+  if (mode !== 'intro') return;
+  mode = 'play';
+  $('letterbox').hidden = true;
+  $('hud').hidden = false;
+  toast('Talk to Elder Maren', 'quest');
+}
+
+// ---------- Tutorial ----------
+const tut = { step: 0, moved: 0, looked: 0, swings: 0, defended: false, menu: false, doneT: -1 };
+const TUT: Array<{ html: () => string; done: () => boolean }> = [
+  { html: () => mobile ? 'Use the <b>left stick</b> to walk' : 'Walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>  ·  hold <kbd>Shift</kbd> to sprint', done: () => tut.moved > 8 },
+  { html: () => mobile ? '<b>Drag the screen</b> to look around' : 'Look around: <b>right-click and drag</b>, or <kbd>←</kbd> <kbd>→</kbd>', done: () => tut.looked > 1.2 },
+  { html: () => `Follow the <b class="gold">golden light</b> to Elder Maren, then press ${mobile ? '<b>E</b>' : '<kbd>E</kbd>'} to talk`, done: () => stage >= 1 },
+  { html: () => mobile ? 'Tap <b>⚔</b> to attack. The <b>3rd hit</b> is a spin attack!' : '<kbd>Click</kbd> or <kbd>J</kbd> to attack. The <b>3rd hit</b> is a spin attack!', done: () => tut.swings >= 3 },
+  { html: () => mobile ? 'Enemies flash red before they strike: <b>⤳</b> to dodge, hold <b>⛨</b> to block' : 'Enemies flash red before they strike: <kbd>Space</kbd> to dodge, hold <kbd>Q</kbd> to block', done: () => tut.defended },
+  { html: () => mobile ? 'Tap <b>☰</b> for your map, quests and stats' : 'Press <kbd>Esc</kbd> for your map, quests and stats', done: () => tut.menu },
+];
+const tutEl = $('tutorial');
+function updateTutorial(dt: number) {
+  if (mode === 'play') tut.moved += P.speed * dt;
+  if (P.blocking) tut.defended = true;
+  if (tut.step >= TUT.length || mode === 'title' || mode === 'intro') { tutEl.hidden = true; return; }
+  tutEl.hidden = mode !== 'play' && mode !== 'dialog';
+  const cur = TUT[tut.step];
+  if (tut.doneT < 0 && cur.done()) { tut.doneT = 0; sfx.ui(); }
+  if (tut.doneT >= 0) {
+    tut.doneT += dt;
+    if (tut.doneT > 0.9) { tut.step++; tut.doneT = -1; save(); }
+  }
+  const html = `<div class="tstep">Tip ${Math.min(tut.step + 1, TUT.length)} of ${TUT.length}</div><div class="ttext">${cur.html()}</div>`;
+  if (tutEl.dataset.k !== `${tut.step}:${tut.doneT >= 0}`) {
+    tutEl.dataset.k = `${tut.step}:${tut.doneT >= 0}`;
+    tutEl.innerHTML = html;
+    tutEl.classList.toggle('done', tut.doneT >= 0);
+  }
+}
+
+// ---------- Goal beam and name tags ----------
+const beamMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  uniforms: { uTime: { value: 0 }, uFade: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float uTime; uniform float uFade; varying vec2 vUv;
+    void main(){
+      float a = pow(1.0 - vUv.y, 1.5) * (0.6 + 0.25 * sin(vUv.y * 30.0 - uTime * 4.0));
+      gl_FragColor = vec4(vec3(1.0, 0.72, 0.22) * 1.6, a * uFade * 0.42);
+    }`,
+});
+const beam = new THREE.Group();
+const beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, 70, 16, 1, true).translate(0, 35, 0), beamMat);
+const beamRing = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.5, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd23f').multiplyScalar(2), transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false }));
+beamRing.position.y = 0.12;
+beam.add(beamCore, beamRing);
+beam.visible = false;
+scene.add(beam);
+function updateBeam(dt: number) {
+  const t = mode === 'play' || mode === 'dialog' || mode === 'menu' ? questTarget() : null;
+  beam.visible = !!t;
+  if (!t) return;
+  const d = Math.hypot(t[0] - P.x, t[1] - P.z);
+  beam.position.set(t[0], groundY(t[0], t[1]), t[1]);
+  beamMat.uniforms.uTime.value += dt;
+  beamMat.uniforms.uFade.value = clamp((d - 6) / 10, 0, 1);
+  beamRing.scale.setScalar(1 + Math.sin(time * 3) * 0.12);
+  (beamRing.material as THREE.MeshBasicMaterial).opacity = 0.8 * clamp((d - 2) / 4, 0, 1);
+}
+const ROLES: Record<string, string> = {
+  elder: 'Village Elder', healer: 'Heals you for free', shop: 'Sells potions', smith: 'Forges swords', guard: 'Bridge guard', kid: 'Villager',
+};
+const tags = new Map<string, HTMLElement>();
+function updateTags() {
+  for (const n of npcs) {
+    let el = tags.get(n.id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'nametag';
+      el.innerHTML = `<b>${n.name}</b><span>${ROLES[n.id] ?? ''}</span>`;
+      floatLayer.append(el);
+      tags.set(n.id, el);
+    }
+    const d = Math.hypot(n.x - P.x, n.z - P.z);
+    const show = !dungeon && (mode === 'play' || mode === 'dialog') && d < 24;
+    if (!show) { el.style.display = 'none'; continue; }
+    const [x, y, vis] = project(n.x, groundY(n.x, n.z) + 2.55 * n.m.root.scale.y, n.z);
+    el.style.display = vis ? 'block' : 'none';
+    el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    el.style.opacity = String(clamp((24 - d) / 6, 0, 1));
+  }
+}
+
+// ---------- Lobby showcase ----------
+const SHOW = { x: 0, z: 63.5 };
+let showT = 0;
+function updateShowcase(dt: number) {
+  showT += dt;
+  hero.root.position.set(SHOW.x, worldGroundY(SHOW.x, SHOW.z), SHOW.z);
+  hero.root.rotation.y = -0.35 + Math.sin(showT * 0.25) * 0.15;
+  hero.root.visible = true;
+  heroK.model.rotation.x = 0;
+  const cycle = showT % 9;
+  if (cycle < 0.05 && showT > 1) heroK.play('WarCry', { restart: true, once: true, fade: 0.3 });
+  else if (cycle > 2.8 && heroK.current === 'WarCry') heroK.play('Idle', { fade: 0.5 });
+  else if (heroK.current === '') heroK.play('Idle');
+  heroK.update(dt);
+  if (Math.random() < 0.5) sparks.burst(SHOW.x + rand(-3, 3), worldGroundY(SHOW.x, SHOW.z) + rand(0, 1), SHOW.z + rand(-2, 3), '#ff9a3a', 1, 0.4, 0.045, 3, 0, 0.7);
 }
 
 // ---------- Pause menu ----------
@@ -1823,6 +2028,7 @@ const menuEl = $('menu');
 let menuTab = 'hero';
 function openMenu(tab = menuTab) {
   if (mode !== 'play' && mode !== 'menu') return;
+  tut.menu = true;
   mode = 'menu';
   menuEl.hidden = false;
   menuTab = tab;
@@ -1887,9 +2093,10 @@ function renderMenu() {
       <div class="setting"><span>Camera speed</span><input id="s-cam" type="range" min="0.4" max="2" step="0.1" value="${camSens}"></div>
       <div class="label">Controls</div>
       ${controlsHTML()}
-      <div class="setting-btns"><button id="s-save">Save game</button><button id="s-quit" class="danger">Save and quit to title</button></div>`;
+      <div class="setting-btns"><button id="s-how">How to play</button><button id="s-save">Save game</button><button id="s-quit" class="danger">Save and quit to title</button></div>`;
     $('s-sound').onclick = () => { toggleMute(); renderMenu(); };
     ($('s-cam') as HTMLInputElement).oninput = (e) => { camSens = Number((e.target as HTMLInputElement).value); };
+    $('s-how').onclick = () => showHowTo();
     $('s-save').onclick = () => { save(); toast('Game saved'); ($('s-save') as HTMLButtonElement).textContent = 'Saved!'; };
     $('s-quit').onclick = () => { save(); location.reload(); };
   }
@@ -1935,12 +2142,13 @@ function victory() {
 // =====================================================================
 // Input wiring
 // =====================================================================
-let camYaw = 0, camPitch = 0.42, camDist = 10, camSens = 1;
+let camYaw = 0, camPitch = 0.34, camDist = 9.5, camSens = 1;
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
   audioStart();
+  if (mode === 'intro') { endIntro(); return; }
   if (e.code === 'KeyM') { toast(toggleMute() ? 'Sound off' : 'Sound on'); return; }
   if ((e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Tab') && (mode === 'play' || mode === 'menu')) {
     if (mode === 'menu') closeMenu(); else openMenu(e.code === 'Tab' ? 'journal' : menuTab);
@@ -1970,6 +2178,7 @@ let drag: { id: number; x: number; y: number } | null = null;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
   audioStart();
+  if (mode === 'intro') { endIntro(); return; }
   if (mode === 'dialog') { advance(); return; }
   if (e.pointerType === 'mouse' && e.button === 0) { attack(); return; }
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -1978,6 +2187,7 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || drag.id !== e.pointerId) return;
   camYaw -= (e.clientX - drag.x) * 0.006 * camSens;
+  tut.looked += Math.abs(e.clientX - drag.x) * 0.006;
   camPitch = clamp(camPitch + (e.clientY - drag.y) * 0.004 * camSens, 0.12, 1.1);
   drag.x = e.clientX; drag.y = e.clientY;
 });
@@ -2185,7 +2395,8 @@ function updateSky(dt: number) {
   }
   skyDome.visible = true;
   grade.uniforms.uVig.value = 0.38;
-  fog.near = 55; fog.far = 185;
+  fog.near = mode === 'intro' ? 150 : 55;
+  fog.far = mode === 'intro' ? 460 : 185;
   for (const l of torchLights) l.intensity = 0;
   let elev: number;
   if (dayT < 0.7) elev = Math.sin((dayT / 0.7) * Math.PI);
@@ -2218,15 +2429,41 @@ function updateSky(dt: number) {
 
 const camPos = new THREE.Vector3(0, 30, 120);
 function updateCamera(dt: number) {
+  if (keys.has('ArrowLeft') || keys.has('ArrowRight')) tut.looked += dt * 2.2;
   if (keys.has('ArrowLeft')) camYaw += dt * 2.2;
   if (keys.has('ArrowRight')) camYaw -= dt * 2.2;
   if (keys.has('ArrowUp')) camPitch = clamp(camPitch - dt * 0.8, 0.12, 1.1);
   if (keys.has('ArrowDown')) camPitch = clamp(camPitch + dt * 0.8, 0.12, 1.1);
   if (mode === 'title') {
-    const a = time * 0.06;
-    camPos.set(Math.sin(a) * 34, 26, VILLAGE.z + Math.cos(a) * 34);
+    // Close-up of the hero, framed to the right of the menu
+    const hy = worldGroundY(SHOW.x, SHOW.z);
+    const a = hero.root.rotation.y + 0.2 + Math.sin(time * 0.2) * 0.08;
+    const wide = camera.aspect > 1.1;
+    const dist = wide ? 4.4 : 6.4;
+    camPos.set(SHOW.x + Math.sin(a) * dist, hy + (wide ? 1.65 : 1.5), SHOW.z + Math.cos(a) * dist);
     camera.position.copy(camPos);
-    camera.lookAt(0, 2, VILLAGE.z - 10);
+    const fx = SHOW.x - camPos.x, fz = SHOW.z - camPos.z, fl = Math.hypot(fx, fz);
+    const off = wide ? 1.2 : 0;
+    camera.lookAt(SHOW.x - (-fz / fl) * off, hy + (wide ? 1.3 : 0.1), SHOW.z - (fx / fl) * off);
+    return;
+  }
+  if (mode === 'intro') {
+    introT = (performance.now() - introStart) / 1000;
+    const t = Math.min(1, introT / INTRO_LEN);
+    const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const end = new THREE.Vector3(
+      P.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+      P.y + 1.6 + Math.sin(camPitch) * camDist,
+      P.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist,
+    );
+    const start = new THREE.Vector3(P.x + 45, 70, P.z + 75);
+    const pos = start.lerp(end, k);
+    pos.y += Math.sin(k * Math.PI) * 12;
+    camPos.copy(pos);
+    camera.position.copy(pos);
+    const look = new THREE.Vector3(0, 0, 10).lerp(new THREE.Vector3(P.x, P.y + 1.6, P.z), k);
+    camera.lookAt(look);
+    if (introT >= INTRO_LEN) endIntro();
     return;
   }
   const bossFight = !B.beaten && B.state !== 'sleep';
@@ -2274,7 +2511,13 @@ function loop(now: number) {
   if (freeze > 0) { freeze -= realDt; dt = realDt * 0.05; }
 
   world.update(time);
+  $('letterbox').hidden = mode !== 'intro';
+  if (mode === 'title') updateShowcase(realDt);
+  if (mode === 'intro') animateHero(realDt);
   if (mode !== 'title') {
+    updateTutorial(realDt);
+    updateBeam(realDt);
+    updateTags();
     if (mode === 'play' || mode === 'dead' || mode === 'victory') {
       updatePlayer(dt);
       for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i]) updateEnemy(enemies[i], dt);

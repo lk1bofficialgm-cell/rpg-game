@@ -78,11 +78,10 @@ export class Knight {
   private actions = new Map<string, THREE.AnimationAction>();
   current = '';
 
-  constructor(asset: KnightAsset, palette: Palette = {}, scale = 1) {
+  constructor(asset: KnightAsset, palette: Palette = {}, scale = 1, outfit: Outfit = 'none') {
     this.model = cloneSkinned(asset.scene);
     this.model.rotation.y = KNIGHT_YAW;
     this.root.add(this.model);
-    this.root.scale.setScalar(scale);
     const seen = new Map<THREE.Material, THREE.MeshStandardMaterial>();
     this.model.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -107,6 +106,8 @@ export class Knight {
       }
       mesh.material = mat;
     });
+    if (outfit !== 'none') dress(this, outfit);
+    this.root.scale.setScalar(scale);
     this.mixer = new THREE.AnimationMixer(this.model);
     for (const [name, clip] of asset.clips) this.actions.set(name, this.mixer.clipAction(clip));
   }
@@ -132,6 +133,40 @@ export class Knight {
   progress() { const a = this.actions.get(this.current); return a ? a.time / a.getClip().duration : 0; }
   action(name: string) { return this.actions.get(name); }
   update(dt: number) { this.mixer.update(dt); }
+
+  bone(name: string): THREE.Object3D | null {
+    let found: THREE.Object3D | null = null;
+    this.model.traverse((o) => { if (!found && o.name === name && (o as THREE.Bone).isBone) found = o; });
+    return found;
+  }
+  /** Attach a prop placed in rest-pose model space (y up, facing +z) to a bone, so it follows animations. */
+  attach(boneName: string, obj: THREE.Object3D) {
+    const b = this.bone(boneName);
+    if (!b) return;
+    this.root.add(obj);
+    this.root.updateMatrixWorld(true);
+    b.attach(obj);
+  }
+  hide(names: string[]) {
+    this.model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && names.includes((m.material as THREE.Material).name)) m.visible = false;
+    });
+  }
+  /** Remove the sword and/or shield by trimming triangles around the hands (shared, cached geometry). */
+  strip(sword: boolean, shield: boolean) {
+    this.model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.geometry = trimmed(m.geometry, sword, shield);
+    });
+  }
+  addMat(m: THREE.MeshStandardMaterial) {
+    m.userData.baseEmissive = m.emissive.clone();
+    m.userData.baseIntensity = m.emissiveIntensity;
+    this.mats.push(m);
+    return m;
+  }
 
   /** Wrap as a Model so the existing flash/tint code works on knights too. */
   asModel(): Model & { anim: Knight } {
@@ -176,5 +211,194 @@ async function fetchBytes(url: string, onProgress: (k: number) => void): Promise
     return all.buffer;
   } catch {
     return null;
+  }
+}
+
+// ---------------------------------------------------------------------
+// Outfits: give villagers and enemies their own silhouettes
+// ---------------------------------------------------------------------
+export type Outfit = 'none' | 'elder' | 'healer' | 'merchant' | 'smith' | 'guard' | 'kid' | 'brigand' | 'wraith' | 'boneKnight' | 'guardian';
+
+const trimCache = new Map<string, THREE.BufferGeometry>();
+function trimmed(geo: THREE.BufferGeometry, sword: boolean, shield: boolean) {
+  const key = `${geo.uuid}:${sword}:${shield}`;
+  const hit = trimCache.get(key);
+  if (hit) return hit;
+  const pos = geo.attributes.position, idx = geo.index;
+  if (!idx) return geo;
+  const keep: number[] = [];
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+    const x = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const z = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    if (shield && x > 0.5) continue;
+    if (sword && x < -0.33 && z > 0.13 && y > 0.95 && y < 1.32) continue;
+    keep.push(a, b, c);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name, attr);
+  g.setIndex(keep);
+  g.boundingSphere = geo.boundingSphere;
+  trimCache.set(key, g);
+  return g;
+}
+
+function dress(k: Knight, outfit: Outfit) {
+  const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
+    k.addMat(new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.75, ...extra }));
+  const glow = (color: string) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(3), toneMapped: false });
+  const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.rotation.set(rx, ry, rz);
+    o.castShadow = true;
+    return o;
+  };
+  const group = (...items: THREE.Object3D[]) => { const g = new THREE.Group(); g.add(...items); return g; };
+  const plume = ['plume', 'plume2'];
+  const HR = { x: -0.43, y: 1.13, z: 0.06 }, HL = { x: 0.43, y: 1.13, z: 0.06 };
+
+  const robe = (color: string, trim: string, len = 1.15) => {
+    k.attach('hips', group(
+      mesh(new THREE.CylinderGeometry(0.33, 0.62, len, 14, 1, true), mat(color, { side: THREE.DoubleSide }), 0, 1.2 - len / 2 - 0.02, 0),
+      mesh(new THREE.TorusGeometry(0.6, 0.035, 5, 18), mat(trim, { metalness: 0.6, roughness: 0.35 }), 0, 1.2 - len + 0.02, 0, Math.PI / 2),
+    ));
+  };
+  const eyes = (color: string) => {
+    const m = glow(color);
+    k.attach('head', group(mesh(new THREE.SphereGeometry(0.032, 6, 5), m, -0.065, 2.065, 0.215), mesh(new THREE.SphereGeometry(0.032, 6, 5), m, 0.065, 2.065, 0.215)));
+  };
+  const horns = (color: string, size = 1) => {
+    const m = mat(color, { roughness: 0.5 });
+    for (const sx of [-1, 1]) {
+      const h = group(
+        mesh(new THREE.ConeGeometry(0.07 * size, 0.28 * size, 6), m, 0, 0.14 * size, 0),
+        mesh(new THREE.ConeGeometry(0.045 * size, 0.24 * size, 6), m, sx * 0.07 * size, 0.33 * size, 0, 0, 0, -sx * 0.7),
+      );
+      h.position.set(sx * 0.2, 2.18, 0.0);
+      h.rotation.z = -sx * 0.9;
+      k.attach('head', h);
+    }
+  };
+  const hood = (color: string) => {
+    const h = mesh(new THREE.SphereGeometry(0.31, 12, 9, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(color, { side: THREE.DoubleSide }), 0, 2.02, -0.03);
+    h.scale.set(1, 1.15, 1.1);
+    k.attach('head', h);
+    k.attach('chest', mesh(new THREE.ConeGeometry(0.42, 0.5, 12, 1, true), mat(color, { side: THREE.DoubleSide }), 0, 1.72, -0.02));
+  };
+
+  switch (outfit) {
+    case 'elder': {
+      k.hide([...plume, 'blue']);
+      k.strip(true, true);
+      robe('#5a3a8a', '#e5b13a', 1.2);
+      const hatM = mat('#4a2f7a');
+      k.attach('head', group(
+        mesh(new THREE.CylinderGeometry(0.44, 0.46, 0.05, 12), hatM, 0, 2.22, 0),
+        mesh(new THREE.ConeGeometry(0.27, 0.75, 9), hatM, 0.03, 2.6, -0.06, -0.2, 0, -0.12),
+        mesh(new THREE.TorusGeometry(0.27, 0.03, 5, 14), mat('#e5b13a', { metalness: 0.7, roughness: 0.3 }), 0, 2.27, 0, Math.PI / 2),
+      ));
+      k.attach('head', mesh(new THREE.ConeGeometry(0.15, 0.55, 8), mat('#eeeeee'), 0, 1.78, 0.2, Math.PI));
+      k.attach('handR', group(
+        mesh(new THREE.CylinderGeometry(0.035, 0.045, 2.1, 6), mat('#6b4423'), HR.x, HR.y, HR.z),
+        mesh(new THREE.IcosahedronGeometry(0.12, 0), glow('#7fd3ff'), HR.x, HR.y + 1.1, HR.z),
+      ));
+      break;
+    }
+    case 'healer': {
+      k.hide([...plume, 'blue']);
+      k.strip(true, true);
+      robe('#dbe8f5', '#7fb8ff', 1.2);
+      hood('#f2f5fa');
+      k.attach('handL', mesh(new THREE.IcosahedronGeometry(0.11, 1), glow('#9dffb8'), HL.x, HL.y + 0.05, HL.z + 0.12));
+      break;
+    }
+    case 'merchant': {
+      k.hide([...plume, 'red', 'red2']);
+      k.strip(true, true);
+      const straw = mat('#d9b25c');
+      k.attach('head', group(
+        mesh(new THREE.CylinderGeometry(0.55, 0.58, 0.04, 14), straw, 0, 2.22, 0),
+        mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.22, 12), straw, 0, 2.33, 0),
+        mesh(new THREE.TorusGeometry(0.29, 0.03, 5, 14), mat('#c0392b'), 0, 2.26, 0, Math.PI / 2),
+      ));
+      k.attach('chest', mesh(new THREE.BoxGeometry(0.5, 0.6, 0.3), mat('#7a5230'), 0, 1.45, -0.32));
+      k.attach('hips', mesh(new THREE.BoxGeometry(0.52, 0.75, 0.05), mat('#efe2c0'), 0, 0.95, 0.2));
+      k.attach('hips', mesh(new THREE.SphereGeometry(0.1, 8, 6), mat('#e5b13a', { metalness: 0.6 }), 0.3, 1.0, 0.12));
+      break;
+    }
+    case 'smith': {
+      k.hide([...plume, 'red', 'red2']);
+      k.strip(true, true);
+      k.attach('chest', mesh(new THREE.BoxGeometry(0.62, 1.3, 0.06), mat('#4a3424', { roughness: 0.9 }), 0, 1.0, 0.22));
+      k.attach('handR', group(
+        mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.75, 6), mat('#6b4423'), HR.x, HR.y + 0.2, HR.z),
+        mesh(new THREE.BoxGeometry(0.32, 0.16, 0.16), mat('#3a3a40', { metalness: 0.8, roughness: 0.3 }), HR.x, HR.y + 0.57, HR.z),
+      ));
+      break;
+    }
+    case 'guard': {
+      k.strip(true, false);
+      k.attach('handR', group(
+        mesh(new THREE.CylinderGeometry(0.03, 0.035, 2.6, 6), mat('#6b4423'), HR.x, HR.y + 0.3, HR.z),
+        mesh(new THREE.ConeGeometry(0.07, 0.35, 4), mat('#d8dde6', { metalness: 0.8, roughness: 0.25 }), HR.x, HR.y + 1.75, HR.z),
+      ));
+      break;
+    }
+    case 'kid': {
+      k.hide([...plume, 'red', 'red2', 'blue']);
+      k.strip(true, true);
+      k.attach('head', group(
+        mesh(new THREE.SphereGeometry(0.3, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#e67e22'), 0, 2.12, 0),
+        mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 10, 1, false, -Math.PI / 2, Math.PI), mat('#c0392b'), 0, 2.13, 0.2),
+      ));
+      k.attach('handR', mesh(new THREE.BoxGeometry(0.06, 0.6, 0.04), mat('#a0703c'), HR.x, HR.y + 0.2, HR.z));
+      break;
+    }
+    case 'brigand': {
+      k.hide(plume);
+      k.strip(false, true);
+      hood('#2f4a2a');
+      k.attach('head', mesh(new THREE.BoxGeometry(0.34, 0.14, 0.06), mat('#1a1a14'), 0, 1.98, 0.21));
+      eyes('#ffd23f');
+      k.attach('handL', group(
+        mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.8, 6), mat('#5a3a20'), HL.x, HL.y + 0.15, HL.z),
+        mesh(new THREE.BoxGeometry(0.05, 0.28, 0.26), mat('#9aa0a8', { metalness: 0.7, roughness: 0.3 }), HL.x, HL.y + 0.48, HL.z + 0.1),
+      ));
+      break;
+    }
+    case 'wraith': {
+      k.hide(plume);
+      horns('#d8d0bc');
+      eyes('#5ff3ff');
+      break;
+    }
+    case 'boneKnight': {
+      k.hide(plume);
+      horns('#2a0a0a', 1.6);
+      eyes('#ff3020');
+      const spike = mat('#5a1010', { metalness: 0.5, roughness: 0.4 });
+      for (const [bn, sx] of [['pauldL', 1], ['pauldR', -1]] as const) {
+        k.attach(bn, group(
+          mesh(new THREE.ConeGeometry(0.06, 0.32, 5), spike, sx * 0.36, 1.95, 0, 0, 0, -sx * 0.5),
+          mesh(new THREE.ConeGeometry(0.05, 0.26, 5), spike, sx * 0.3, 1.95, -0.12, 0, 0, -sx * 0.3),
+        ));
+      }
+      break;
+    }
+    case 'guardian': {
+      k.hide(plume);
+      eyes('#c9a8ff');
+      const gold = mat('#e5b13a', { metalness: 0.8, roughness: 0.25 });
+      const crown = group(mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.12, 10, 1, true), gold, 0, 2.28, 0));
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        crown.add(mesh(new THREE.ConeGeometry(0.035, 0.16, 4), gold, Math.sin(a) * 0.2, 2.4, Math.cos(a) * 0.2));
+      }
+      crown.add(mesh(new THREE.TorusGeometry(0.42, 0.025, 6, 32), glow('#b18cff'), 0, 2.62, -0.1, Math.PI / 2 - 0.3));
+      k.attach('head', crown);
+      break;
+    }
   }
 }

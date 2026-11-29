@@ -294,3 +294,112 @@ blockquote { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid #7fe3ff;
 #loadtext { margin-top: 12px; font-size: 14px; opacity: 0.7; }
 .acts #blockbtn { pointer-events: auto; position: absolute; right: 150px; bottom: 40px; width: 54px; height: 54px; border-radius: 50%; border: 2px solid var(--edge); background: rgba(62, 95, 138, 0.7); color: var(--ink); font-size: 22px; touch-action: none; }
 .acts #blockbtn:active { background: rgba(255, 210, 63, 0.5); }
+
+/* =========================================================
+   Lobby (title screen with the knight on the right)
+   ========================================================= */
+#screen.title {
+  place-items: stretch; padding: 0;
+  background: linear-gradient(90deg, rgba(7, 9, 20, 0.92) 0%, rgba(7, 9, 20, 0.7) 32%, rgba(7, 9, 20, 0) 62%),
+              linear-gradient(0deg, rgba(7, 9, 20, 0.55), rgba(7, 9, 20, 0) 30%);
+}
+.lobby {
+  display: flex; flex-direction: column; justify-content: center; gap: 30px; height: 100%;
+  width: min(560px, 100%); padding-block: 40px; padding-left: max(6vw, 24px, env(safe-area-inset-left)); padding-right: 24px;
+  animation: rise 0.7s ease-out;
+}
+.lobby .kicker { letter-spacing: 6px; text-transform: uppercase; font-size: 12px; color: var(--gold); }
+.lobby h1 {
+  font-family: var(--title); font-weight: 900; font-size: clamp(42px, 6vw, 78px); margin: 6px 0 0; letter-spacing: 3px; line-height: 1.1;
+  background: linear-gradient(#fff6d8, var(--gold) 55%, #c26a12); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.7)); white-space: nowrap; display: inline-block; padding-right: 8px;
+}
+.lobby .sub { font-family: var(--title); font-size: 18px; margin-top: 8px; color: #e9dfc4; letter-spacing: 1px; }
+#screen .lobby .menu-list { margin: 0; width: 100%; max-width: 340px; }
+#screen .lobby .menu-list button { text-align: left; padding: 14px 20px; display: flex; flex-direction: column; align-items: flex-start; border-radius: 10px; }
+#screen .lobby .menu-list button span { font-size: 18px; }
+#screen .lobby .menu-list button:hover { transform: translateX(4px); }
+.lobby .tip { font-size: 13px; line-height: 1.5; opacity: 0.85; max-width: 340px; border-top: 1px solid rgba(244, 234, 210, 0.15); padding-top: 14px; }
+.lobby .tip b { color: var(--gold); margin-right: 4px; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+.hero-tag {
+  position: absolute; right: max(4vw, 20px, env(safe-area-inset-right)); bottom: max(5vh, 24px, env(safe-area-inset-bottom));
+  text-align: right; display: grid; gap: 2px; text-shadow: 0 2px 8px #000;
+}
+.hero-tag span { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--gold); }
+.hero-tag b { font-family: var(--title); font-size: 26px; }
+.hero-tag small { opacity: 0.75; }
+@media (max-aspect-ratio: 1/1) {
+  #screen.title { background: linear-gradient(0deg, rgba(7, 9, 20, 0.95) 0%, rgba(7, 9, 20, 0.8) 45%, rgba(7, 9, 20, 0) 70%); }
+  .lobby { justify-content: flex-end; width: 100%; padding: 24px max(20px, env(safe-area-inset-left)) max(28px, env(safe-area-inset-bottom)); gap: 18px; }
+  .lobby .brand { text-align: center; }
+  #screen .lobby .menu-list { max-width: none; }
+  .lobby .tip { display: none; }
+  .hero-tag { display: none; }
+}
+
+/* =========================================================
+   How to Play
+   ========================================================= */
+#howto { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 14px; background: rgba(6, 8, 20, 0.7); backdrop-filter: blur(5px); }
+.howpanel {
+  width: min(900px, 100%); max-height: calc(100vh - 28px); overflow-y: auto; background: #12162e; border: 1px solid var(--edge); border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7); animation: rise 0.25s ease-out;
+}
+.howpanel header { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 0; }
+.howpanel h2 { margin: 0; font-family: var(--title); color: var(--gold); letter-spacing: 2px; font-size: 26px; }
+.howpanel h3 { font-family: var(--title); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--gold); margin: 0 0 12px; }
+.howpanel h3 + .tips { margin-top: 0; }
+#howclose { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--edge); background: transparent; color: var(--ink); font-size: 16px; }
+.howgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; padding: 18px 22px; }
+.howgrid section { min-width: 0; }
+.steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; gap: 12px; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 34px 1fr; column-gap: 12px; row-gap: 2px; }
+.steps li::before {
+  content: counter(s); grid-row: span 2; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255, 210, 63, 0.15); border: 1px solid var(--gold); color: var(--gold); font-family: var(--title); font-weight: 900;
+}
+.steps b { font-size: 16px; }
+.steps span { font-size: 14px; opacity: 0.75; }
+.note { margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: rgba(255, 210, 63, 0.08); font-size: 14px; }
+.gold { color: var(--gold); }
+.ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 20px; }
+.ctl div { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+.ctl kbd + kbd { margin-left: 3px; }
+.tips { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; opacity: 0.9; }
+.howpanel footer { display: flex; justify-content: flex-end; padding: 0 22px 20px; }
+.howpanel footer .primary { padding: 12px 32px; border-radius: 10px; border: 0; background: linear-gradient(#ffe27a, #e9a92a); color: #2a1d00; font-weight: 800; font-size: 16px; }
+@media (max-width: 720px) {
+  .howgrid { grid-template-columns: 1fr; gap: 22px; }
+}
+
+/* =========================================================
+   Intro letterbox
+   ========================================================= */
+#letterbox { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+#letterbox .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; animation: bars 0.8s ease-out; }
+#letterbox .top { top: 0; }
+#letterbox .bottom { bottom: 0; display: grid; place-items: center; }
+#letterbox .bottom span { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; opacity: 0.55; }
+@keyframes bars { from { height: 0; } }
+#letterbox .caption { position: absolute; left: 0; right: 0; top: 24vh; text-align: center; padding: 0 20px; animation: caption 7s ease-in-out forwards; }
+#letterbox .c1 { font-family: var(--title); font-size: clamp(28px, 5vw, 52px); color: var(--gold); letter-spacing: 3px; text-shadow: 0 4px 20px #000; }
+#letterbox .c2 { font-size: clamp(15px, 2vw, 20px); margin-top: 10px; text-shadow: 0 2px 10px #000; }
+@keyframes caption { 0% { opacity: 0; transform: translateY(10px); } 15%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* =========================================================
+   Tutorial prompt and name tags
+   ========================================================= */
+#tutorial {
+  position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); max-width: min(620px, calc(100vw - 32px));
+  background: rgba(14, 18, 38, 0.88); border: 1px solid var(--gold); border-radius: 12px; padding: 10px 18px; text-align: center;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); transition: border-color 0.2s, background 0.2s;
+}
+#tutorial .tstep { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--gold); margin-bottom: 4px; }
+#tutorial .ttext { font-size: 16px; line-height: 1.5; }
+#tutorial.done { border-color: var(--st); background: rgba(30, 60, 20, 0.9); }
+#tutorial.done .tstep::after { content: '  ✓ Done'; color: var(--st); }
+#tutorial kbd { font-size: 13px; }
+@media (pointer: coarse) { #tutorial { bottom: auto; top: 42%; } }
+.nametag { position: absolute; left: 0; top: 0; text-align: center; display: none; white-space: nowrap; text-shadow: 0 1px 4px #000, 0 0 2px #000; will-change: transform; }
+.nametag b { display: block; font-size: 14px; color: #fff3c8; }
+.nametag span { display: block; font-size: 11px; opacity: 0.8; }

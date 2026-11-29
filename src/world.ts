@@ -177,7 +177,8 @@ export function buildWorld(scene: THREE.Object3D): World {
   const p2 = geo.attributes.position;
   const colors = new Float32Array(p2.count * 3);
   const c = new THREE.Color();
-  const grassA = new THREE.Color('#4f9440'), grassB = new THREE.Color('#86c25a'), forest = new THREE.Color('#3a7232');
+  const grassA = new THREE.Color('#467f37'), grassB = new THREE.Color('#78ad4f'), forest = new THREE.Color('#2f5f2b');
+  const meadow = new THREE.Color('#b9a548'), clay = new THREE.Color('#9a7a52');
   for (let i = 0; i < p2.count; i += 3) {
     const x = (p2.getX(i) + p2.getX(i + 1) + p2.getX(i + 2)) / 3;
     const y = (p2.getY(i) + p2.getY(i + 1) + p2.getY(i + 2)) / 3;
@@ -193,6 +194,9 @@ export function buildWorld(scene: THREE.Object3D): World {
     else {
       c.copy(grassA).lerp(grassB, n);
       if (fbm(x * 0.03 + 50, z * 0.03) > 0.55) c.lerp(forest, 0.6);
+      const m = fbm(x * 0.045 + 200, z * 0.045 - 80);
+      if (m > 0.6) c.lerp(meadow, Math.min(0.55, (m - 0.6) * 3.5));
+      if (m < 0.3) c.lerp(clay, Math.min(0.35, (0.3 - m) * 2.5));
     }
     // Small per-face shade changes give the faceted, hand-made look
     c.offsetHSL(0, 0, (hash(Math.floor(x * 7), Math.floor(z * 7)) - 0.5) * 0.05);
@@ -271,7 +275,14 @@ export function buildWorld(scene: THREE.Object3D): World {
       put(pineHi, x, y + 2.3 * s, z, 1.05 * s, 1.0 * s, 1.05 * s, ry + 0.5, tint.clone().offsetHSL(0, 0, 0.04));
       put(pineTop, x, y + 3.4 * s, z, 0.7 * s, 0.85 * s, 0.7 * s, ry + 1, tint.clone().offsetHSL(0, 0, 0.08));
     } else {
-      const t2 = tint.clone().offsetHSL(-0.04, 0.1, 0.08);
+      // Round trees come in seasons: green, autumn gold and red, and pink blossom near the village
+      const r = rand();
+      const nearVillage = Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 55;
+      const t2 = nearVillage && r < 0.25 ? new THREE.Color('#f0a2c4').offsetHSL(0, 0, (rand() - 0.5) * 0.08)
+        : r < 0.16 ? new THREE.Color('#d9822b').offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.1)
+        : r < 0.26 ? new THREE.Color('#e3b43a').offsetHSL(0, 0, (rand() - 0.5) * 0.08)
+        : r < 0.33 ? new THREE.Color('#b8432f').offsetHSL(0, 0, (rand() - 0.5) * 0.08)
+        : tint.clone().offsetHSL(-0.04, 0.1, 0.08);
       put(rounds, x, y + 1.7 * s, z, 1.35 * s, 1.15 * s, 1.35 * s, ry, t2);
       put(rounds, x + 0.7 * s, y + 1.35 * s, z + 0.3 * s, 0.9 * s, 0.8 * s, 0.9 * s, ry + 1, t2.clone().offsetHSL(0, 0, -0.04));
       put(rounds, x - 0.5 * s, y + 2.25 * s, z - 0.4 * s, 0.85 * s, 0.75 * s, 0.85 * s, ry + 2, t2.clone().offsetHSL(0.02, 0, 0.05));
@@ -408,6 +419,67 @@ export function buildWorld(scene: THREE.Object3D): World {
   mesh(new THREE.BoxGeometry(1.0, 0.3, 0.45), std('#4a4a4f', { metalness: 0.6, roughness: 0.4 }), -0.6, 0.65, 0, forge);
   scene.add(forge);
   addBox(7.4, 83.5, 3.6, 1.8);
+
+  // Banners that wave in the wind
+  const bannerMat = new THREE.MeshStandardMaterial({ color: '#a3212a', side: THREE.DoubleSide, flatShading: true, roughness: 0.8 });
+  bannerMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = timeU;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float k = (1.2 - position.y) * 0.5;
+      transformed.z += sin(uTime * 3.0 + position.y * 3.0 + position.x * 2.0) * 0.12 * k;`);
+  };
+  const goldTrim = std('#e5b13a', { metalness: 0.6, roughness: 0.35 });
+  for (const [bx, bz, ry] of [[-5, 59, 0], [5, 59, 0], [-15, 78, Math.PI / 2], [15, 78, Math.PI / 2], [-5, 97, 0], [5, 97, 0]] as Array<[number, number, number]>) {
+    const g = new THREE.Group();
+    g.position.set(bx, height(bx, bz), bz);
+    g.rotation.y = ry;
+    mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.6, 6), std('#4a3220'), 0, 2.3, 0, g);
+    mesh(new THREE.BoxGeometry(1.4, 0.08, 0.08), std('#4a3220'), 0, 4.3, 0, g);
+    const cloth = mesh(new THREE.PlaneGeometry(1.2, 2.4, 4, 8), bannerMat, 0, 3.05, 0.02, g);
+    cloth.castShadow = false;
+    mesh(new THREE.BoxGeometry(0.5, 0.5, 0.04), goldTrim, 0, 3.4, 0.06, g).rotation.z = Math.PI / 4;
+    mesh(new THREE.IcosahedronGeometry(0.12, 0), goldTrim, 0, 4.75, 0, g);
+    scene.add(g);
+    addCircle(bx, bz, 0.25);
+  }
+  // Barrels, crates and hay bales
+  const barrelMat = std('#7a5230'), ringMat = std('#3a3a40', { metalness: 0.6 }), crateMat = std('#a07a48'), hayMat = std('#d8b85a', { roughness: 1 });
+  const props: Array<[string, number, number]> = [
+    ['barrel', -9.5, 69.5], ['barrel', -8.7, 70.3], ['crate', -15, 70], ['crate', -15, 71.2], ['hay', 15.5, 70.5],
+    ['barrel', 9.6, 86.5], ['crate', 15.2, 87], ['hay', -15.5, 86.5], ['barrel', -4.6, 83.6], ['crate', -8.8, 83.4],
+    ['barrel', 10.2, 82.2], ['hay', 3, 99],
+  ];
+  for (const [kind, px, pz] of props) {
+    const y = height(px, pz);
+    if (kind === 'barrel') {
+      mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 10), barrelMat, px, y + 0.5, pz, scene);
+      for (const ry of [0.18, 0.82]) mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.07, 10), ringMat, px, y + ry, pz, scene);
+      addCircle(px, pz, 0.45);
+    } else if (kind === 'crate') {
+      const c = mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat, px, y + 0.47, pz, scene);
+      c.rotation.y = px * 0.7;
+      addCircle(px, pz, 0.6);
+    } else {
+      const h = mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.3, 10), hayMat, px, y + 0.6, pz, scene);
+      h.rotation.z = Math.PI / 2;
+      addCircle(px, pz, 0.75);
+    }
+  }
+  // Fences around the edge of the village (with gaps for the roads)
+  const fenceMat = std('#8b6a44');
+  for (let a = 0; a < Math.PI * 2; a += 0.14) {
+    const gapN = Math.abs(a - Math.PI * 1.5) < 0.25, gapS = Math.abs(a - Math.PI * 0.5) < 0.25;
+    if (gapN || gapS) continue;
+    const r = 23;
+    const fx = VILLAGE.x + Math.cos(a) * r, fz = VILLAGE.z + Math.sin(a) * r;
+    const fy = height(fx, fz);
+    if (fy < 0) continue;
+    mesh(new THREE.BoxGeometry(0.14, 1.1, 0.14), fenceMat, fx, fy + 0.55, fz, scene);
+    const rail = mesh(new THREE.BoxGeometry(0.08, 0.1, r * 0.145), fenceMat, fx, fy + 0.8, fz, scene);
+    rail.rotation.y = -a;
+    const rail2 = mesh(new THREE.BoxGeometry(0.08, 0.1, r * 0.145), fenceMat, fx, fy + 0.45, fz, scene);
+    rail2.rotation.y = -a;
+  }
 
   // Signpost north of the village
   const sign = new THREE.Group();

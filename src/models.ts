@@ -319,3 +319,41 @@ export function skeleton(o: { scale?: number; eyes?: string; armor?: string; hel
   m.parts.armR.add(sword);
   return m;
 }
+
+/** A giant cave spider: eight jointed legs, glowing eyes and a red hourglass. */
+export function spider(): Model {
+  const { mats, mat, add, pivot } = maker();
+  const root = new THREE.Group();
+  const body = pivot(root, 0, 0, 0);
+  const shell = mat('#2b2433', { roughness: 0.45, metalness: 0.2 });
+  const shell2 = mat('#3d3248', { roughness: 0.5 });
+  const red = mat('#c0182a', { emissive: '#ff1a2a', emissiveIntensity: 0.9 });
+  const eye = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3a3a').multiplyScalar(3), toneMapped: false });
+  const abdomen = add(body, new THREE.SphereGeometry(0.62, 12, 9), shell, 0, 0.85, -0.6);
+  abdomen.scale.set(1, 0.82, 1.25);
+  add(body, new THREE.OctahedronGeometry(0.16, 0), red, 0, 1.36, -0.62).scale.set(1, 0.4, 1.6);
+  add(body, new THREE.SphereGeometry(0.36, 10, 8), shell2, 0, 0.72, 0.18);
+  const head = pivot(body, 0, 0.7, 0.52);
+  add(head, new THREE.SphereGeometry(0.24, 10, 8), shell, 0, 0, 0);
+  for (const [x, y] of [[-0.08, 0.1], [0.08, 0.1], [-0.15, 0.04], [0.15, 0.04], [-0.05, 0.18], [0.05, 0.18]]) add(head, new THREE.SphereGeometry(0.035, 6, 5), eye, x, y, 0.21);
+  for (const sx of [-1, 1]) add(head, new THREE.ConeGeometry(0.04, 0.22, 5), mat('#d8d0bc'), sx * 0.08, -0.16, 0.18).rotation.x = Math.PI * 0.85;
+  const legs: THREE.Group[] = [];
+  const zs = [0.42, 0.22, 0.0, -0.22];
+  for (const sx of [-1, 1]) {
+    zs.forEach((z, i) => {
+      const hip = pivot(body, sx * 0.28, 0.75, z + 0.1);
+      hip.rotation.y = sx * (Math.PI / 2) - sx * (i - 1.5) * 0.45;
+      const upper = pivot(hip, 0, 0, 0);
+      upper.rotation.z = 0; // swing axis stays on the hip
+      const seg1 = add(upper, new THREE.CylinderGeometry(0.05, 0.065, 0.8, 5), shell2, 0, 0.25, 0.32);
+      seg1.rotation.x = Math.PI / 2 - 0.65;
+      const knee = pivot(upper, 0, 0.5, 0.64);
+      const seg2 = add(knee, new THREE.CylinderGeometry(0.025, 0.05, 1.05, 5), shell, 0, -0.4, 0.28);
+      seg2.rotation.x = -0.6;
+      legs.push(hip);
+    });
+  }
+  const parts: Record<string, THREE.Object3D> = { body, head, abdomen };
+  legs.forEach((l, i) => { parts[`l${i}`] = l; });
+  return { root, mats, parts };
+}
