@@ -154,7 +154,8 @@ const ADVENTURE = [
 const SCALE = [57, 60, 62, 64, 67, 69, 72, 74, 76];
 const BOSS_BASS = [45, 45, 48, 45, 50, 45, 48, 44];
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
-let musicMode: 'off' | 'adventure' | 'boss' | 'night' = 'off';
+let musicMode: 'off' | 'adventure' | 'boss' | 'night' | 'dungeon' = 'off';
+const DUNGEON_SCALE = [45, 48, 50, 51, 55, 56, 57, 60];
 let nextNote = 0, step = 0;
 export function setMusic(m: typeof musicMode) {
   if (musicMode !== m) { musicMode = m; step = 0; }
@@ -170,6 +171,10 @@ export function musicTick() {
       tone(midi(n - 12), beat * 0.9, 'sawtooth', 0.12, 1, when, musicBus);
       if (step % 4 === 0) tone(60, 0.15, 'sine', 0.3, 0.5, when, musicBus);
       if (step % 8 === 6) tone(midi(n + 12 + (step % 16 === 6 ? 3 : 7)), beat * 2, 'square', 0.04, 1, when, musicBus);
+    } else if (musicMode === 'dungeon') {
+      if (step % 16 === 0) { tone(midi(33), beat * 15, 'sawtooth', 0.05, 1, when, musicBus); tone(midi(40), beat * 15, 'sine', 0.05, 1, when, musicBus); }
+      if (step % 2 === 0 && Math.random() < 0.35) tone(midi(DUNGEON_SCALE[Math.floor(Math.random() * DUNGEON_SCALE.length)]), beat * 3, 'triangle', 0.05, 1, when, musicBus);
+      if (step % 32 === 24) tone(midi(69), beat * 6, 'sine', 0.025, 0.5, when, musicBus);
     } else {
       const bar = Math.floor(step / 8) % 4;
       const [root, fifth] = ADVENTURE[bar];

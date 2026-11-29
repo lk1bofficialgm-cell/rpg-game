@@ -278,3 +278,39 @@ export function chest(): Model {
   box(lid, 0.16, 0.2, 0.06, gold, 0, 0.05, 0.71);
   return { root, mats, parts: { lid } };
 }
+
+/** A skeleton warrior. Bigger versions are used as dungeon mini-bosses. */
+export function skeleton(o: { scale?: number; eyes?: string; armor?: string; helmet?: boolean } = {}): Model {
+  const m = humanoid({
+    skin: '#e8e2d0', shirt: o.armor ?? '#d9d2bf', pants: '#cfc8b5', boots: '#9a9384',
+    eyes: o.eyes ?? '#5ff3ff', hat: o.helmet ? 'helmet' : 'none', hatColor: '#5a5a66', scale: o.scale ?? 1,
+  });
+  const bone = new THREE.MeshStandardMaterial({ color: '#3a3428', flatShading: true });
+  bone.userData.baseEmissive = bone.emissive.clone();
+  bone.userData.baseIntensity = 1;
+  m.mats.push(bone);
+  for (let i = 0; i < 3; i++) {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.42), bone);
+    rib.position.set(0, 0.25 + i * 0.16, 0);
+    m.parts.torso.add(rib);
+  }
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.03), bone);
+  jaw.position.set(0, 0.08, 0.235);
+  m.parts.head.add(jaw);
+  // Rusty sword
+  const steel = new THREE.MeshStandardMaterial({ color: '#9aa0a8', metalness: 0.6, roughness: 0.5, flatShading: true });
+  steel.userData.baseEmissive = steel.emissive.clone();
+  steel.userData.baseIntensity = 1;
+  m.mats.push(steel);
+  const sword = new THREE.Group();
+  sword.position.set(0, -0.64, 0.02);
+  sword.rotation.x = Math.PI / 2;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.0, 0.03), steel);
+  blade.position.y = 0.55;
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.08), bone);
+  guard.position.y = 0.05;
+  blade.castShadow = true;
+  sword.add(blade, guard);
+  m.parts.armR.add(sword);
+  return m;
+}

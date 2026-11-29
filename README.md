@@ -6,12 +6,14 @@ Explore a valley with hills, rivers and forests. Fight monsters in real time, le
 
 ## Features
 
-- Real-time combat: 3-hit sword combos, dodge roll, fireballs, potions
-- Enemies with AI (slimes, wolves, goblins) that wind up their attacks
-- Boss fight with slams, rock throws, charges, shockwaves and a phase 2
-- Quests, villagers, a potion shop and sword upgrades
-- Day and night cycle, music and sound effects
-- Minimap, quest arrow, auto-save
+- **Open world:** hills, rivers, forests, a village, and a day/night cycle
+- **Dungeons:** the Mossy Crypt, the Ember Mines and a secret Forgotten Vault, with torch-lit halls, keys and locked doors, spike traps, treasure and mini-bosses
+- **Secrets (13 in total):** cracked walls that hide secret rooms, rune stones with lore, a hidden fairy fountain, and a boulder only fire can break
+- **Real-time combat:** 3-hit sword combos, dodge roll, fireballs, potions
+- **Enemies:** slimes, wolves, goblins and skeletons, plus 3 dungeon mini-bosses and the Stone Warden boss
+- **Story:** collect 2 Ember Shards to open the Warden Seal, then face the Warden
+- **Menus:** pause menu with Hero, Journal (quests, secrets, lore), Map and Settings tabs
+- Minimap with fog of war in dungeons, quest arrow, auto-save, music and sound
 - Keyboard and mouse, or touch controls on phones
 
 ## Controls
@@ -25,7 +27,8 @@ Explore a valley with hills, rivers and forests. Fight monsters in real time, le
 | Potion | R | ♥ |
 | Talk / open | E | E |
 | Camera | Right-drag or arrow keys, wheel to zoom | Drag the screen |
-| Music on/off | M | ♪ |
+| Menu | Esc | ☰ |
+| Sound on/off | M | Menu → Settings |
 
 ## Run it
 

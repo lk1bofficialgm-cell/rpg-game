@@ -163,7 +163,7 @@ export interface World {
   minimap: HTMLCanvasElement;
 }
 
-export function buildWorld(scene: THREE.Scene): World {
+export function buildWorld(scene: THREE.Object3D): World {
   const rand = seeded(1234);
   const timeU = { value: 0 };
 

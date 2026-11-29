@@ -25,7 +25,13 @@
           <div class="bar xp" id="xp"><i></i></div>
         </div>
       </div>
-      <div class="purse"><span class="coin"></span><b id="gold">0</b><span class="flask"></span><b id="pots">0</b></div>
+      <div class="purse">
+        <span class="item"><i class="ic coin"></i><b id="gold">0</b></span>
+        <span class="item"><i class="ic flask"></i><b id="pots">0</b></span>
+        <span class="item" id="keybox" hidden><i class="ic key"></i><b id="keys">0</b></span>
+        <span class="item" id="shardbox" hidden><i class="ic shard"></i><b id="shards">0/2</b></span>
+      </div>
+      <button id="menubtn" aria-label="Open menu">☰</button>
 
       <div id="quest">
         <div class="qhead">Quest</div>
@@ -57,8 +63,24 @@
       <div id="dnext">▼</div>
     </div>
 
+    <div id="menu" hidden>
+      <div class="panel" role="dialog" aria-label="Game menu">
+        <header>
+          <nav class="tabs">
+            <button data-tab="hero">Hero</button>
+            <button data-tab="journal">Journal</button>
+            <button data-tab="map">Map</button>
+            <button data-tab="settings">Settings</button>
+          </nav>
+          <button id="menuclose" aria-label="Close menu">✕</button>
+        </header>
+        <div id="menubody"></div>
+        <footer><span class="hint">Game paused</span><button id="resume">Resume</button></footer>
+      </div>
+    </div>
+
     <div id="screen" hidden></div>
-    <button id="mute" aria-label="Toggle music">♪</button>
+    <div id="fade"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

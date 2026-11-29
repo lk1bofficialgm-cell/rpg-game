@@ -1,7 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
-import { ARENA, SIZE, VILLAGE, buildWorld, collide, groundY, walkable } from './world';
-import { chest, goblin, humanoid, knight, marker, slime, tint, warden, wolf, type Model } from './models';
+import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
+import { DUNGEONS, TILE, buildDungeon, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
+import { chest, goblin, humanoid, knight, marker, skeleton, slime, tint, warden, wolf, type Model } from './models';
 import { Particles, audioStart, isMuted, musicTick, setMusic, sfx, toggleMute } from './fx';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -52,7 +53,23 @@ const bossLight = new THREE.PointLight('#ff6a00', 0, 22, 1.5);
 const fireLight = new THREE.PointLight('#ff7a1a', 0, 14, 1.5);
 scene.add(hemi, sun, sun.target, villageLight, bossLight, fireLight);
 
-const world = buildWorld(scene);
+const outdoor = new THREE.Group();
+scene.add(outdoor);
+const world = buildWorld(outdoor);
+
+// The level the player is in decides what is solid and where the ground is.
+const outdoorLevel: Level = {
+  walkable: worldWalkable,
+  groundY: worldGroundY,
+  collide: (p, r) => { worldCollide(p, r); outdoorCollide(p, r); },
+};
+let level: Level = outdoorLevel;
+const walkable = (x: number, z: number) => level.walkable(x, z);
+const groundY = (x: number, z: number) => level.groundY(x, z);
+const collide = (p: { x: number; z: number }, r: number) => level.collide(p, r);
+const playerLight = new THREE.PointLight('#ffd9a0', 0, 18, 1.4);
+const torchLights = [0, 1, 2, 3].map(() => new THREE.PointLight('#ffb35c', 0, 16, 1.6));
+scene.add(playerLight, ...torchLights);
 const sparks = new Particles(scene, 900, true);
 const dust = new Particles(scene, 500, false);
 
@@ -70,7 +87,7 @@ const SPAWN = { x: 0, z: 88 };
 const P = {
   x: SPAWN.x, z: SPAWN.z, y: 0, face: Math.PI,
   hp: 100, maxHp: 100, mp: 50, maxMp: 50, st: 100, maxSt: 100,
-  lvl: 1, xp: 0, gold: 0, potions: 3, baseAtk: 12, sword: 0,
+  lvl: 1, xp: 0, gold: 0, potions: 3, baseAtk: 12, sword: 0, keys: 0,
   state: 'idle' as PState, t: 0, combo: 0, queued: false, lastAttack: -10, hitDone: false,
   iframes: 0, rollX: 0, rollZ: 0, castCd: 0, stDelay: 0, phase: 0, speed: 0, kbx: 0, kbz: 0,
 };
@@ -123,11 +140,28 @@ function hurtFlash() { vignette.classList.remove('hit'); void vignette.offsetWid
 // =====================================================================
 // Enemies
 // =====================================================================
-interface EType { name: string; hp: number; dmg: number; speed: number; range: number; windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model }
+interface EType {
+  name: string; kind: 'slime' | 'wolf' | 'humanoid' | 'big'; hp: number; dmg: number; speed: number; range: number;
+  windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean;
+}
 const TYPES: Record<string, EType> = {
-  slime: { name: 'Slime', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => slime() },
-  wolf: { name: 'Grey Wolf', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: wolf },
-  goblin: { name: 'Goblin', hp: 66, dmg: 16, speed: 3.5, range: 2.0, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.55, aggro: 12, lunge: 0, make: goblin },
+  slime: { name: 'Slime', kind: 'slime', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => slime() },
+  caveSlime: { name: 'Cave Slime', kind: 'slime', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => slime('#9a5ce0') },
+  wolf: { name: 'Grey Wolf', kind: 'wolf', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: wolf },
+  goblin: { name: 'Goblin', kind: 'humanoid', hp: 66, dmg: 16, speed: 3.5, range: 2.0, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.55, aggro: 12, lunge: 0, make: goblin },
+  skeleton: { name: 'Skeleton', kind: 'humanoid', hp: 58, dmg: 14, speed: 3.6, range: 2.1, windup: 0.55, cd: 1.2, xp: 24, gold: 10, r: 0.5, aggro: 10, lunge: 3, make: () => skeleton() },
+  boneKnight: {
+    name: 'The Bone Knight', kind: 'humanoid', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,
+    make: () => skeleton({ scale: 1.8, helmet: true, armor: '#6a6a78', eyes: '#ff4a3a' }),
+  },
+  sentinel: {
+    name: 'The Stone Sentinel', kind: 'big', hp: 700, dmg: 28, speed: 2.4, range: 3.4, windup: 0.9, cd: 1.3, xp: 220, gold: 120, r: 1.5, aggro: 14, lunge: 0, boss: true,
+    make: () => { const m = warden(); m.root.scale.setScalar(0.55); return m; },
+  },
+  guardian: {
+    name: 'The Vault Guardian', kind: 'humanoid', hp: 850, dmg: 30, speed: 3.8, range: 3.2, windup: 0.65, cd: 1.0, xp: 320, gold: 150, r: 1.1, aggro: 13, lunge: 9, boss: true,
+    make: () => skeleton({ scale: 2, helmet: true, armor: '#3e3e66', eyes: '#b18cff' }),
+  },
 };
 interface Zone { x: number; z: number; r: number; types: string[]; max: number; timer: number }
 const zones: Zone[] = [
@@ -141,22 +175,27 @@ type EState = 'wander' | 'chase' | 'windup' | 'strike' | 'recover' | 'hurt' | 'd
 interface Enemy {
   T: EType; m: Model; zone: Zone; x: number; z: number; y: number; face: number; hp: number;
   state: EState; t: number; wx: number; wz: number; kbx: number; kbz: number; lx: number; lz: number;
-  flash: number; hit: boolean; bar: HTMLElement; phase: number;
+  flash: number; hit: boolean; bar: HTMLElement; phase: number; base: number; mini?: string;
 }
 const enemies: Enemy[] = [];
+function spawnAt(T: EType, x: number, z: number, zone: Zone, mini?: string) {
+  const m = T.make();
+  scene.add(m.root);
+  const bar = document.createElement('div');
+  bar.className = 'ebar';
+  bar.innerHTML = '<i></i>';
+  floatLayer.append(bar);
+  enemies.push({
+    T, m, zone, x, z, y: groundY(x, z), face: mini ? 0 : rand(0, 6), hp: T.hp, state: 'wander', t: rand(0, 3), wx: x, wz: z,
+    kbx: 0, kbz: 0, lx: 0, lz: 0, flash: 0, hit: false, bar, phase: rand(0, 6), base: m.root.scale.x, mini,
+  });
+}
 function spawn(zone: Zone) {
   for (let i = 0; i < 40; i++) {
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zone.r;
     const x = zone.x + Math.cos(a) * r, z = zone.z + Math.sin(a) * r;
     if (!walkable(x, z) || Math.hypot(x - P.x, z - P.z) < 18) continue;
-    const T = TYPES[zone.types[Math.floor(Math.random() * zone.types.length)]];
-    const m = T.make();
-    scene.add(m.root);
-    const bar = document.createElement('div');
-    bar.className = 'ebar';
-    bar.innerHTML = '<i></i>';
-    floatLayer.append(bar);
-    enemies.push({ T, m, zone, x, z, y: groundY(x, z), face: rand(0, 6), hp: T.hp, state: 'wander', t: rand(0, 3), wx: x, wz: z, kbx: 0, kbz: 0, lx: 0, lz: 0, flash: 0, hit: false, bar, phase: rand(0, 6) });
+    spawnAt(TYPES[zone.types[Math.floor(Math.random() * zone.types.length)]], x, z, zone);
     return;
   }
 }
@@ -167,9 +206,10 @@ function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: numbe
   e.flash = 0.15;
   floatText(String(dmg), e.x, e.y + 1.8, e.z, crit ? 'crit' : 'dmg');
   sparks.burst(e.x, e.y + 0.8, e.z, crit ? '#ffd23f' : '#ffffff', crit ? 18 : 10, 6, 0.08, 0.35);
-  if (e.T.name === 'Slime') dust.burst(e.x, e.y + 0.6, e.z, '#3ec46d', 6, 3, 0.1, 0.5);
+  if (e.T.kind === 'slime') dust.burst(e.x, e.y + 0.6, e.z, e.T.name === 'Slime' ? '#3ec46d' : '#9a5ce0', 6, 3, 0.1, 0.5);
   if (e.hp <= 0) { killEnemy(e); return; }
-  if (crit || (e.state !== 'windup' && e.state !== 'strike') || e.T.name === 'Slime') {
+  if (e.T.boss) kb *= 0.12;
+  else if (crit || (e.state !== 'windup' && e.state !== 'strike') || e.T.kind === 'slime') {
     e.state = 'hurt';
     e.t = 0;
   }
@@ -182,7 +222,9 @@ function killEnemy(e: Enemy) {
   e.state = 'dead';
   e.t = 0;
   e.bar.remove();
-  sparks.burst(e.x, e.y + 0.8, e.z, '#ffe08a', 24, 7, 0.1, 0.7);
+  if (e.T.boss) { bossBar.hidden = true; shake = 0.8; sfx.roar(); }
+  if (e.mini) miniBossDefeated(e.mini);
+  sparks.burst(e.x, e.y + 0.8, e.z, '#ffe08a', e.T.boss ? 80 : 24, e.T.boss ? 10 : 7, 0.1, 0.7);
   dust.burst(e.x, e.y + 0.5, e.z, '#cccccc', 12, 3, 0.15, 0.8, -2, 1);
   P.gold += e.T.gold;
   floatText(`+${e.T.xp} XP`, e.x, e.y + 2.4, e.z, 'xp');
@@ -215,7 +257,7 @@ function updateEnemy(e: Enemy, dt: number) {
   e.t += dt;
   e.flash = Math.max(0, e.flash - dt);
   if (e.state === 'dead') {
-    const s = Math.max(0.01, 1 - e.t * 1.4);
+    const s = Math.max(0.01, 1 - e.t * 1.4) * e.base;
     e.m.root.scale.setScalar(s);
     e.m.root.rotation.z = e.t * 2;
     if (e.t > 0.8) {
@@ -296,13 +338,13 @@ function updateEnemy(e: Enemy, dt: number) {
   const root = e.m.root, p = e.m.parts;
   root.position.set(e.x, e.y, e.z);
   root.rotation.y = e.face;
-  if (T.name === 'Slime') {
+  if (T.kind === 'slime') {
     const hop = moving > 0.5 ? Math.abs(Math.sin(e.phase)) * 0.5 : Math.abs(Math.sin(e.phase * 0.5)) * 0.08;
     let sy = 1 + Math.sin(e.phase * 2) * 0.06;
     if (e.state === 'windup') sy = 1 - Math.min(0.35, e.t / T.windup * 0.35);
     p.body.position.y = hop + (e.state === 'strike' ? Math.sin(Math.min(1, e.t / 0.35) * Math.PI) * 0.9 : 0);
     p.body.scale.set(1 + (1 - sy) * 0.6, sy, 1 + (1 - sy) * 0.6);
-  } else if (T.name === 'Grey Wolf') {
+  } else if (T.kind === 'wolf') {
     const s = Math.min(1, moving / 3);
     p.l0.rotation.x = Math.sin(e.phase * 1.5) * 0.7 * s;
     p.l3.rotation.x = Math.sin(e.phase * 1.5) * 0.7 * s;
@@ -311,6 +353,15 @@ function updateEnemy(e: Enemy, dt: number) {
     p.tail.rotation.y = Math.sin(e.phase * 2) * 0.4;
     p.body.rotation.x = e.state === 'windup' ? 0.18 : e.state === 'strike' ? -0.25 : 0;
     p.body.position.y = e.state === 'windup' ? -0.12 : 0;
+  } else if (T.kind === 'big') {
+    const s = Math.min(1, moving / 2);
+    p.legL.rotation.x = Math.sin(e.phase * 1.2) * 0.4 * s;
+    p.legR.rotation.x = -Math.sin(e.phase * 1.2) * 0.4 * s;
+    let arm = Math.sin(e.phase) * 0.15;
+    if (e.state === 'windup') arm = -2.6 * ease(e.t / (T.windup * 0.7));
+    else if (e.state === 'strike') arm = -2.6 + ease(e.t / 0.12) * 3;
+    p.armL.rotation.x = arm; p.armR.rotation.x = arm;
+    if (e.state === 'strike' && e.t < dt * 1.5) { sfx.boom(); shake = Math.max(shake, 0.4); dust.ring(e.x + Math.sin(e.face) * 2, 0.2, e.z + Math.cos(e.face) * 2, '#9a8f80', 20, 6, 0.25, 0.5); }
   } else {
     const s = Math.min(1, moving / 2);
     p.legL.rotation.x = Math.sin(e.phase * 1.4) * 0.8 * s;
@@ -325,9 +376,18 @@ function updateEnemy(e: Enemy, dt: number) {
   else tint(e.m, '#000', 0);
 
   // Health bar
+  if (T.boss) {
+    if (e.state !== 'wander' && d < 30) {
+      bossBar.hidden = false;
+      bossName.textContent = T.name;
+      bossFill.style.width = `${(Math.max(0, e.hp) / T.hp) * 100}%`;
+    }
+    e.bar.style.display = 'none';
+    return;
+  }
   const show = (e.hp < T.hp || e.state !== 'wander') && d < 30;
   if (show) {
-    const [sx, sy, vis] = project(e.x, e.y + (T.name === 'Slime' ? 1.6 : 2.3), e.z);
+    const [sx, sy, vis] = project(e.x, e.y + (T.kind === 'slime' ? 1.6 : 2.3), e.z);
     e.bar.style.display = vis ? 'block' : 'none';
     e.bar.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
     (e.bar.firstChild as HTMLElement).style.width = `${(Math.max(0, e.hp) / T.hp) * 100}%`;
@@ -367,14 +427,17 @@ waveMesh.visible = false;
 scene.add(waveMesh);
 
 const bossBar = $('bossbar');
+const bossName = bossBar.querySelector('.name') as HTMLElement;
+const bossFill = bossBar.querySelector('i') as HTMLElement;
 function bossStart() {
   B.state = 'wake';
   B.t = 0;
   sfx.roar();
   shake = 0.8;
   bossBar.hidden = false;
+  bossName.textContent = 'The Stone Warden';
   toast('THE STONE WARDEN', 'boss');
-  if (stage < 5) setStage(5);
+  if (stage < 6) setStage(6);
 }
 function bossReset() {
   B.state = 'sleep';
@@ -577,7 +640,7 @@ function updateBoss(dt: number) {
         bossBar.hidden = true;
         P.gold += 300;
         gainXp(500);
-        setStage(6);
+        setStage(7);
         victory();
       }
       break;
@@ -627,7 +690,7 @@ function updateBoss(dt: number) {
   else tint(B.m, '#000', 0);
   bossLight.position.set(B.x, B.y + 3.5, B.z + 1.5);
   bossLight.intensity = B.state === 'sleep' ? 2 : B.phase === 2 ? 40 : 20;
-  (bossBar.querySelector('i') as HTMLElement).style.width = `${(B.hp / B.max) * 100}%`;
+  if (B.state !== 'sleep') bossFill.style.width = `${(B.hp / B.max) * 100}%`;
 }
 
 // =====================================================================
@@ -683,6 +746,7 @@ function swingHit() {
       any = true;
     }
   }
+  if (hitSecrets(P.x + fx * 2.2, P.z + fz * 2.2, 1.4, false)) any = true;
   if (any) { sfx.hit(); freeze = 0.05; shake = Math.max(shake, P.combo === 2 ? 0.3 : 0.15); }
 }
 function roll() {
@@ -732,7 +796,8 @@ function explode(f: Fireball) {
     const d = Math.hypot(e.x - f.x, e.z - f.z);
     if (d < 3) damageEnemy(e, Math.round(dmgBase * rand(0.9, 1.1)), false, e.x - f.x, e.z - f.z, 10);
   }
-  if (!B.beaten && Math.hypot(B.x - f.x, B.z - f.z) < 3.6) damageBoss(Math.round(dmgBase * rand(0.9, 1.1)), false);
+  if (!dungeon && !B.beaten && Math.hypot(B.x - f.x, B.z - f.z) < 3.6) damageBoss(Math.round(dmgBase * rand(0.9, 1.1)), false);
+  hitSecrets(f.x, f.z, 2.6, true);
 }
 function drinkPotion() {
   if (mode !== 'play' || P.state === 'dead') return;
@@ -836,8 +901,8 @@ function updatePlayer(dt: number) {
   if (walkable(nx, P.z)) P.x = nx;
   if (walkable(P.x, nz)) P.z = nz;
   collide(P, 0.45);
-  for (const n of npcs) pushOut(n.x, n.z, 0.55);
-  for (const c of chests) pushOut(c.x, c.z, 0.7);
+  if (!dungeon) for (const n of npcs) pushOut(n.x, n.z, 0.55);
+  for (const c of chests) if (c.where === here()) pushOut(c.x, c.z, 0.7);
   if (!walkable(P.x, P.z)) { P.x = ox; P.z = oz; }
   P.y = groundY(P.x, P.z);
   P.speed = Math.hypot(P.x - ox, P.z - oz) / Math.max(dt, 0.0001);
@@ -924,25 +989,29 @@ const elder = humanoid({ shirt: '#6a4c93', pants: '#4a3a6a', hair: '#dddddd', be
   elder.parts.armR.rotation.x = -0.5;
 }
 addNPC('elder', 'Elder Maren', elder, -3.2, 74.5, Math.PI * 0.75, () => {
+  const E = 'Elder Maren';
   if (stage === 0) return {
-    name: 'Elder Maren', lines: [
+    name: E, lines: [
       'Ah, a knight! The stars said you would come.',
       'Long ago, our ancestors sealed the Stone Warden beneath Warden Pass, in the northern mountains.',
       'Last night the mountain shook. The seal is breaking, and monsters are pouring into our fields.',
-      'Before you face the Warden, you must grow stronger. Clear out the monsters in the fields beyond the village.',
+      'Before anything else, you must grow stronger. Clear out the monsters in the fields beyond the village.',
       'Tip: hit fast with your sword, and roll through attacks when monsters flash red!',
     ], onEnd: () => setStage(1),
   };
-  if (stage === 1) return { name: 'Elder Maren', lines: [`You have defeated ${kills - killsAtStage} of 6 monsters. Keep going, the fields are south-west and south-east of the bridge path.`] };
+  if (stage === 1) return { name: E, lines: [`You have defeated ${kills - killsAtStage} of 6 monsters. The fields are south-west and south-east, before the bridge.`] };
   if (stage === 2) return {
-    name: 'Elder Maren', lines: [
+    name: E, lines: [
       'You fought bravely! Take this. It is all the village could spare.',
       'You received 60 gold and 2 potions!',
-      'Bram the blacksmith can forge you a better blade. Visit his forge by the east houses.',
+      'Now listen. The Warden Seal on the pass can only be opened with two Ember Shards.',
+      'One lies in the Mossy Crypt in the western woods. The other is deep in the Ember Mines to the east.',
+      'Both are guarded. Visit Bram the blacksmith first, and get yourself a real blade.',
     ], onEnd: () => { P.gold += 60; P.potions += 2; sfx.coin(); setStage(3); },
   };
-  if (stage < 6) return { name: 'Elder Maren', lines: ['The Warden waits beyond the river, up the mountain pass to the north.', 'When it slams the ground, get out of the red circle! When it glows, roll!'] };
-  return { name: 'Elder Maren', lines: ['The Warden sleeps once more. The whole valley sings your name, hero!'] };
+  if (stage <= 4) return { name: E, lines: [`Ember Shards found: ${shards} of 2.`, 'The Mossy Crypt is west, past the slime fields. The Ember Mines are east, beyond the goblin camps.', 'Dungeons hide many secrets. If a wall looks cracked... hit it.'] };
+  if (stage < 7) return { name: E, lines: ['The shards will open the Seal. The Warden waits beyond it.', 'When it slams the ground, leave the red circle! When it glows, roll!'] };
+  return { name: E, lines: ['The Warden sleeps once more. The whole valley sings your name, hero!', `They say there are still secrets out there. You have found ${secretCount()} of ${SECRET_TOTAL}.`] };
 });
 addNPC('healer', 'Healer Lysa', humanoid({ shirt: '#f0f0f0', pants: '#d0d0e0', hair: '#c0392b', hat: 'hood', hatColor: '#e8e8f0' }), 9.5, 70.5, Math.PI, () => ({
   name: 'Healer Lysa', lines: ['Hold still... let the light mend you.', 'Your HP and MP are fully restored!'],
@@ -988,28 +1057,29 @@ addNPC('smith', 'Bram the Blacksmith', humanoid({ shirt: '#8a5a3a', pants: '#3a3
 });
 addNPC('guard', 'Guard Tomas', humanoid({ shirt: '#7f8c8d', pants: '#34495e', hat: 'helmet', hatColor: '#95a5a6' }), 4.6, 32, Math.PI, () => ({
   name: 'Guard Tomas', lines: P.lvl < 4
-    ? ['Across this bridge the goblins get nasty.', `You're level ${P.lvl}. I'd train to at least level 4 before climbing Warden Pass.`]
-    : ['You look ready for anything. The pass is straight north, past the goblin camps.', 'Give that rock-head a whack from me!'],
+    ? ['Across this bridge the goblins get nasty.', `You're level ${P.lvl}. I'd train to at least level 4 before heading into the mines.`]
+    : ['You look ready for anything.', 'The crypt is in the western woods, the mines are in the eastern hills. Bring torches. Well, you have a lantern. Good.'],
 }));
 addNPC('kid', 'Wren', humanoid({ shirt: '#e67e22', pants: '#2c3e50', hair: '#f1c40f', scale: 0.7 }), 3, 76, 0, () => ({
   name: 'Wren', lines: [
-    ['When I grow up I want a cape like yours!', 'Did you know? Rolling makes you invincible for a moment. My dad told me.'],
-    ['Slimes are squishy. Wolves are fast. Goblins hit REALLY hard.', 'Hold Shift to sprint! Grown-ups are so slow.'],
-    ['The fire spell explodes and hits everything nearby!', 'At night the lanterns turn on. It\'s my favorite part.'],
-  ][Math.floor(Math.random() * 3)],
+    ['There is a giant cracked boulder in the north-west woods, near the mountains.', 'Grandpa says fire makes rocks go BOOM.'],
+    ['Have you seen the glowing stones? They tell old stories if you read them.', 'I found one by the south road!'],
+    ['My sister swears there is a fairy fountain in the far south-east corner.', 'Nobody believes her. I do!'],
+    ['Rolling makes you invincible for a moment. Roll over spike traps!', 'Hold Shift to sprint. Grown-ups are so slow.'],
+  ][Math.floor(Math.random() * 4)],
 }), true);
 
 // Chests
-interface Chest { id: string; m: Model; x: number; z: number; opened: boolean; gold: number; potions: number }
+interface Chest { id: string; m: Model; x: number; z: number; opened: boolean; gold: number; potions: number; where: string }
 const chests: Chest[] = [];
-function addChest(id: string, x: number, z: number, gold: number, potions: number) {
+function addChest(id: string, x: number, z: number, gold: number, potions: number, where = 'out') {
   let px = x, pz = z;
-  for (let i = 0; i < 200 && !walkable(px, pz); i++) { px = x + rand(-6, 6); pz = z + rand(-6, 6); }
+  if (where === 'out') for (let i = 0; i < 200 && !worldWalkable(px, pz); i++) { px = x + rand(-6, 6); pz = z + rand(-6, 6); }
   const m = chest();
-  m.root.position.set(px, groundY(px, pz), pz);
-  m.root.rotation.y = rand(0, 6);
+  m.root.position.set(px, where === 'out' ? worldGroundY(px, pz) : 0, pz);
+  m.root.rotation.y = where === 'out' ? rand(0, 6) : 0;
   scene.add(m.root);
-  chests.push({ id, m, x: px, z: pz, opened: false, gold, potions });
+  chests.push({ id, m, x: px, z: pz, opened: false, gold, potions, where });
 }
 addChest('c1', -48, 36, 0, 2);
 addChest('c2', 46, 58, 40, 1);
@@ -1028,16 +1098,329 @@ function openChest(c: Chest) {
   save();
 }
 
+// =====================================================================
+// Dungeons and secrets
+// =====================================================================
+const dungeons: Dungeon[] = DUNGEONS.map((d, i) => buildDungeon(d, scene, 1000, i * 220));
+let dungeon: Dungeon | null = null;
+const here = () => (dungeon ? dungeon.def.id : 'out');
+const flags = new Set<string>();
+let shards = 0;
+const CHEST_LOOT: Record<string, [number, number]> = { crypt: [60, 1], mines: [90, 2], vault: [150, 3] };
+for (const d of dungeons) for (const [x, z, r, c] of d.chests) addChest(`${d.def.id}-${r}-${c}`, x, z, CHEST_LOOT[d.def.id][0], CHEST_LOOT[d.def.id][1], d.def.id);
+
+function findWalkable(x: number, z: number): [number, number] {
+  for (let r = 0; r < 40; r += 1.5) for (let a = 0; a < 16; a++) {
+    const px = x + Math.cos((a / 16) * Math.PI * 2) * r, pz = z + Math.sin((a / 16) * Math.PI * 2) * r;
+    if ([[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dz]) => worldWalkable(px + dx, pz + dz))) return [px, pz];
+  }
+  return [x, z];
+}
+
+// Cave entrances
+interface Entrance { d: Dungeon; x: number; z: number; face: number }
+const entrances: Entrance[] = dungeons.map((d) => {
+  const [x, z] = findWalkable(d.def.entrance[0], d.def.entrance[1]);
+  const face = d.def.secret ? Math.atan2(-x, -z) : Math.atan2(VILLAGE.x - x, VILLAGE.z - z);
+  const g = caveEntrance(d.def.torch);
+  g.position.set(x, worldGroundY(x, z) - 0.2, z);
+  g.rotation.y = face;
+  outdoor.add(g);
+  return { d, x, z, face };
+});
+const front = (e: { x: number; z: number; face: number }, k: number): [number, number] => [e.x + Math.sin(e.face) * k, e.z + Math.cos(e.face) * k];
+
+// The cracked boulder that hides the vault
+const vaultEnt = entrances.find((e) => e.d.def.secret)!;
+const [bpx, bpz] = front(vaultEnt, 1.8);
+const boulderPos = { x: bpx, z: bpz };
+const boulder = crackedBoulder();
+boulder.position.set(bpx, worldGroundY(bpx, bpz) - 0.3, bpz);
+boulder.rotation.y = vaultEnt.face;
+outdoor.add(boulder);
+let boulderHits = 0;
+
+// The Warden Seal on the mountain pass
+const GATE = { x: pathX(-62), z: -62 };
+const gate = sealGate();
+gate.g.position.set(GATE.x, worldGroundY(GATE.x, GATE.z) - 0.2, GATE.z);
+outdoor.add(gate.g);
+let gateAnim = -1;
+
+// Lore stones
+const LORE: Array<[number, number, string]> = [
+  [24, 96, 'Long ago, the people of Embervale lit every lantern from a single flame: the Ember Heart.'],
+  [-52, 72, 'To keep the Heart safe from thieves, it was sealed inside a guardian of living stone.'],
+  [74, 38, 'The guardian was called the Warden. For a hundred years it slept beneath the pass.'],
+  [-88, 8, 'Two shards of the Heart were hidden underground, one in a crypt and one in a mine.'],
+  [18, -34, 'Only one who carries both shards may open the Warden Seal.'],
+  [82, -60, 'A third vault was built in secret. Its door is a stone that only fire can crack.'],
+];
+const loreStones = LORE.map(([x0, z0, text], i) => {
+  const [x, z] = findWalkable(x0, z0);
+  const s = loreStone();
+  s.g.position.set(x, worldGroundY(x, z) - 0.1, z);
+  s.g.rotation.y = Math.atan2(VILLAGE.x - x, VILLAGE.z - z);
+  outdoor.add(s.g);
+  return { x, z, text, rune: s.rune, i };
+});
+
+// The fairy fountain
+const [fx0, fz0] = findWalkable(84, 84);
+const FOUNTAIN = { x: fx0, z: fz0 };
+const fountainG = fountain();
+fountainG.position.set(fx0, worldGroundY(fx0, fz0) - 0.1, fz0);
+outdoor.add(fountainG);
+
+const SECRET_TOTAL = dungeons.reduce((n, d) => n + d.cracks.length, 0) + LORE.length + 2;
+const secretCount = () => [...flags].filter((f) => f.startsWith('secret:')).length;
+function secretFound(id: string) {
+  if (flags.has(`secret:${id}`)) return;
+  flags.add(`secret:${id}`);
+  toast(`Secret found!  ${secretCount()} / ${SECRET_TOTAL}`, 'secret');
+  sfx.quest();
+  save();
+}
+
+/** Extra outdoor obstacles: the seal gate, the boulder and cave rocks. */
+function outdoorCollide(p: { x: number; z: number }, r: number) {
+  if (!flags.has('gate')) pushBox(p, r, GATE.x - 12, GATE.x + 12, GATE.z - 1.3, GATE.z + 1.3);
+  const circle = (x: number, z: number, cr: number) => {
+    const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+    if (d < cr + r && d > 0.001) { p.x = x + (dx / d) * (cr + r); p.z = z + (dz / d) * (cr + r); }
+  };
+  if (!flags.has('secret:boulder')) circle(boulderPos.x, boulderPos.z, 2.3);
+  for (const e of entrances) circle(e.x, e.z, 2);
+  circle(FOUNTAIN.x, FOUNTAIN.z, 2.7);
+  for (const l of loreStones) circle(l.x, l.z, 0.7);
+}
+
+/** A sword swing or fireball landed at (x, z): break cracked walls and boulders. */
+function hitSecrets(x: number, z: number, rad: number, fire: boolean): boolean {
+  if (dungeon) {
+    for (const cr of dungeon.cracks) {
+      const key = `${cr.r},${cr.c}`;
+      if (dungeon.open.has(key)) continue;
+      const [cx, cz] = dungeon.toW(cr.c, cr.r);
+      if (Math.abs(x - cx) < TILE / 2 + rad && Math.abs(z - cz) < TILE / 2 + rad) {
+        dungeon.open.add(key);
+        cr.mesh.visible = false;
+        dust.burst(cx, 2, cz, dungeon.def.wall, 40, 7, 0.35, 1.1);
+        sparks.burst(cx, 2, cz, '#ffffff', 16, 6, 0.08, 0.4);
+        sfx.boom();
+        shake = 0.6;
+        secretFound(`crack:${dungeon.def.id}:${key}`);
+        return true;
+      }
+    }
+    return false;
+  }
+  if (!flags.has('secret:boulder') && Math.hypot(x - boulderPos.x, z - boulderPos.z) < 2.6 + rad) {
+    boulderHits += fire ? 3 : 1;
+    dust.burst(boulderPos.x, 1.6, boulderPos.z, '#8a8178', 12, 5, 0.25, 0.8);
+    shake = Math.max(shake, 0.25);
+    if (boulderHits >= 3) {
+      boulder.visible = false;
+      dust.burst(boulderPos.x, 1.6, boulderPos.z, '#8a8178', 60, 9, 0.4, 1.2);
+      sfx.boom();
+      shake = 0.8;
+      secretFound('boulder');
+      toast('A hidden cave!', 'big');
+    } else floatText('*crack*', boulderPos.x, 3.5, boulderPos.z, 'info');
+    return true;
+  }
+  return false;
+}
+
+function enterDungeon(e: Entrance) {
+  transition(() => {
+    returnPos = { x: front(e, 4)[0], z: front(e, 4)[1], face: e.face };
+    dungeon = e.d;
+    level = e.d.level;
+    outdoor.visible = false;
+    e.d.group.visible = true;
+    clearEnemies();
+    for (const [x, z] of e.d.spawns) {
+      const types = e.d.def.types;
+      spawnAt(TYPES[types[Math.floor(Math.random() * types.length)]], x, z, { x, z, r: 5, types: [], max: 0, timer: 0 });
+    }
+    const id = e.d.def.id;
+    if (!flags.has(`boss:${id}`)) spawnAt(TYPES[e.d.def.mini], e.d.boss[0], e.d.boss[1], { x: e.d.boss[0], z: e.d.boss[1], r: 6, types: [], max: 0, timer: 0 }, id);
+    else showReward(e.d);
+    const [sx, sz] = e.d.exits[0];
+    P.x = sx; P.z = sz - 0.5; P.face = Math.PI;
+    P.state = 'idle'; P.kbx = P.kbz = 0;
+    camYaw = 0;
+    camPos.set(P.x, 10, P.z + 8);
+    toast(e.d.def.name, 'big');
+  });
+}
+function exitDungeon() {
+  const d = dungeon;
+  if (!d) return;
+  transition(() => {
+    d.group.visible = false;
+    dungeon = null;
+    level = outdoorLevel;
+    outdoor.visible = true;
+    clearEnemies();
+    bossBar.hidden = true;
+    for (const z of zones) for (let i = 0; i < z.max; i++) spawn(z);
+    P.x = returnPos.x; P.z = returnPos.z; P.face = returnPos.face;
+    P.state = 'idle'; P.kbx = P.kbz = 0;
+    camYaw = P.face + Math.PI;
+    camPos.set(P.x, P.y + 10, P.z);
+    save();
+  });
+}
+let returnPos = { x: SPAWN.x, z: SPAWN.z, face: Math.PI };
+function clearEnemies() {
+  for (const e of enemies) { scene.remove(e.m.root); e.bar.remove(); }
+  enemies.length = 0;
+}
+const fadeEl = $('fade');
+function transition(fn: () => void) {
+  mode = 'fade';
+  fadeEl.classList.add('on');
+  setTimeout(() => { fn(); mode = 'play'; fadeEl.classList.remove('on'); }, 420);
+}
+
+function showReward(d: Dungeon) {
+  const taken = flags.has(`reward:${d.def.id}`);
+  d.reward.shard.visible = !taken;
+  d.reward.beam.visible = true;
+}
+function miniBossDefeated(id: string) {
+  flags.add(`boss:${id}`);
+  const d = dungeons.find((x) => x.def.id === id)!;
+  showReward(d);
+  setTimeout(() => toast(d.def.reward === 'shard' ? 'The Ember Shard is revealed!' : 'A legendary blade is revealed!', 'quest'), 900);
+  save();
+}
+function takeReward(d: Dungeon) {
+  if (flags.has(`reward:${d.def.id}`)) return;
+  flags.add(`reward:${d.def.id}`);
+  d.reward.shard.visible = false;
+  sfx.level();
+  sparks.burst(d.reward.x, 2.2, d.reward.z, d.def.reward === 'shard' ? '#ff8c1a' : '#7fd3ff', 60, 7, 0.14, 1.2);
+  if (d.def.reward === 'shard') {
+    shards++;
+    toast(`Ember Shard  ${shards} / 2`, 'big');
+    if (stage === 4 && shards >= 2) setStage(5); else updateQuestUI();
+  } else {
+    if (P.sword < 3) { P.sword = 3; setSwordGlow(); }
+    toast('You found the Starfall Edge!', 'big');
+  }
+  save();
+}
+
+function updateDungeon(dt: number) {
+  const d = dungeon!;
+  const [pc, pr] = d.cell(P.x, P.z);
+  for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) d.seen.add(`${pr + dr},${pc + dc}`);
+  for (const door of d.doors) if (d.open.has(`${door.r},${door.c}`)) door.mesh.position.y += (-3.4 - door.mesh.position.y) * Math.min(1, dt * 3);
+  for (const s of d.spikes) {
+    const k = (time + s.phase) % 2.6;
+    const up = k < 0.9;
+    s.group.position.y += ((up ? 0 : -0.95) - s.group.position.y) * Math.min(1, dt * (up ? 25 : 6));
+    if (up && s.group.position.y > -0.3 && Math.abs(P.x - s.x) < 1.9 && Math.abs(P.z - s.z) < 1.9) hurtPlayer(14, s.x, s.z, 3);
+  }
+  for (const k of d.keys) {
+    if (!k.mesh.visible) continue;
+    k.mesh.rotation.y += dt * 2;
+    k.mesh.position.y = 1.2 + Math.sin(time * 3) * 0.15;
+    const [kx, kz] = d.toW(k.c, k.r);
+    if (Math.hypot(P.x - kx, P.z - kz) < 1.5) {
+      k.mesh.visible = false;
+      P.keys++;
+      flags.add(`key:${d.def.id}:${k.r},${k.c}`);
+      toast('Found a key!');
+      sfx.coin();
+      sparks.burst(kx, 1.2, kz, '#ffd23f', 24, 4, 0.1, 0.7);
+      save();
+    }
+  }
+  const rw = d.reward;
+  if (rw.shard.visible) {
+    rw.shard.rotation.y += dt * 1.5;
+    rw.shard.position.y = 2.3 + Math.sin(time * 2) * 0.2;
+    if (Math.hypot(P.x - rw.x, P.z - rw.z) < 2) takeReward(d);
+  }
+}
+
+function updatePlaces(dt: number) {
+  if (gateAnim >= 0 && gateAnim < 1) {
+    gateAnim = Math.min(1, gateAnim + dt / 3);
+    const k = ease(gateAnim);
+    gate.doors.forEach((door, i) => { const s = i ? 1 : -1; door.position.x = s * (4.6 + k * 8); door.position.y = -k * 1.5; });
+    shake = Math.max(shake, 0.15);
+    if (Math.random() < 0.5) dust.burst(GATE.x + rand(-8, 8), groundY(GATE.x, GATE.z) + 0.5, GATE.z, '#8a8178', 2, 3, 0.3, 0.9);
+  }
+  gate.sockets.forEach((s, i) => {
+    const m = s.material as THREE.MeshStandardMaterial;
+    m.emissive.set(shards > i ? '#ff7a1a' : '#000000');
+    m.emissiveIntensity = 2 + Math.sin(time * 3) * 0.5;
+    s.rotation.y += dt;
+  });
+  for (const l of loreStones) l.rune.scale.setScalar(1 + Math.sin(time * 2 + l.i) * 0.05);
+  if (Math.hypot(P.x - FOUNTAIN.x, P.z - FOUNTAIN.z) < 40 && Math.random() < 0.3) {
+    sparks.burst(FOUNTAIN.x + rand(-2.5, 2.5), worldGroundY(FOUNTAIN.x, FOUNTAIN.z) + rand(0.5, 3), FOUNTAIN.z + rand(-2.5, 2.5), '#ff9ce6', 1, 0.5, 0.07, 1.6, 0, 0.4);
+  }
+}
+
+function openGate() {
+  flags.add('gate');
+  gateAnim = 0;
+  sfx.roar();
+  toast('The Warden Seal is broken!', 'big');
+  if (stage < 6) setStage(6);
+  save();
+}
+
+/** Restore dungeon doors, walls, keys and the world from saved flags. */
+function applyFlags() {
+  for (const d of dungeons) {
+    const id = d.def.id;
+    for (const door of d.doors) if (flags.has(`door:${id}:${door.r},${door.c}`)) { d.open.add(`${door.r},${door.c}`); door.mesh.position.y = -3.4; }
+    for (const cr of d.cracks) if (flags.has(`secret:crack:${id}:${cr.r},${cr.c}`)) { d.open.add(`${cr.r},${cr.c}`); cr.mesh.visible = false; }
+    for (const k of d.keys) if (flags.has(`key:${id}:${k.r},${k.c}`)) k.mesh.visible = false;
+  }
+  if (flags.has('secret:boulder')) boulder.visible = false;
+  if (flags.has('gate')) { gateAnim = 0.999; }
+}
+
 // Quests
+const QUEST_TITLES = [
+  'Meet Elder Maren', 'Clear the fields of monsters', 'Report back to the Elder', "Forge a better sword",
+  'Recover the two Ember Shards', 'Open the Warden Seal', 'Defeat the Stone Warden', 'Save the valley',
+];
+const entranceOf = (id: string) => entrances.find((e) => e.d.def.id === id)!;
 const QUESTS: Array<{ text: () => string; target: () => [number, number] | null }> = [
   { text: () => 'Talk to Elder Maren by the village well', target: () => [npcById('elder').x, npcById('elder').z] },
   { text: () => `Defeat monsters in the fields (${Math.min(6, kills - killsAtStage)}/6)`, target: () => nearestZone() },
   { text: () => 'Return to Elder Maren', target: () => [npcById('elder').x, npcById('elder').z] },
-  { text: () => `Forge a better sword at Bram's (${SWORDS[1].cost}g)`, target: () => [npcById('smith').x, npcById('smith').z] },
-  { text: () => 'Cross the river and climb Warden Pass', target: () => [ARENA.x, ARENA.z + ARENA.r] },
+  { text: () => `Forge a better sword at Bram's forge (${SWORDS[1].cost}g)`, target: () => [npcById('smith').x, npcById('smith').z] },
+  {
+    text: () => `Find the Ember Shards in the Mossy Crypt and the Ember Mines (${shards}/2)`,
+    target: () => {
+      const left = ['crypt', 'mines'].filter((id) => !flags.has(`reward:${id}`)).map(entranceOf);
+      left.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+      return left[0] ? front(left[0], 3) : null;
+    },
+  },
+  { text: () => 'Open the Warden Seal on the mountain pass', target: () => [GATE.x, GATE.z + 3] },
   { text: () => 'Defeat the Stone Warden!', target: () => [ARENA.x, ARENA.z] },
-  { text: () => 'The valley is safe! Explore and find every chest.', target: () => null },
+  { text: () => `The valley is safe! Secrets found: ${secretCount()}/${SECRET_TOTAL}`, target: () => null },
 ];
+function questTarget(): [number, number] | null {
+  if (dungeon) {
+    const d = dungeon;
+    if (!flags.has(`boss:${d.def.id}`)) return d.boss;
+    if (!flags.has(`reward:${d.def.id}`)) return [d.reward.x, d.reward.z];
+    return d.exits[0];
+  }
+  return QUESTS[stage].target();
+}
 function nearestZone(): [number, number] {
   let best = zones[0], bd = Infinity;
   for (const z of zones.slice(0, 2)) { const d = Math.hypot(z.x - P.x, z.z - P.z); if (d < bd) { bd = d; best = z; } }
@@ -1046,7 +1429,8 @@ function nearestZone(): [number, number] {
 function setStage(n: number) {
   stage = n;
   if (n === 1) killsAtStage = kills;
-  if (n === 1 || n > 1) { toast('Quest updated', 'quest'); sfx.quest(); }
+  if (n === 4 && shards >= 2) { setStage(5); return; }
+  if (n >= 1) { toast('Quest updated', 'quest'); sfx.quest(); }
   updateQuestUI();
   save();
 }
@@ -1116,22 +1500,91 @@ function updateDialog(dt: number) {
   $('dnext').style.visibility = dlg.shown >= line.length && !(dlg.d.choices && dlg.i === dlg.d.lines.length - 1) ? 'visible' : 'hidden';
 }
 
-// Interaction
-function nearestInteract(): { kind: 'npc'; n: NPC } | { kind: 'chest'; c: Chest } | null {
-  let best: { kind: 'npc'; n: NPC } | { kind: 'chest'; c: Chest } | null = null, bd = 2.9;
-  for (const n of npcs) { const d = Math.hypot(n.x - P.x, n.z - P.z); if (d < bd) { bd = d; best = { kind: 'npc', n }; } }
-  for (const c of chests) { if (c.opened) continue; const d = Math.hypot(c.x - P.x, c.z - P.z); if (d < bd) { bd = d; best = { kind: 'chest', c }; } }
+// Interaction: everything the player can talk to, open or use
+interface Spot { x: number; z: number; label: string; act: () => void; r?: number }
+function spots(): Spot[] {
+  const out: Spot[] = [];
+  const h = here();
+  for (const c of chests) if (!c.opened && c.where === h) out.push({ x: c.x, z: c.z, label: 'Open chest', act: () => openChest(c) });
+  if (!dungeon) {
+    for (const n of npcs) out.push({ x: n.x, z: n.z, label: `Talk to ${n.name}`, act: () => talkTo(n) });
+    for (const e of entrances) {
+      if (e.d.def.secret && !flags.has('secret:boulder')) continue;
+      const [x, z] = front(e, 2.4);
+      out.push({ x, z, label: `Enter ${e.d.def.name}`, act: () => enterDungeon(e) });
+    }
+    for (const l of loreStones) out.push({ x: l.x, z: l.z, label: 'Read the rune stone', act: () => readLore(l.i) });
+    out.push({ x: FOUNTAIN.x, z: FOUNTAIN.z, r: 4.4, label: 'Drink from the fountain', act: drinkFountain });
+    if (!flags.has('gate')) out.push({ x: GATE.x, z: GATE.z + 2.5, r: 4.5, label: 'Inspect the Warden Seal', act: inspectGate });
+  } else {
+    const d = dungeon;
+    for (const [x, z] of d.exits) out.push({ x, z, label: 'Leave the dungeon', act: exitDungeon });
+    if (flags.has(`reward:${d.def.id}`)) out.push({ x: d.reward.x, z: d.reward.z, label: 'Return to the surface', act: exitDungeon });
+    for (const door of d.doors) {
+      if (d.open.has(`${door.r},${door.c}`)) continue;
+      const [x, z] = d.toW(door.c, door.r);
+      out.push({
+        x, z, r: 3.6, label: P.keys > 0 ? 'Unlock door (uses 1 key)' : 'Locked door (find a key)', act: () => {
+          if (P.keys <= 0) { floatText('Locked', P.x, P.y + 2.4, P.z, 'info'); return; }
+          P.keys--;
+          d.open.add(`${door.r},${door.c}`);
+          flags.add(`door:${d.def.id}:${door.r},${door.c}`);
+          sfx.boom();
+          shake = 0.3;
+          save();
+        },
+      });
+    }
+  }
+  return out;
+}
+function nearestSpot(): Spot | null {
+  let best: Spot | null = null, bd = Infinity;
+  for (const s of spots()) {
+    const d = Math.hypot(s.x - P.x, s.z - P.z);
+    if (d < (s.r ?? 2.9) && d < bd) { bd = d; best = s; }
+  }
   return best;
 }
 function interact() {
   if (mode !== 'play' || P.state === 'dead') return;
-  const it = nearestInteract();
-  if (!it) return;
+  const s = nearestSpot();
+  if (!s) return;
   sfx.ui();
-  if (it.kind === 'chest') { openChest(it.c); return; }
-  talkingTo = it.n;
-  P.face = Math.atan2(it.n.x - P.x, it.n.z - P.z);
-  openDialog(it.n.talk());
+  s.act();
+}
+function talkTo(n: NPC) {
+  talkingTo = n;
+  P.face = Math.atan2(n.x - P.x, n.z - P.z);
+  openDialog(n.talk());
+}
+function readLore(i: number) {
+  const first = !flags.has(`secret:lore:${i}`);
+  openDialog({
+    name: `Rune Stone ${i + 1} of ${LORE.length}`, lines: [LORE[i][2], ...(first ? ['You feel wiser. +40 XP'] : [])],
+    onEnd: () => { if (first) { gainXp(40); secretFound(`lore:${i}`); } },
+  });
+}
+function drinkFountain() {
+  const first = !flags.has('secret:fountain');
+  openDialog({
+    name: 'Fairy Fountain', lines: first
+      ? ['The water shimmers with pink light. Tiny voices giggle around you.', 'Your maximum HP rose by 25! You are fully healed.']
+      : ['The fairies sing softly. You are fully healed.'],
+    onEnd: () => {
+      if (first) { P.maxHp += 25; secretFound('fountain'); }
+      P.hp = P.maxHp; P.mp = P.maxMp;
+      sfx.heal();
+      sparks.burst(P.x, P.y + 1, P.z, '#ff9ce6', 40, 3, 0.1, 1.2, -1, 3);
+    },
+  });
+}
+function inspectGate() {
+  if (shards >= 2) {
+    openDialog({ name: 'The Warden Seal', lines: ['The two Ember Shards burn in your pack. The seal answers them...'], onEnd: openGate });
+  } else {
+    openDialog({ name: 'The Warden Seal', lines: [`Two empty sockets glow faintly in the stone. Ember Shards: ${shards} of 2.`, 'The shards are hidden in the Mossy Crypt (west) and the Ember Mines (east).'] });
+  }
 }
 
 function updateNPCs(dt: number) {
@@ -1170,7 +1623,7 @@ function updateNPCs(dt: number) {
 // =====================================================================
 // Game flow: title, save, death, victory
 // =====================================================================
-type Mode = 'title' | 'play' | 'dialog' | 'dead' | 'victory';
+type Mode = 'title' | 'play' | 'dialog' | 'dead' | 'victory' | 'fade' | 'menu';
 let mode: Mode = 'title';
 let time = 0;
 let dayT = 0.12;
@@ -1180,8 +1633,9 @@ function save() {
   if (mode === 'title') return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      x: P.x, z: P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp, maxMp: P.maxMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
+      x: dungeon ? returnPos.x : P.x, z: dungeon ? returnPos.z : P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp, maxMp: P.maxMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
       baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened).map((c) => c.id),
+      flags: [...flags], shards, keys: P.keys, camSens,
       beaten: B.beaten, dayT, playTime,
     }));
   } catch { /* storage unavailable */ }
@@ -1201,7 +1655,9 @@ function applySave(s: Record<string, unknown>) {
   const opened = Array.isArray(s.chests) ? (s.chests as string[]) : [];
   for (const c of chests) if (opened.includes(c.id)) { c.opened = true; c.m.parts.lid.rotation.x = -1.9; }
   if (s.beaten) { B.beaten = true; scene.remove(B.m.root); }
-  if (stage === 5 && !B.beaten) stage = 4;
+  shards = n('shards', 0); P.keys = n('keys', 0); camSens = n('camSens', 1);
+  if (Array.isArray(s.flags)) for (const f of s.flags as string[]) flags.add(f);
+  applyFlags();
   setSwordGlow();
 }
 
@@ -1210,32 +1666,41 @@ function showTitle() {
   const s = loadSave();
   screen.hidden = false;
   screen.className = 'title';
+  const sumLvl = s && typeof s.lvl === 'number' ? s.lvl : 1;
+  const sumSecrets = s && Array.isArray(s.flags) ? (s.flags as string[]).filter((f) => f.startsWith('secret:')).length : 0;
   screen.innerHTML = `
     <div class="card">
       <div class="kicker">A 3D action RPG</div>
       <h1>EMBERVALE</h1>
       <div class="sub">The Stone Warden Awakens</div>
-      <div class="btns">
-        ${s ? '<button id="b-continue" class="primary">Continue</button>' : ''}
-        <button id="b-new" class="${s ? '' : 'primary'}">New Game</button>
+      <div class="menu-list" id="title-menu">
+        ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} secrets found</small></button>` : ''}
+        <button id="b-new" class="${s ? '' : 'primary'}"><span>New Game</span></button>
+        <button id="b-how"><span>How to Play</span></button>
+        <button id="b-sound"><span>Sound: ${isMuted() ? 'Off' : 'On'}</span></button>
       </div>
-      ${mobile ? `<div class="controls">
-        <div><b>Left stick</b> move · <b>Drag screen</b> camera</div>
-        <div><b>⚔</b> sword combo · <b>⤳</b> roll · <b>✹</b> fireball</div>
-        <div><b>♥</b> potion · <b>E</b> talk / open chests</div>
-      </div>` : `<div class="controls">
-        <div><b>WASD</b> move · <b>Shift</b> sprint</div>
-        <div><b>Click / J</b> sword combo · <b>Space</b> roll</div>
-        <div><b>F</b> fireball · <b>R</b> potion · <b>E</b> talk / open</div>
-        <div><b>Right-drag / arrows</b> camera · <b>M</b> music</div>
-      </div>`}
     </div>`;
   $('b-new').onclick = () => {
-    if (s && !confirm('Start a new game? Your saved progress will be replaced.')) return;
-    try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
-    startGame(null);
+    if (!s) { startGame(null); return; }
+    sfx.ui();
+    $('title-menu').innerHTML = `<p class="confirm">Start over? Your saved progress will be lost.</p>
+      <button id="b-yes" class="danger"><span>Start New Game</span></button><button id="b-no"><span>Cancel</span></button>`;
+    $('b-yes').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } startGame(null); };
+    $('b-no').onclick = showTitle;
   };
   if (s) $('b-continue').onclick = () => startGame(s);
+  $('b-how').onclick = () => {
+    audioStart(); sfx.ui();
+    $('title-menu').innerHTML = `${controlsHTML()}<button id="b-back"><span>Back</span></button>`;
+    $('b-back').onclick = showTitle;
+  };
+  $('b-sound').onclick = () => { audioStart(); toggleMute(); showTitle(); };
+}
+function controlsHTML() {
+  const rows = mobile
+    ? [['Left stick', 'Move'], ['Drag screen', 'Camera'], ['⚔', 'Sword combo'], ['⤳', 'Dodge roll'], ['✹', 'Fireball'], ['♥', 'Potion'], ['E', 'Talk, open, enter'], ['☰', 'Menu']]
+    : [['WASD', 'Move'], ['Shift', 'Sprint'], ['Click / J', 'Sword combo'], ['Space', 'Dodge roll'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
+  return `<div class="keys">${rows.map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div>`;
 }
 function startGame(s: Record<string, unknown> | null) {
   audioStart();
@@ -1251,6 +1716,90 @@ function startGame(s: Record<string, unknown> | null) {
   else toast('Welcome back, hero');
   save();
 }
+
+// ---------- Pause menu ----------
+const menuEl = $('menu');
+let menuTab = 'hero';
+function openMenu(tab = menuTab) {
+  if (mode !== 'play' && mode !== 'menu') return;
+  mode = 'menu';
+  menuEl.hidden = false;
+  menuTab = tab;
+  sfx.ui();
+  renderMenu();
+}
+function closeMenu() {
+  menuEl.hidden = true;
+  mode = 'play';
+  sfx.ui();
+}
+function renderMenu() {
+  document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === menuTab));
+  const body = $('menubody');
+  if (menuTab === 'hero') {
+    const need = xpNeed(P.lvl);
+    body.innerHTML = `
+      <div class="hero-top">
+        <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
+        <div class="grow"><div class="label">Experience</div><div class="meter xp"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${P.xp} / ${need} XP to next level</small></div>
+      </div>
+      <div class="statgrid">
+        <div><span>Health</span><b>${Math.ceil(P.hp)} / ${P.maxHp}</b></div>
+        <div><span>Magic</span><b>${Math.floor(P.mp)} / ${P.maxMp}</b></div>
+        <div><span>Attack</span><b>${atk()}</b></div>
+        <div><span>Weapon</span><b>${SWORDS[P.sword].name}</b></div>
+      </div>
+      <div class="label">Bag</div>
+      <div class="bag">
+        <div><i class="ic coin"></i><b>${P.gold}</b><span>Gold</span></div>
+        <div><i class="ic flask"></i><b>${P.potions}</b><span>Potions</span></div>
+        <div><i class="ic key"></i><b>${P.keys}</b><span>Keys</span></div>
+        <div><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards} / 2</b><span>Ember Shards</span></div>
+      </div>`;
+  } else if (menuTab === 'journal') {
+    const lore = loreStones.filter((l) => flags.has(`secret:lore:${l.i}`));
+    const cracks = [...flags].filter((f) => f.startsWith('secret:crack')).length;
+    const totalCracks = dungeons.reduce((n, d) => n + d.cracks.length, 0);
+    body.innerHTML = `
+      <div class="label">Current quest</div>
+      <div class="quest-now">${QUESTS[stage].text()}</div>
+      <ol class="quest-log">${QUEST_TITLES.map((t, i) => `<li class="${i < stage ? 'done' : i === stage ? 'now' : 'later'}">${i <= stage ? t : '???'}</li>`).join('')}</ol>
+      <div class="label">Secrets <b class="count">${secretCount()} / ${SECRET_TOTAL}</b></div>
+      <div class="meter secret"><i style="width:${(secretCount() / SECRET_TOTAL) * 100}%"></i></div>
+      <ul class="secret-list">
+        <li><span>Rune stones read</span><b>${lore.length} / ${LORE.length}</b></li>
+        <li><span>Secret rooms found</span><b>${cracks} / ${totalCracks}</b></li>
+        <li><span>Hidden places</span><b>${['secret:fountain', 'secret:boulder'].filter((f) => flags.has(f)).length} / 2</b></li>
+      </ul>
+      ${lore.length ? `<div class="label">Lore</div>${lore.map((l) => `<blockquote>${l.text}</blockquote>`).join('')}` : ''}`;
+  } else if (menuTab === 'map') {
+    body.innerHTML = `<div class="mapwrap"><canvas id="bigmap" width="440" height="440"></canvas></div>
+      <div class="legend">${dungeon
+        ? `<span><i style="background:#fff"></i>You</span><span><i style="background:#ffd23f"></i>Goal</span><span><i style="background:#ffd23f;border-radius:0"></i>Key</span><span><i style="background:#9a6a3a;border-radius:0"></i>Locked door</span><span><i style="background:#8a4a4a;border-radius:0"></i>Spikes</span><span><i style="background:#7fe3ff"></i>Exit</span>`
+        : `<span><i style="background:#fff"></i>You</span><span><i style="background:#ffd23f"></i>Quest</span><span><i style="background:#ffe14a;border-radius:0"></i>People</span><span><i style="background:#c28a3a;border-radius:0"></i>Chest</span><span><i style="background:#1a1a1a;border:1px solid #aaa"></i>Cave</span><span><i style="background:#7fe3ff"></i>Rune stone</span>`}</div>
+      <div class="maptitle">${dungeon ? dungeon.def.name : 'The Valley of Embervale'}</div>`;
+    const c = $('bigmap') as HTMLCanvasElement;
+    drawMap(c.getContext('2d')!, c.width);
+  } else {
+    body.innerHTML = `
+      <div class="setting"><span>Music and sound</span><button id="s-sound" class="toggle ${isMuted() ? '' : 'on'}">${isMuted() ? 'Off' : 'On'}</button></div>
+      <div class="setting"><span>Camera speed</span><input id="s-cam" type="range" min="0.4" max="2" step="0.1" value="${camSens}"></div>
+      <div class="label">Controls</div>
+      ${controlsHTML()}
+      <div class="setting-btns"><button id="s-save">Save game</button><button id="s-quit" class="danger">Save and quit to title</button></div>`;
+    $('s-sound').onclick = () => { toggleMute(); renderMenu(); };
+    ($('s-cam') as HTMLInputElement).oninput = (e) => { camSens = Number((e.target as HTMLInputElement).value); };
+    $('s-save').onclick = () => { save(); toast('Game saved'); ($('s-save') as HTMLButtonElement).textContent = 'Saved!'; };
+    $('s-quit').onclick = () => { save(); location.reload(); };
+  }
+}
+document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => {
+  b.onclick = () => { menuTab = b.dataset.tab!; sfx.ui(); renderMenu(); };
+});
+$('menuclose').onclick = closeMenu;
+$('resume').onclick = closeMenu;
+$('menubtn').addEventListener('pointerdown', (e) => { e.stopPropagation(); audioStart(); if (mode === 'menu') closeMenu(); else openMenu(); });
+
 function showDeath() {
   mode = 'dead';
   screen.hidden = false;
@@ -1285,13 +1834,17 @@ function victory() {
 // =====================================================================
 // Input wiring
 // =====================================================================
-let camYaw = 0, camPitch = 0.42, camDist = 10;
+let camYaw = 0, camPitch = 0.42, camDist = 10, camSens = 1;
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
   audioStart();
-  if (e.code === 'KeyM') { $('mute').classList.toggle('off', toggleMute()); return; }
+  if (e.code === 'KeyM') { toast(toggleMute() ? 'Sound off' : 'Sound on'); return; }
+  if ((e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Tab') && (mode === 'play' || mode === 'menu')) {
+    if (mode === 'menu') closeMenu(); else openMenu(e.code === 'Tab' ? 'journal' : menuTab);
+    return;
+  }
   if (mode === 'dialog' && dlg) {
     const n = dlg.d.choices?.length ?? 0;
     const choosing = n && dlg.i === dlg.d.lines.length - 1 && dlg.shown >= dlg.d.lines[dlg.i].length;
@@ -1323,8 +1876,8 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || drag.id !== e.pointerId) return;
-  camYaw -= (e.clientX - drag.x) * 0.006;
-  camPitch = clamp(camPitch + (e.clientY - drag.y) * 0.004, 0.12, 1.1);
+  camYaw -= (e.clientX - drag.x) * 0.006 * camSens;
+  camPitch = clamp(camPitch + (e.clientY - drag.y) * 0.004 * camSens, 0.12, 1.1);
   drag.x = e.clientX; drag.y = e.clientY;
 });
 const endDrag = (e: PointerEvent) => { if (drag?.id === e.pointerId) drag = null; };
@@ -1360,8 +1913,6 @@ const ACTIONS: Record<string, () => void> = { attack, roll, fire, potion: drinkP
 document.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => {
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); audioStart(); ACTIONS[b.dataset.act!](); });
 });
-$('mute').classList.toggle('off', isMuted());
-$('mute').addEventListener('click', () => { audioStart(); $('mute').classList.toggle('off', toggleMute()); });
 
 // =====================================================================
 // HUD, minimap, sky, camera
@@ -1370,7 +1921,7 @@ const mm = $('minimap') as HTMLCanvasElement;
 const mctx = mm.getContext('2d')!;
 let hudCache = '';
 function updateHUD(dt: number) {
-  const key = [Math.ceil(P.hp), P.maxHp, Math.floor(P.mp), P.maxMp, Math.floor(P.st), P.lvl, P.xp, P.gold, P.potions].join(',');
+  const key = [Math.ceil(P.hp), P.maxHp, Math.floor(P.mp), P.maxMp, Math.floor(P.st), P.lvl, P.xp, P.gold, P.potions, P.keys, shards, stage].join(',');
   if (key !== hudCache) {
     hudCache = key;
     ($('hp').firstChild as HTMLElement).style.width = `${(P.hp / P.maxHp) * 100}%`;
@@ -1382,14 +1933,18 @@ function updateHUD(dt: number) {
     $('lvl').textContent = String(P.lvl);
     $('gold').textContent = String(P.gold);
     $('pots').textContent = String(P.potions);
+    $('keys').textContent = String(P.keys);
+    $('keybox').hidden = P.keys === 0;
+    $('shards').textContent = `${shards}/2`;
+    $('shardbox').hidden = stage < 4 && shards === 0;
     $('potbadge').textContent = String(P.potions);
   }
   // Interaction prompt
-  const it = mode === 'play' ? nearestInteract() : null;
+  const it = mode === 'play' ? nearestSpot() : null;
   const prompt = $('prompt');
   if (it) {
     prompt.hidden = false;
-    prompt.innerHTML = `<b>E</b> ${it.kind === 'npc' ? `Talk to ${it.n.name}` : 'Open chest'}`;
+    prompt.innerHTML = `<b>E</b> ${it.label}`;
   } else prompt.hidden = true;
   $('talkbtn').classList.toggle('ready', !!it || mode === 'dialog');
 
@@ -1400,45 +1955,17 @@ function updateHUD(dt: number) {
     const [txt, cls] = toastQueue.shift()!;
     tEl.textContent = txt;
     tEl.className = `show ${cls}`;
-    toastT = cls === 'big' || cls === 'boss' ? 2.4 : 1.8;
+    toastT = (cls === 'big' || cls === 'boss' || cls === 'secret' ? 2.4 : 1.8) * (toastQueue.length ? 0.55 : 1);
   } else if (toastT <= 0) tEl.className = '';
 
   // Minimap
-  const S = mm.width;
-  mctx.clearRect(0, 0, S, S);
-  mctx.drawImage(world.minimap, 0, 0, S, S);
-  const toM = (x: number, z: number): [number, number] => [(x / SIZE + 0.5) * S, (z / SIZE + 0.5) * S];
-  mctx.fillStyle = '#ff4a3a';
-  for (const e of enemies) { if (e.state === 'dead') continue; const [x, y] = toM(e.x, e.z); mctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
-  mctx.fillStyle = '#ffe14a';
-  for (const n of npcs) { const [x, y] = toM(n.x, n.z); mctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
-  mctx.fillStyle = '#c28a3a';
-  for (const c of chests) { if (c.opened) continue; const [x, y] = toM(c.x, c.z); mctx.fillRect(x - 2, y - 2, 4, 4); }
-  if (!B.beaten) { const [x, y] = toM(B.x, B.z); mctx.fillStyle = '#ff8c1a'; mctx.beginPath(); mctx.arc(x, y, 3.5, 0, Math.PI * 2); mctx.fill(); }
-  const target = QUESTS[stage].target();
-  if (target) {
-    const [x, y] = toM(target[0], target[1]);
-    mctx.strokeStyle = '#ffd23f';
-    mctx.lineWidth = 2;
-    mctx.beginPath();
-    mctx.arc(x, y, 5 + Math.sin(time * 5) * 1.5, 0, Math.PI * 2);
-    mctx.stroke();
-  }
-  const [px, py] = toM(P.x, P.z);
-  mctx.save();
-  mctx.translate(px, py);
-  mctx.rotate(-P.face + Math.PI);
-  mctx.fillStyle = '#ffffff';
-  mctx.strokeStyle = '#000';
-  mctx.lineWidth = 1;
-  mctx.beginPath();
-  mctx.moveTo(0, -6); mctx.lineTo(4, 4); mctx.lineTo(0, 2); mctx.lineTo(-4, 4); mctx.closePath();
-  mctx.fill(); mctx.stroke();
-  mctx.restore();
+  drawMap(mctx, mm.width);
 
   // Quest compass arrow on screen edge
   const arrow = $('qarrow');
-  if (target && mode === 'play') {
+  const qt = questTarget();
+  if (qt && mode === 'play') {
+    const target = qt;
     const dx = target[0] - P.x, dz = target[1] - P.z;
     const d = Math.hypot(dx, dz);
     if (d > 8) {
@@ -1450,11 +1977,107 @@ function updateHUD(dt: number) {
   } else arrow.hidden = true;
 }
 
+/** Draws the outdoor map or the current dungeon (only the parts you have seen). */
+function drawMap(g: CanvasRenderingContext2D, S: number) {
+  g.clearRect(0, 0, S, S);
+  const dot = (x: number, y: number, c: string, r = 1.5) => { g.fillStyle = c; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  let toM: (x: number, z: number) => [number, number];
+  if (dungeon) {
+    const d = dungeon;
+    const cs = (S * 0.86) / Math.max(d.W, d.H);
+    const ox = (S - d.W * cs) / 2, oz = (S - d.H * cs) / 2;
+    g.fillStyle = '#0a0b12';
+    g.fillRect(0, 0, S, S);
+    toM = (x, z) => [ox + ((x - d.ox) / TILE) * cs, oz + ((z - d.oz) / TILE) * cs];
+    for (const key of d.seen) {
+      const [r, c] = key.split(',').map(Number);
+      const t = d.rows[r]?.[c];
+      if (!t) continue;
+      const solid = d.solidAt(c, r);
+      if (t === 'D' && solid) g.fillStyle = '#9a6a3a';
+      else if (solid) g.fillStyle = '#3a3b48';
+      else if (t === '^') g.fillStyle = '#8a4a4a';
+      else g.fillStyle = '#b8b4a8';
+      g.fillRect(ox + c * cs, oz + r * cs, cs + 0.5, cs + 0.5);
+    }
+    for (const k of d.keys) if (k.mesh.visible && d.seen.has(`${k.r},${k.c}`)) dot(...toM(...d.toW(k.c, k.r)), '#ffd23f', 3);
+    for (const [x, z] of d.exits) dot(...toM(x, z), '#7fe3ff', 3);
+    if (d.reward.shard.visible) dot(...toM(d.reward.x, d.reward.z), '#ff8c1a', 3.5);
+    g.fillStyle = '#ff4a3a';
+    for (const e of enemies) if (e.state !== 'dead' && d.seen.has(`${d.cell(e.x, e.z)[1]},${d.cell(e.x, e.z)[0]}`)) dot(...toM(e.x, e.z), '#ff4a3a', e.T.boss ? 3.5 : 2);
+  } else {
+    g.drawImage(world.minimap, 0, 0, S, S);
+    toM = (x, z) => [(x / SIZE + 0.5) * S, (z / SIZE + 0.5) * S];
+    const k = S / 150;
+    for (const e of enemies) if (e.state !== 'dead') dot(...toM(e.x, e.z), '#ff4a3a', 1.5 * k);
+    for (const n of npcs) dot(...toM(n.x, n.z), '#ffe14a', 1.5 * k);
+    for (const c of chests) if (!c.opened && c.where === 'out') dot(...toM(c.x, c.z), '#c28a3a', 2 * k);
+    for (const e of entrances) {
+      if (e.d.def.secret && !flags.has('secret:boulder')) continue;
+      const [x, y] = toM(e.x, e.z);
+      g.fillStyle = '#111'; g.strokeStyle = '#ddd'; g.lineWidth = 1;
+      g.fillRect(x - 3 * k, y - 3 * k, 6 * k, 6 * k); g.strokeRect(x - 3 * k, y - 3 * k, 6 * k, 6 * k);
+    }
+    for (const l of loreStones) if (flags.has(`secret:lore:${l.i}`)) dot(...toM(l.x, l.z), '#7fe3ff', 2 * k);
+    if (flags.has('secret:fountain')) dot(...toM(FOUNTAIN.x, FOUNTAIN.z), '#ff9ce6', 2.5 * k);
+    if (!flags.has('gate')) { const [x, y] = toM(GATE.x, GATE.z); g.fillStyle = '#ff7a1a'; g.fillRect(x - 5 * k, y - 1, 10 * k, 2 * k); }
+    if (!B.beaten) { const [x, y] = toM(B.x, B.z); g.fillStyle = '#ff8c1a'; g.beginPath(); g.arc(x, y, 3.5 * k, 0, Math.PI * 2); g.fill(); }
+  }
+  const target = questTarget();
+  if (target) {
+    const [x, y] = toM(target[0], target[1]);
+    g.strokeStyle = '#ffd23f';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(x, y, (S / 30) + Math.sin(time * 5) * 1.5, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const [px, py] = toM(P.x, P.z);
+  const a = S / 150;
+  g.save();
+  g.translate(px, py);
+  g.rotate(-P.face + Math.PI);
+  g.fillStyle = '#ffffff';
+  g.strokeStyle = '#000';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(0, -6 * a); g.lineTo(4 * a, 4 * a); g.lineTo(0, 2 * a); g.lineTo(-4 * a, 4 * a); g.closePath();
+  g.fill(); g.stroke();
+  g.restore();
+}
+
 const skyDay = new THREE.Color('#9fd3f2'), skyDusk = new THREE.Color('#f2a36b'), skyNight = new THREE.Color('#0c1330');
 const tmpC = new THREE.Color();
 let night = 0;
 function updateSky(dt: number) {
   dayT = (dayT + dt / DAY_LEN) % 1;
+  const fog = scene.fog as THREE.Fog;
+  if (dungeon) {
+    const d = dungeon;
+    tmpC.set(d.def.fog);
+    (scene.background as THREE.Color).copy(tmpC);
+    fog.color.copy(tmpC);
+    fog.near = 8; fog.far = 46;
+    sun.intensity = 0;
+    hemi.intensity = 0.55;
+    hemi.color.set('#8a96c8');
+    villageLight.intensity = 0;
+    playerLight.position.set(P.x, P.y + 3.2, P.z);
+    playerLight.intensity = 26;
+    const near = d.torches.slice().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+    torchLights.forEach((l, i) => {
+      const t = near[i];
+      if (!t) { l.intensity = 0; return; }
+      l.position.set(t.x, t.y, t.z);
+      l.color.set(d.def.torch);
+      l.intensity = 22 + Math.sin(time * 13 + i * 2) * 3 + Math.sin(time * 7.3 + i) * 3;
+    });
+    for (const t of d.torches) t.flame.scale.setScalar(1 + Math.sin(time * 15 + t.x * 3) * 0.15);
+    if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
+    return;
+  }
+  fog.near = 55; fog.far = 185;
+  for (const l of torchLights) l.intensity = 0;
   let elev: number;
   if (dayT < 0.7) elev = Math.sin((dayT / 0.7) * Math.PI);
   else elev = -Math.sin(((dayT - 0.7) / 0.3) * Math.PI);
@@ -1473,6 +2096,8 @@ function updateSky(dt: number) {
   hemi.intensity = 0.35 + 0.75 * day;
   hemi.color.set(day > 0.5 ? '#d6ecff' : '#4a5a8a');
   villageLight.intensity = night * 80;
+  playerLight.position.set(P.x, P.y + 3, P.z);
+  playerLight.intensity = mode === 'title' ? 0 : night * 10;
   world.setNight(night);
   if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
 }
@@ -1485,19 +2110,32 @@ function updateCamera(dt: number) {
   if (keys.has('ArrowDown')) camPitch = clamp(camPitch + dt * 0.8, 0.12, 1.1);
   if (mode === 'title') {
     const a = time * 0.06;
-    camPos.set(Math.sin(a) * 38, 18, VILLAGE.z + Math.cos(a) * 38);
+    camPos.set(Math.sin(a) * 34, 26, VILLAGE.z + Math.cos(a) * 34);
     camera.position.copy(camPos);
     camera.lookAt(0, 2, VILLAGE.z - 10);
     return;
   }
   const bossFight = !B.beaten && B.state !== 'sleep';
-  const dist = camDist + (bossFight ? 4 : 0);
+  const dist = dungeon ? Math.min(camDist, 11) + (bossBar.hidden ? 0 : 2) : camDist + (bossFight ? 4 : 0);
+  const pitch = dungeon ? Math.max(camPitch, 0.9) : camPitch;
   const tx = P.x, ty = P.y + 1.6, tz = P.z;
   const want = new THREE.Vector3(
-    tx + Math.sin(camYaw) * Math.cos(camPitch) * dist,
-    ty + Math.sin(camPitch) * dist,
-    tz + Math.cos(camYaw) * Math.cos(camPitch) * dist,
+    tx + Math.sin(camYaw) * Math.cos(pitch) * dist,
+    ty + Math.sin(pitch) * dist,
+    tz + Math.cos(camYaw) * Math.cos(pitch) * dist,
   );
+  if (!dungeon) {
+    // Pull the camera in if a hill or mountain is between it and the hero
+    for (let i = 1; i <= 12; i++) {
+      const k = i / 12;
+      const sx = tx + (want.x - tx) * k, sy = ty + (want.y - ty) * k, sz = tz + (want.z - tz) * k;
+      if (groundY(sx, sz) > sy - 0.6) {
+        const kk = Math.max(0.25, (i - 1) / 12);
+        want.set(tx + (want.x - tx) * kk, ty + (want.y - ty) * kk + 1.2, tz + (want.z - tz) * kk);
+        break;
+      }
+    }
+  }
   want.y = Math.max(want.y, groundY(want.x, want.z) + 1);
   camPos.lerp(want, 1 - Math.exp(-dt * 10));
   camera.position.copy(camPos);
@@ -1526,7 +2164,7 @@ function loop(now: number) {
     if (mode === 'play' || mode === 'dead' || mode === 'victory') {
       updatePlayer(dt);
       for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i]) updateEnemy(enemies[i], dt);
-      updateBoss(dt);
+      if (dungeon) updateDungeon(dt); else { updateBoss(dt); updatePlaces(dt); }
       if (mode === 'play') playTime += dt;
       // Footsteps
       stepT += dt * P.speed;
@@ -1540,25 +2178,26 @@ function loop(now: number) {
         fireLight.position.set(f.x, f.y, f.z);
         fireLight.intensity = Math.max(fireLight.intensity, 30);
         sparks.burst(f.x, f.y, f.z, '#ff8c1a', 3, 1, 0.14, 0.35, 0, 0.5);
-        let boom = f.life <= 0 || groundY(f.x, f.z) > f.y - 0.2;
+        let boom = f.life <= 0 || groundY(f.x, f.z) > f.y - 0.2 || (dungeon !== null && !walkable(f.x, f.z));
+        if (!dungeon && !flags.has('secret:boulder') && Math.hypot(f.x - boulderPos.x, f.z - boulderPos.z) < 2.8) boom = true;
         for (const e of enemies) if (e.state !== 'dead' && Math.hypot(e.x - f.x, e.z - f.z) < e.T.r + 0.5) boom = true;
         if (!B.beaten && B.state !== 'sleep' && Math.hypot(B.x - f.x, B.z - f.z) < 2.4) boom = true;
         if (boom) { explode(f); fireballs.splice(i, 1); }
       }
       // Respawn monsters
-      for (const z of zones) {
+      if (!dungeon) for (const z of zones) {
         const count = enemies.filter((e) => e.zone === z && e.state !== 'dead').length;
         if (count < z.max) { z.timer += dt; if (z.timer > 14) { z.timer = 0; spawn(z); } }
       }
       saveT += dt;
       if (saveT > 8 && mode === 'play') { saveT = 0; save(); }
     }
-    updateNPCs(dt);
+    if (!dungeon) updateNPCs(dt);
     if (mode === 'dialog') updateDialog(realDt);
     updateHUD(realDt);
   }
   updateSky(realDt);
-  setMusic(mode === 'title' ? 'adventure' : !B.beaten && B.state !== 'sleep' ? 'boss' : night > 0.6 ? 'night' : 'adventure');
+  setMusic(mode === 'title' ? 'adventure' : !bossBar.hidden ? 'boss' : dungeon ? 'dungeon' : night > 0.6 ? 'night' : 'adventure');
   musicTick();
   sparks.update(realDt);
   dust.update(realDt);
@@ -1584,5 +2223,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 
 // Test hook: only active when the page address has ?debug
 if (new URLSearchParams(location.search).has('debug')) {
-  Object.assign(window, { game: { P, B, enemies, npcs, setStage, startGame, get mode() { return mode; } } });
+  Object.assign(window, {
+    game: {
+      P, B, enemies, npcs, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
+      get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
+      GATE, boulderPos, FOUNTAIN, loreStones,
+    },
+  });
 }
