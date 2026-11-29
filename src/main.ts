@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
 import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
 import { chest, marker, slime, spider, tint, warden, wolf, type Model } from './models';
-import { Knight, PALETTES, loadKnight, type Outfit } from './knight';
+import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -118,6 +118,31 @@ const knightAsset = await loadKnight((k) => { $('loadbar').style.width = `${Math
   $('loadtext').textContent = 'Could not load the knight model. Please refresh the page.';
   throw err;
 });
+
+// Armor tiers: the hero's look follows the armor you wear.
+//   no armor / Common → Training · Magic → Steel · Rare → Royal · Legendary → Obsidian
+const TIERS = [
+  { file: 'knight-training', name: 'Training Knight', note: 'Find better armor to rise in rank' },
+  { file: 'knight-tier1', name: 'Steel Knight', note: 'Magic armor · Sword · Shield' },
+  { file: 'knight-tier2', name: 'Royal Knight', note: 'Rare armor · Sword · Shield · Ember magic' },
+  { file: 'knight-tier3', name: 'Obsidian Knight', note: 'Legendary armor · The valley fears you' },
+];
+const tierAssets = new Map<number, Promise<KnightAsset>>();
+function tierAsset(t: number) {
+  if (!tierAssets.has(t)) tierAssets.set(t, loadKnight(() => {}, TIERS[t].file));
+  return tierAssets.get(t)!;
+}
+/** The tier your saved armor gives (read straight from storage, before the rest of the save loads). */
+function savedTier(): number {
+  try {
+    const s = JSON.parse(localStorage.getItem('embervale-save-v1') ?? 'null');
+    const armor = Array.isArray(s?.gear) ? s.gear.find((i: { slot?: string }) => i?.slot === 'armor') : null;
+    return armor && typeof armor.rarity === 'number' ? clamp(armor.rarity, 0, 3) : 0;
+  } catch { return 0; }
+}
+let heroTier = savedTier();
+$('loadtext').textContent = `Summoning the ${TIERS[heroTier].name}…`;
+const heroStartAsset = await tierAsset(heroTier).catch(() => { heroTier = -1; return knightAsset; });
 $('loading').classList.add('done');
 const knightModel = (palette: string, scale: number, outfit: Outfit = 'none') => new Knight(knightAsset, PALETTES[palette], scale, outfit).asModel();
 
@@ -173,8 +198,27 @@ const SKILLS = {
 type SkillId = keyof typeof SKILLS;
 const skillCd: Record<SkillId, number> = { whirl: 0, cry: 0, charge: 0 };
 let depthBest = 0; // deepest Endless Depths floor reached
+let tierWanted = heroTier;
+async function setHeroTier(t: number, announce: boolean) {
+  tierWanted = t;
+  if (t === heroTier) return;
+  let asset: KnightAsset;
+  try { asset = await tierAsset(t); } catch { return; }
+  if (tierWanted !== t) return; // a newer change already asked for another tier
+  heroK.setAsset(asset);
+  heroTier = t;
+  setSwordGlow();
+  if (announce) {
+    toast(`New armor|${TIERS[t].name}`, 'level');
+    sfx.level();
+    sparks.ring(P.x, P.y + 0.3, P.z, '#ffd23f', 40, 6, 0.15, 0.8);
+    sparks.burst(P.x, P.y + 1.2, P.z, '#fff3b0', 30, 4, 0.1, 1, -2, 4);
+  }
+}
+const tierFromGear = () => (gear.armor ? gear.armor.rarity : 0);
 function applyGear() {
   G = totals(gear);
+  void setHeroTier(tierFromGear(), mode === 'play' || mode === 'menu');
   const dh = G.hp - gearHp, dm = G.mp - gearMp;
   P.maxHp += dh; P.maxMp += dm;
   gearHp = G.hp; gearMp = G.mp;
@@ -189,7 +233,7 @@ const atkSpeed = () => 1 + G.atkSpeed / 100;
 const armorCut = () => { const a = G.armor + (warCryT > 0 ? 20 : 0); return Math.min(0.7, a / (a + 60 + 4 * P.lvl)); };
 const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1));
 
-const heroK = new Knight(knightAsset, PALETTES.hero, 0.9);
+const heroK = new Knight(heroStartAsset, PALETTES.hero, 0.9);
 const hero = heroK.asModel();
 scene.add(hero.root);
 const trailMat = new THREE.MeshBasicMaterial({ color: '#cfefff', transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -1095,6 +1139,7 @@ function useSkill(id: SkillId) {
     P.state = 'roll'; P.t = 0; P.iframes = 0.5;
     chargeT = 0.45;
     chargeHit.clear();
+    if (heroK.has('Charge')) heroK.play('Charge', { restart: true, once: true, speed: 3.2, fade: 0.05 });
     sfx.roll();
     dust.burst(P.x, P.y + 0.2, P.z, '#c8b48a', 14, 3, 0.18, 0.6, -1, 1);
   }
@@ -1133,6 +1178,7 @@ function roll() {
   P.t = 0;
   P.iframes = 0.42;
   tut.defended = true;
+  if (heroK.has('Roll')) heroK.play('Roll', { restart: true, once: true, speed: 3, fade: 0.05 });
   sfx.roll();
   dust.burst(P.x, P.y + 0.2, P.z, '#c8b48a', 8, 2, 0.15, 0.5, -1, 1);
 }
@@ -1367,8 +1413,8 @@ function animateHero(dt: number) {
       break;
     }
     case 'roll':
-      heroK.play('Run', { speed: 2.3, fade: 0.06 });
-      heroK.model.rotation.x = 0.35;
+      if (heroK.current === 'Roll' || heroK.current === 'Charge') heroK.model.rotation.x = 0;
+      else { heroK.play('Run', { speed: 2.3, fade: 0.06 }); heroK.model.rotation.x = 0.35; }
       if (Math.random() < 0.6) dust.burst(P.x, P.y + 0.2, P.z, '#c8b48a', 1, 1.5, 0.15, 0.4, -1, 0.5);
       break;
     case 'hurt':
@@ -2177,7 +2223,7 @@ function showTitle() {
       </nav>
       <div class="tip"><b>Tip</b> <span id="tiptext">${TIPS[Math.floor(Math.random() * TIPS.length)]}</span></div>
     </div>
-    <div class="hero-tag"><span>Your hero</span><b>The Royal Knight</b><small>Sword · Shield · Ember magic</small></div>`;
+    <div class="hero-tag"><span>Your hero</span><b>The ${TIERS[Math.max(0, heroTier)].name}</b><small>${TIERS[Math.max(0, heroTier)].note}</small></div>`;
   $('b-new').onclick = () => {
     if (!s) { startGame(null); return; }
     sfx.ui();
@@ -2237,7 +2283,7 @@ function controlsHTML() {
 function startGame(s: Record<string, unknown> | null) {
   audioStart();
   sfx.ui();
-  if (s) applySave(s); else { setSwordGlow(); dayT = 0.1; }
+  if (s) applySave(s); else { setSwordGlow(); dayT = 0.1; void setHeroTier(0, false); }
   screen.hidden = true;
   howEl.hidden = true;
   camYaw = P.face + Math.PI;
@@ -3182,7 +3228,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       P, B, enemies, npcs, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
-      drops, bag, gear, useSkill, enterDepths, depthsEnt, front, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
+      drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
       get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },
   });

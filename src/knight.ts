@@ -7,12 +7,12 @@ import type { Model } from './models';
 
 export interface KnightAsset { scene: THREE.Object3D; clips: Map<string, THREE.AnimationClip> }
 
-export async function loadKnight(onProgress: (k: number) => void): Promise<KnightAsset> {
+export async function loadKnight(onProgress: (k: number) => void, file = 'knight'): Promise<KnightAsset> {
   const base = `${import.meta.env.BASE_URL}models/`;
   // Normally the .glb file; hosts that can't serve .glb get a base64 text copy instead.
-  let bytes = await fetchBytes(`${base}knight.glb`, onProgress);
+  let bytes = await fetchBytes(`${base}${file}.glb`, onProgress);
   if (!bytes) {
-    const text = await fetchBytes(`${base}knight.b64.txt`, onProgress);
+    const text = await fetchBytes(`${base}${file}.b64.txt`, onProgress);
     if (!text) throw new Error('Knight model not found');
     const bin = atob(new TextDecoder().decode(text));
     const out = new Uint8Array(bin.length);
@@ -34,7 +34,11 @@ export async function loadKnight(onProgress: (k: number) => void): Promise<Knigh
     if (name === 'gold') removeBelowFloor(m.geometry);
   });
   for (const m of drop) m.removeFromParent();
-  return { scene: gltf.scene, clips: new Map(gltf.animations.map((c) => [c.name, c])) };
+  const clips = new Map(gltf.animations.map((c) => [c.name, c]));
+  // The armor-tier models call the sword swing "Combo"; the game asks for "Slash".
+  const combo = clips.get('Combo');
+  if (!clips.has('Slash') && combo) clips.set('Slash', combo);
+  return { scene: gltf.scene, clips };
 }
 
 /** Per-material overrides, keyed by the model's material names (steel, gold, red, plume, blue...). */
@@ -80,12 +84,50 @@ export class Knight {
   private actions = new Map<string, THREE.AnimationAction>();
   current = '';
 
+  private palette: Palette;
+  private outfit: Outfit;
+  /** Some clips run longer than the game expects (e.g. "Combo" standing in for "Slash"); play them faster to fit. */
+  private stretch = new Map<string, number>();
+
   constructor(asset: KnightAsset, palette: Palette = {}, scale = 1, outfit: Outfit = 'none') {
-    this.model = cloneSkinned(asset.scene);
-    this.model.rotation.y = KNIGHT_YAW;
-    this.root.add(this.model);
+    this.palette = palette;
+    this.outfit = outfit;
+    this.model = this.build(asset);
+    this.root.scale.setScalar(scale);
+    this.mixer = new THREE.AnimationMixer(this.model);
+    this.bindClips(asset);
+  }
+
+  /** Swap to another model with the same rig (e.g. a new armor tier), keeping position, scale and the current animation. */
+  setAsset(asset: KnightAsset) {
+    const playing = this.current;
+    this.mixer.stopAllAction();
+    this.root.remove(this.model);
+    this.mats.length = 0;
+    this.byName.clear();
+    this.actions.clear();
+    this.model = this.build(asset);
+    this.mixer = new THREE.AnimationMixer(this.model);
+    this.bindClips(asset);
+    this.current = '';
+    if (playing) this.play(playing);
+  }
+
+  private bindClips(asset: KnightAsset) {
+    this.stretch.clear();
+    for (const [name, clip] of asset.clips) {
+      this.actions.set(name, this.mixer.clipAction(clip));
+      if (clip.name !== name && name === 'Slash') this.stretch.set(name, clip.duration / 1.7);
+    }
+  }
+
+  private build(asset: KnightAsset): THREE.Object3D {
+    const model = cloneSkinned(asset.scene);
+    model.rotation.y = KNIGHT_YAW;
+    this.root.add(model);
+    const palette = this.palette;
     const seen = new Map<THREE.Material, THREE.MeshStandardMaterial>();
-    this.model.traverse((o) => {
+    model.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const src = mesh.material as THREE.MeshStandardMaterial;
@@ -108,17 +150,16 @@ export class Knight {
       }
       mesh.material = mat;
     });
-    if (outfit !== 'none') dress(this, outfit);
-    this.root.scale.setScalar(scale);
-    this.mixer = new THREE.AnimationMixer(this.model);
-    for (const [name, clip] of asset.clips) this.actions.set(name, this.mixer.clipAction(clip));
+    this.model = model;
+    if (this.outfit !== 'none') dress(this, this.outfit);
+    return model;
   }
 
   /** Cross-fade to an animation. `once` plays it a single time and holds the last frame. */
   play(name: string, o: { fade?: number; speed?: number; once?: boolean; restart?: boolean } = {}) {
     const a = this.actions.get(name);
     if (!a) return;
-    a.timeScale = o.speed ?? 1;
+    a.timeScale = (o.speed ?? 1) * (this.stretch.get(name) ?? 1);
     if (name === this.current && !o.restart) return;
     const prev = this.actions.get(this.current);
     a.reset();
@@ -131,7 +172,8 @@ export class Knight {
     else if (prev === a) a.fadeIn(0.05);
     this.current = name;
   }
-  speed(s: number) { const a = this.actions.get(this.current); if (a) a.timeScale = s; }
+  speed(s: number) { const a = this.actions.get(this.current); if (a) a.timeScale = s * (this.stretch.get(this.current) ?? 1); }
+  has(name: string) { return this.actions.has(name); }
   progress() { const a = this.actions.get(this.current); return a ? a.time / a.getClip().duration : 0; }
   action(name: string) { return this.actions.get(name); }
   update(dt: number) { this.mixer.update(dt); }
