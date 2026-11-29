@@ -3,26 +3,62 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-    <title>The Warden's Valley</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1330" />
+    <title>Embervale</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@600;800&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <main class="wrap">
-      <canvas id="game" aria-label="RPG game screen"></canvas>
-      <div class="pad">
-        <div class="dpad">
-          <button data-key="up" class="up" aria-label="Up">▲</button>
-          <button data-key="left" class="left" aria-label="Left">◀</button>
-          <button data-key="right" class="right" aria-label="Right">▶</button>
-          <button data-key="down" class="down" aria-label="Down">▼</button>
-        </div>
-        <div class="ab">
-          <button data-key="back" class="b" aria-label="Back">B</button>
-          <button data-key="ok" class="a" aria-label="Talk or confirm">A</button>
+    <canvas id="c"></canvas>
+    <div id="vignette"></div>
+    <div id="floaters"></div>
+
+    <div id="hud" hidden>
+      <div class="stats">
+        <div class="lvl"><span>Lv</span><b id="lvl">1</b></div>
+        <div class="bars">
+          <div class="bar hp" id="hp"><i></i><span id="hpt"></span></div>
+          <div class="bar mp" id="mp"><i></i><span id="mpt"></span></div>
+          <div class="bar st" id="st"><i></i></div>
+          <div class="bar xp" id="xp"><i></i></div>
         </div>
       </div>
-      <p class="help">Move: arrows / WASD &nbsp;·&nbsp; Talk / confirm: Space or Enter &nbsp;·&nbsp; Back: X</p>
-    </main>
+      <div class="purse"><span class="coin"></span><b id="gold">0</b><span class="flask"></span><b id="pots">0</b></div>
+
+      <div id="quest">
+        <div class="qhead">Quest</div>
+        <div id="qtext"></div>
+      </div>
+      <canvas id="minimap" width="150" height="150"></canvas>
+      <div id="qarrow" hidden><div class="tip"></div><span id="qdist"></span></div>
+
+      <div id="bossbar" hidden><div class="name">The Stone Warden</div><div class="track"><i></i></div></div>
+      <div id="prompt" hidden></div>
+      <div id="toast"></div>
+
+      <div id="touch">
+        <div id="stick"><div id="knob"></div></div>
+        <div class="acts">
+          <button data-act="attack" class="big" aria-label="Attack">⚔</button>
+          <button data-act="roll" aria-label="Roll">⤳</button>
+          <button data-act="fire" aria-label="Fireball">✹</button>
+          <button data-act="potion" aria-label="Potion">♥<em id="potbadge">0</em></button>
+          <button data-act="talk" id="talkbtn" aria-label="Talk">E</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="dialog" hidden>
+      <div id="dname"></div>
+      <div id="dtext"></div>
+      <div id="dchoices"></div>
+      <div id="dnext">▼</div>
+    </div>
+
+    <div id="screen" hidden></div>
+    <button id="mute" aria-label="Toggle music">♪</button>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
