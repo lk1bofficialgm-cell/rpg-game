@@ -1,6 +1,7 @@
 // Loads the rigged Royal Knight model and makes animated, recolorable copies of it.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Model } from './models';
 
@@ -18,7 +19,8 @@ export async function loadKnight(onProgress: (k: number) => void): Promise<Knigh
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     bytes = out.buffer;
   }
-  const gltf = await new GLTFLoader().parseAsync(bytes, base);
+  // knight.glb is meshopt-compressed (about 1 MB instead of 5.5 MB), so the loader needs the decoder.
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, base);
   const drop: THREE.Object3D[] = [];
   gltf.scene.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;

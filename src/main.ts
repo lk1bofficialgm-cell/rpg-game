@@ -953,10 +953,13 @@ function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8) {
       shake = Math.max(shake, 0.15);
       dmg = Math.round(dmg * 0.15);
       if (dmg <= 0) return;
-      P.hp -= dmg;
-      floatText(String(dmg), P.x, P.y + 2.2, P.z, 'hurt');
-      if (P.hp <= 0) { P.hp = 0; P.state = 'dead'; P.t = 0; setTimeout(showDeath, 1800); }
-      return;
+      // A blocked hit that would kill you falls through to the normal hit below,
+      // so death gets the same sound, red flash and knockback.
+      if (P.hp - dmg > 0) {
+        P.hp -= dmg;
+        floatText(String(dmg), P.x, P.y + 2.2, P.z, 'hurt');
+        return;
+      }
     }
   }
   P.hp -= dmg;
@@ -1393,17 +1396,21 @@ function enterDungeon(e: Entrance) {
     toast(`Entering|${e.d.def.name}`, 'level');
   });
 }
+// Switch the world back to the outdoors (used when walking out and when respawning).
+function leaveDungeonWorld() {
+  if (!dungeon) return;
+  dungeon.group.visible = false;
+  dungeon = null;
+  level = outdoorLevel;
+  outdoor.visible = true;
+  clearEnemies();
+  bossBar.hidden = true;
+  for (const z of zones) for (let i = 0; i < z.max; i++) spawn(z);
+}
 function exitDungeon() {
-  const d = dungeon;
-  if (!d) return;
+  if (!dungeon) return;
   transition(() => {
-    d.group.visible = false;
-    dungeon = null;
-    level = outdoorLevel;
-    outdoor.visible = true;
-    clearEnemies();
-    bossBar.hidden = true;
-    for (const z of zones) for (let i = 0; i < z.max; i++) spawn(z);
+    leaveDungeonWorld();
     P.x = returnPos.x; P.z = returnPos.z; P.face = returnPos.face;
     P.state = 'idle'; P.kbx = P.kbz = 0;
     camYaw = P.face + Math.PI;
@@ -2114,7 +2121,13 @@ function showDeath() {
   $('b-rise').onclick = () => {
     const lost = Math.floor(P.gold * 0.25);
     P.gold -= lost;
+    // If you fell inside a dungeon, wake up outside in the village, not in the dark.
+    leaveDungeonWorld();
+    bossBar.hidden = true;
     P.x = SPAWN.x; P.z = SPAWN.z; P.face = Math.PI;
+    P.kbx = P.kbz = 0;
+    camYaw = 0;
+    camPos.set(P.x, P.y + 10, P.z + 8);
     P.hp = P.maxHp; P.mp = P.maxMp; P.st = P.maxSt;
     P.state = 'idle'; P.iframes = 2;
     screen.hidden = true;
@@ -2254,6 +2267,7 @@ function updateHUD(dt: number) {
     ($('mp').firstChild as HTMLElement).style.width = `${(P.mp / P.maxMp) * 100}%`;
     ($('st').firstChild as HTMLElement).style.width = `${(P.st / P.maxSt) * 100}%`;
     ($('xp').firstChild as HTMLElement).style.width = `${(P.xp / xpNeed(P.lvl)) * 100}%`;
+    $('xpt').textContent = `XP ${P.xp} / ${xpNeed(P.lvl)}`;
     $('hpt').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
     $('mpt').textContent = `${Math.floor(P.mp)} / ${P.maxMp}`;
     $('lvl').textContent = String(P.lvl);
@@ -2496,7 +2510,8 @@ function updateCamera(dt: number) {
   }
   const bossFight = !B.beaten && B.state !== 'sleep';
   const dist = dungeon ? Math.min(camDist, 11) + (bossBar.hidden ? 0 : 2) : camDist + (bossFight ? 4 : 0);
-  const pitch = dungeon ? Math.max(camPitch, 0.9) : camPitch;
+  // Dungeons keep a fairly high camera, but walls now push it in (below), so it can sit lower than before.
+  const pitch = dungeon ? Math.max(camPitch, 0.7) : camPitch;
   const tx = P.x, ty = P.y + 1.6, tz = P.z;
   const want = new THREE.Vector3(
     tx + Math.sin(camYaw) * Math.cos(pitch) * dist,
@@ -2511,6 +2526,19 @@ function updateCamera(dt: number) {
       if (groundY(sx, sz) > sy - 0.6) {
         const kk = Math.max(0.25, (i - 1) / 12);
         want.set(tx + (want.x - tx) * kk, ty + (want.y - ty) * kk + 1.2, tz + (want.z - tz) * kk);
+        break;
+      }
+    }
+  }
+  if (dungeon) {
+    // Pull the camera in front of any wall between it and the hero (dungeon walls are 3.2 high).
+    const WALL_TOP = 3.4;
+    for (let i = 1; i <= 16; i++) {
+      const k = i / 16;
+      const sx = tx + (want.x - tx) * k, sy = ty + (want.y - ty) * k, sz = tz + (want.z - tz) * k;
+      if (sy < WALL_TOP && !walkable(sx, sz)) {
+        const kk = Math.max(0.2, (i - 1.5) / 16);
+        want.set(tx + (want.x - tx) * kk, Math.max(ty + (want.y - ty) * kk, ty + 1.2), tz + (want.z - tz) * kk);
         break;
       }
     }
@@ -2613,7 +2641,7 @@ if (new URLSearchParams(location.search).has('debug')) {
     game: {
       P, B, enemies, npcs, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
-      GATE, boulderPos, FOUNTAIN, loreStones,
+      GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos,
     },
   });
 }
