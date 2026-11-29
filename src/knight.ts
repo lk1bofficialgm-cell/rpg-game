@@ -7,8 +7,18 @@ import type { Model } from './models';
 export interface KnightAsset { scene: THREE.Object3D; clips: Map<string, THREE.AnimationClip> }
 
 export async function loadKnight(onProgress: (k: number) => void): Promise<KnightAsset> {
-  const url = `${import.meta.env.BASE_URL}models/knight.glb`;
-  const gltf = await new GLTFLoader().loadAsync(url, (e) => { if (e.total) onProgress(e.loaded / e.total); });
+  const base = `${import.meta.env.BASE_URL}models/`;
+  // Normally the .glb file; hosts that can't serve .glb get a base64 text copy instead.
+  let bytes = await fetchBytes(`${base}knight.glb`, onProgress);
+  if (!bytes) {
+    const text = await fetchBytes(`${base}knight.b64.txt`, onProgress);
+    if (!text) throw new Error('Knight model not found');
+    const bin = atob(new TextDecoder().decode(text));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    bytes = out.buffer;
+  }
+  const gltf = await new GLTFLoader().parseAsync(bytes, base);
   const drop: THREE.Object3D[] = [];
   gltf.scene.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
@@ -141,4 +151,30 @@ function removeBelowFloor(geo: THREE.BufferGeometry) {
     keep.push(a, b, c);
   }
   geo.setIndex(keep);
+}
+
+/** Download a file with progress. Returns null if it is missing or isn't a real .glb/text file. */
+async function fetchBytes(url: string, onProgress: (k: number) => void): Promise<ArrayBuffer | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok || !res.body) return null;
+    const total = Number(res.headers.get('content-length')) || 0;
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      onProgress(total ? Math.min(1, got / total) : Math.min(0.95, got / 7.4e6));
+    }
+    const all = new Uint8Array(got);
+    let o = 0;
+    for (const c of chunks) { all.set(c, o); o += c.length; }
+    if (url.endsWith('.glb') && !(all[0] === 0x67 && all[1] === 0x6c && all[2] === 0x54 && all[3] === 0x46)) return null; // not 'glTF'
+    return all.buffer;
+  } catch {
+    return null;
+  }
 }
