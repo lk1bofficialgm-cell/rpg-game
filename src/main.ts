@@ -152,7 +152,7 @@ const P = {
   hp: 100, maxHp: 100, mp: 50, maxMp: 50, st: 100, maxSt: 100,
   lvl: 1, xp: 0, gold: 0, potions: 3, baseAtk: 12, sword: 0, keys: 0,
   state: 'idle' as PState, t: 0, combo: 0, queued: false, lastAttack: -10, hitDone: false,
-  iframes: 0, rollX: 0, rollZ: 0, castCd: 0, stDelay: 0, phase: 0, speed: 0, kbx: 0, kbz: 0, blocking: false,
+  iframes: 0, rollX: 0, rollZ: 0, castCd: 0, stDelay: 0, phase: 0, speed: 0, kbx: 0, kbz: 0, blocking: false, blockStart: -10,
 };
 const atk = () => P.baseAtk + SWORDS[P.sword].atk;
 const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1));
@@ -247,6 +247,8 @@ interface Enemy {
   T: EType; m: Model; zone: Zone; x: number; z: number; y: number; face: number; hp: number;
   state: EState; t: number; wx: number; wz: number; kbx: number; kbz: number; lx: number; lz: number;
   flash: number; hit: boolean; bar: HTMLElement; phase: number; base: number; mini?: string;
+  /** Rest time left from 'recover' when a hit interrupted it, so hitting doesn't make enemies attack sooner. */
+  cdLeft: number;
 }
 const enemies: Enemy[] = [];
 function spawnAt(T: EType, x: number, z: number, zone: Zone, mini?: string) {
@@ -258,7 +260,7 @@ function spawnAt(T: EType, x: number, z: number, zone: Zone, mini?: string) {
   floatLayer.append(bar);
   enemies.push({
     T, m, zone, x, z, y: groundY(x, z), face: mini ? 0 : rand(0, 6), hp: T.hp, state: 'wander', t: rand(0, 3), wx: x, wz: z,
-    kbx: 0, kbz: 0, lx: 0, lz: 0, flash: 0, hit: false, bar, phase: rand(0, 6), base: m.root.scale.x, mini,
+    kbx: 0, kbz: 0, lx: 0, lz: 0, flash: 0, hit: false, bar, phase: rand(0, 6), base: m.root.scale.x, mini, cdLeft: 0,
   });
 }
 function spawn(zone: Zone) {
@@ -281,6 +283,7 @@ function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: numbe
   if (e.hp <= 0) { killEnemy(e); return; }
   if (e.T.boss) kb *= 0.12;
   else if (crit || (e.state !== 'windup' && e.state !== 'strike') || e.T.kind === 'slime') {
+    if (e.state === 'recover') e.cdLeft = Math.max(0, e.T.cd - e.t);
     e.state = 'hurt';
     e.t = 0;
   }
@@ -379,7 +382,7 @@ function updateEnemy(e: Enemy, dt: number) {
       const front = (dx * Math.sin(e.face) + dz * Math.cos(e.face)) / (d || 1);
       if (!e.hit && e.t > (T.lunge ? 0.05 : 0.1) && d < T.range + 0.5 && front > 0.2) {
         e.hit = true;
-        hurtPlayer(T.dmg, e.x, e.z);
+        hurtPlayer(T.dmg, e.x, e.z, 8, e);
       }
       if (e.t > 0.35) { e.state = 'recover'; e.t = 0; }
       break;
@@ -388,7 +391,11 @@ function updateEnemy(e: Enemy, dt: number) {
       if (e.t > T.cd) { e.state = 'chase'; e.t = 0; }
       break;
     case 'hurt':
-      if (e.t > 0.35) { e.state = 'chase'; e.t = 0; }
+      if (e.t > 0.35) {
+        // Finish the rest it was taking before you hit it, then chase again.
+        if (e.cdLeft > 0) { e.state = 'recover'; e.t = T.cd - e.cdLeft; e.cdLeft = 0; }
+        else { e.state = 'chase'; e.t = 0; }
+      }
       break;
   }
   // Movement
@@ -852,7 +859,7 @@ function swingHit() {
   const mult = P.combo === 2 ? 1.6 : 1;
   const reach = P.combo === 2 ? 3.0 : 2.5;
   const spin = P.combo === 2;
-  let any = false;
+  let any = false, big = spin, killed = false;
   for (const e of enemies) {
     if (e.state === 'dead') continue;
     const dx = e.x - P.x, dz = e.z - P.z, d = Math.hypot(dx, dz);
@@ -861,6 +868,8 @@ function swingHit() {
       const dmg = Math.round(atk() * mult * rand(0.9, 1.1) * (crit ? 1.8 : 1));
       damageEnemy(e, dmg, crit, dx, dz, P.combo === 2 ? 11 : 7);
       any = true;
+      if (crit) big = true;
+      if ((e.state as EState) === 'dead') killed = true;
     }
   }
   if (!B.beaten) {
@@ -872,7 +881,12 @@ function swingHit() {
     }
   }
   if (hitSecrets(P.x + fx * 2.2, P.z + fz * 2.2, 1.4, false)) any = true;
-  if (any) { sfx.hit(); freeze = 0.05; shake = Math.max(shake, P.combo === 2 ? 0.3 : 0.15); }
+  // Hit-stop: a tiny freeze sells the impact. Bigger moments freeze a little longer.
+  if (any) {
+    sfx.hit();
+    freeze = killed ? 0.11 : big ? 0.08 : 0.05;
+    shake = Math.max(shake, killed ? 0.35 : spin ? 0.3 : big ? 0.22 : 0.15);
+  }
 }
 function roll() {
   if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.st < 22) return;
@@ -937,12 +951,33 @@ function drinkPotion() {
   sparks.burst(P.x, P.y + 1, P.z, '#5dff8a', 26, 3, 0.1, 0.9, -1, 3);
   sfx.heal();
 }
-function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8) {
+// Raise your shield just before a melee hit lands (within this many seconds) to parry it.
+const PARRY_WINDOW = 0.3;
+function parry(src: Enemy, fx: number, fz: number) {
+  floatText('PARRY!', P.x, P.y + 2.7, P.z, 'crit');
+  sfx.clang();
+  sparks.burst(P.x + fx * 0.9, P.y + 1.3, P.z + fz * 0.9, '#ffe08a', 34, 8, 0.1, 0.45);
+  sparks.ring(P.x + fx * 0.9, P.y + 1.2, P.z + fz * 0.9, '#fff3b0', 18, 3, 0.08, 0.3);
+  freeze = 0.12;
+  shake = Math.max(shake, 0.25);
+  P.st = Math.min(P.maxSt, P.st + 15); // a clean parry gives stamina back
+  P.kbx = -fx * 2; P.kbz = -fz * 2;
+  tut.defended = true;
+  // Stagger the attacker: a free window to hit back (bosses recover faster).
+  src.state = 'hurt';
+  src.t = src.T.boss ? -0.35 : -0.9;
+  src.cdLeft = 0;
+  const d = Math.hypot(src.x - P.x, src.z - P.z) || 1;
+  src.kbx = ((src.x - P.x) / d) * 6; src.kbz = ((src.z - P.z) / d) * 6;
+  src.flash = 0.2;
+}
+function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
   if (P.iframes > 0 || P.state === 'dead' || mode !== 'play') return;
   dmg = Math.round(dmg * dmgScale);
   if (P.blocking && P.state === 'idle') {
     const fx = Math.sin(P.face), fz = Math.cos(P.face);
     const dx = sx - P.x, dz = sz - P.z, d = Math.hypot(dx, dz) || 1;
+    if (src && (dx * fx + dz * fz) / d > 0.15 && time - P.blockStart < PARRY_WINDOW) { parry(src, fx, fz); return; }
     if ((dx * fx + dz * fz) / d > 0.15) {
       P.st = Math.max(0, P.st - (10 + dmg * 0.6));
       P.stDelay = 0.9;
@@ -1009,7 +1044,9 @@ function updatePlayer(dt: number) {
 
   switch (P.state) {
     case 'idle': {
+      const wasBlocking = P.blocking;
       P.blocking = (keys.has('KeyQ') || blockHeld) && P.st > 1 && mode === 'play';
+      if (P.blocking && !wasBlocking) P.blockStart = time;
       const sprint = !P.blocking && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
       const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1) * (P.blocking ? 0.35 : 1);
       if (P.blocking) { P.st = Math.max(0, P.st - 6 * dt); P.stDelay = 0.5; }
@@ -1813,6 +1850,7 @@ const TIPS = [
   'Cracked walls hide secret rooms. Hit them.',
   'Healer Lysa restores your HP and MP for free.',
   'Hold Q (or the shield button) to block with your shield.',
+  'Raise your shield right before a hit lands to PARRY: no damage, and the enemy staggers.',
   'Follow the golden beam of light to find your next goal.',
 ];
 function showTitle() {
@@ -1887,7 +1925,7 @@ function showHowTo() {
 function controlsHTML() {
   const rows = mobile
     ? [['Left stick', 'Move'], ['Drag screen', 'Camera'], ['⚔', 'Sword combo'], ['⛨ (hold)', 'Block'], ['⤳', 'Dodge dash'], ['✹', 'Fireball'], ['♥', 'Potion'], ['E', 'Talk, open, enter'], ['☰', 'Menu']]
-    : [['WASD', 'Move'], ['Shift', 'Sprint'], ['Click / J', 'Sword combo (3rd hit spins)'], ['Hold Q', 'Block with shield'], ['Space', 'Dodge dash'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
+    : [['WASD', 'Move'], ['Shift', 'Sprint'], ['Click / J', 'Sword combo (3rd hit spins)'], ['Hold Q', 'Block · tap just before a hit to parry'], ['Space', 'Dodge dash'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
   return `<div class="keys">${rows.map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div>`;
 }
 function startGame(s: Record<string, unknown> | null) {
@@ -2641,7 +2679,7 @@ if (new URLSearchParams(location.search).has('debug')) {
     game: {
       P, B, enemies, npcs, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
-      GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos,
+      GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
     },
   });
 }
