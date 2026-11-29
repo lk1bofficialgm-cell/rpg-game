@@ -3,11 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>web-starter</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>The Warden's Valley</title>
   </head>
   <body>
-    <div id="app"></div>
+    <main class="wrap">
+      <canvas id="game" aria-label="RPG game screen"></canvas>
+      <div class="pad">
+        <div class="dpad">
+          <button data-key="up" class="up" aria-label="Up">▲</button>
+          <button data-key="left" class="left" aria-label="Left">◀</button>
+          <button data-key="right" class="right" aria-label="Right">▶</button>
+          <button data-key="down" class="down" aria-label="Down">▼</button>
+        </div>
+        <div class="ab">
+          <button data-key="back" class="b" aria-label="Back">B</button>
+          <button data-key="ok" class="a" aria-label="Talk or confirm">A</button>
+        </div>
+      </div>
+      <p class="help">Move: arrows / WASD &nbsp;·&nbsp; Talk / confirm: Space or Enter &nbsp;·&nbsp; Back: X</p>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
