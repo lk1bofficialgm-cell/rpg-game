@@ -316,7 +316,7 @@ function gainXp(n: number) {
     P.lvl++;
     P.maxHp += 18; P.maxMp += 8; P.baseAtk += 3;
     P.hp = P.maxHp; P.mp = P.maxMp;
-    toast(`LEVEL UP!  Lv ${P.lvl}`, 'big');
+    toast(`You've reached|LEVEL ${P.lvl}`, 'level');
     sfx.level();
     sparks.ring(P.x, P.y + 0.3, P.z, '#ffd23f', 40, 6, 0.15, 0.8);
     sparks.burst(P.x, P.y + 1, P.z, '#fff3b0', 30, 4, 0.1, 1, -2, 4);
@@ -1390,7 +1390,7 @@ function enterDungeon(e: Entrance) {
     P.state = 'idle'; P.kbx = P.kbz = 0;
     camYaw = 0;
     camPos.set(P.x, 10, P.z + 8);
-    toast(e.d.def.name, 'big');
+    toast(`Entering|${e.d.def.name}`, 'level');
   });
 }
 function exitDungeon() {
@@ -1817,11 +1817,7 @@ function showTitle() {
   const sumSecrets = s && Array.isArray(s.flags) ? (s.flags as string[]).filter((f) => f.startsWith('secret:')).length : 0;
   screen.innerHTML = `
     <div class="lobby">
-      <div class="brand">
-        <div class="kicker">A 3D action RPG</div>
-        <h1>EMBERVALE</h1>
-        <div class="sub">The Stone Warden Awakens</div>
-      </div>
+      <div class="brand"><div class="emblem"><i class="gem"></i><div class="etext">EMBERVALE</div><div class="esub">The Stone Warden Awakens</div></div></div>
       <nav class="menu-list" id="title-menu">
         ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} of ${SECRET_TOTAL} secrets</small></button>` : ''}
         <button id="b-new" class="${s ? '' : 'primary'}"><span>${s ? 'New Game' : 'Start Adventure'}</span></button>
@@ -1851,8 +1847,8 @@ function showHowTo() {
     ? [['Move', 'Left stick'], ['Look around', 'Drag the screen'], ['Attack', '⚔ (3rd hit spins)'], ['Block', 'Hold ⛨'], ['Dodge', '⤳'], ['Fireball', '✹'], ['Potion', '♥'], ['Talk / open', 'E'], ['Menu', '☰']]
     : [['Move', 'W A S D'], ['Sprint', 'Shift'], ['Look around', 'Right-drag · Arrows'], ['Attack', 'Click · J'], ['Block', 'Hold Q'], ['Dodge', 'Space'], ['Fireball', 'F'], ['Potion', 'R'], ['Talk / open', 'E'], ['Menu', 'Esc']];
   howEl.innerHTML = `
-    <div class="howpanel">
-      <header><h2>How to Play</h2><button id="howclose" aria-label="Close">✕</button></header>
+    <div class="howpanel win">
+      <div class="wtitle">How to Play<button id="howclose" class="wclose" aria-label="Close">✕</button></div>
       <div class="howgrid">
         <section>
           <h3>Your quest</h3>
@@ -2040,7 +2036,9 @@ function closeMenu() {
   mode = 'play';
   sfx.ui();
 }
+const MENU_TITLES: Record<string, string> = { hero: 'Character', journal: 'Journal', map: 'World Map', settings: 'Settings' };
 function renderMenu() {
+  $('menutitle').textContent = menuTab === 'map' && dungeon ? dungeon.def.name : MENU_TITLES[menuTab];
   document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === menuTab));
   const body = $('menubody');
   if (menuTab === 'hero') {
@@ -2093,7 +2091,7 @@ function renderMenu() {
       <div class="setting"><span>Camera speed</span><input id="s-cam" type="range" min="0.4" max="2" step="0.1" value="${camSens}"></div>
       <div class="label">Controls</div>
       ${controlsHTML()}
-      <div class="setting-btns"><button id="s-how">How to play</button><button id="s-save">Save game</button><button id="s-quit" class="danger">Save and quit to title</button></div>`;
+      <div class="setting-btns"><button id="s-how" class="rbtn">How to play</button><button id="s-save" class="rbtn">Save game</button><button id="s-quit" class="rbtn danger">Quit to title</button></div>`;
     $('s-sound').onclick = () => { toggleMute(); renderMenu(); };
     ($('s-cam') as HTMLInputElement).oninput = (e) => { camSens = Number((e.target as HTMLInputElement).value); };
     $('s-how').onclick = () => showHowTo();
@@ -2112,7 +2110,7 @@ function showDeath() {
   mode = 'dead';
   screen.hidden = false;
   screen.className = 'dead';
-  screen.innerHTML = `<div class="card"><h1>YOU FELL</h1><div class="sub">The valley still needs you.</div><div class="btns"><button id="b-rise" class="primary">Rise Again</button></div><div class="note">You wake in the village and drop some gold.</div></div>`;
+  screen.innerHTML = `<div class="card win"><div class="kicker">Defeated</div><h1>YOU FELL</h1><div class="sub">The valley still needs you.</div><div class="btns"><button id="b-rise" class="primary">Rise Again</button></div><div class="note">You wake in the village and drop some gold.</div></div>`;
   $('b-rise').onclick = () => {
     const lost = Math.floor(P.gold * 0.25);
     P.gold -= lost;
@@ -2131,7 +2129,7 @@ function victory() {
   setTimeout(() => {
     screen.hidden = false;
     screen.className = 'victory';
-    screen.innerHTML = `<div class="card"><div class="kicker">Victory</div><h1>THE VALLEY IS SAVED</h1>
+    screen.innerHTML = `<div class="card win"><div class="kicker">Victory</div><h1>THE VALLEY IS SAVED</h1>
       <div class="stats"><div><b>${P.lvl}</b>Level</div><div><b>${kills}</b>Monsters</div><div><b>${mins}m</b>Time</div><div><b>${chests.filter((c) => c.opened).length}/${chests.length}</b>Chests</div></div>
       <div class="sub">The Stone Warden sleeps again. You earned 300 gold and 500 XP.</div>
       <div class="btns"><button id="b-keep" class="primary">Keep Exploring</button></div></div>`;
@@ -2221,9 +2219,10 @@ const stickEnd = (e: PointerEvent) => { if (e.pointerId !== stickId) return; sti
 stickEl.addEventListener('pointerup', stickEnd);
 stickEl.addEventListener('pointercancel', stickEnd);
 const ACTIONS: Record<string, () => void> = { attack, roll, fire, potion: drinkPotion, talk: () => (mode === 'dialog' ? advance() : interact()) };
-const blockBtn = $('blockbtn');
-blockBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); blockBtn.setPointerCapture(e.pointerId); blockHeld = true; });
-for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) blockBtn.addEventListener(ev, () => { blockHeld = false; });
+for (const blockBtn of [$('blockbtn'), $('blockslot')]) {
+  blockBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); blockBtn.setPointerCapture(e.pointerId); blockHeld = true; });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) blockBtn.addEventListener(ev, () => { blockHeld = false; });
+}
 document.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => {
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); audioStart(); ACTIONS[b.dataset.act!](); });
 });
@@ -2234,6 +2233,19 @@ document.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => {
 const mm = $('minimap') as HTMLCanvasElement;
 const mctx = mm.getContext('2d')!;
 let hudCache = '';
+const slotFire = $('slot-fire'), slotFireCd = slotFire.querySelector('.cd') as HTMLElement, slotRoll = $('slot-roll');
+const slotPotion = $('slot-potion'), potSlot = $('potslot'), blockSlot = $('blockslot'), slotTalk = $('slot-talk'), zoneEl = $('zone');
+/** The name of the area the hero is in, shown above the minimap. */
+function zoneName() {
+  if (dungeon) return dungeon.def.name;
+  const vd = Math.hypot(P.x - VILLAGE.x, P.z - VILLAGE.z);
+  if (vd < 26) return 'Embervale Village';
+  if (Math.hypot(P.x - ARENA.x, P.z - ARENA.z) < ARENA.r + 4) return "Warden's Arena";
+  if (P.z < -48) return "Warden's Pass";
+  if (Math.abs(P.z - 20) < 9) return 'Silverrun River';
+  if (P.z < 12) return P.x < -20 ? 'Western Wilds' : P.x > 20 ? 'Goblin Hills' : 'Northern Road';
+  return P.x < -20 ? 'Slime Meadows' : P.x > 20 ? 'Eastern Fields' : 'Southern Road';
+}
 function updateHUD(dt: number) {
   const key = [Math.ceil(P.hp), P.maxHp, Math.floor(P.mp), P.maxMp, Math.floor(P.st), P.lvl, P.xp, P.gold, P.potions, P.keys, shards, stage].join(',');
   if (key !== hudCache) {
@@ -2253,6 +2265,15 @@ function updateHUD(dt: number) {
     $('shardbox').hidden = stage < 4 && shards === 0;
     $('potbadge').textContent = String(P.potions);
   }
+  // Action bar: cooldowns, costs and counts
+  slotFire.classList.toggle('off', P.mp < 12);
+  slotFireCd.style.height = `${(P.castCd / 0.55) * 100}%`;
+  slotRoll.classList.toggle('off', P.st < 22);
+  slotPotion.classList.toggle('off', P.potions <= 0);
+  potSlot.textContent = String(P.potions);
+  blockSlot.classList.toggle('active', P.blocking);
+  zoneEl.textContent = zoneName();
+
   // Interaction prompt
   const it = mode === 'play' ? nearestSpot() : null;
   const prompt = $('prompt');
@@ -2261,15 +2282,22 @@ function updateHUD(dt: number) {
     prompt.innerHTML = `<b>E</b> ${it.label}`;
   } else prompt.hidden = true;
   $('talkbtn').classList.toggle('ready', !!it || mode === 'dialog');
+  slotTalk.classList.toggle('active', !!it);
 
   // Toasts
   toastT -= dt;
   const tEl = $('toast');
   if (toastT <= 0 && toastQueue.length) {
     const [txt, cls] = toastQueue.shift()!;
-    tEl.textContent = txt;
+    if (txt.includes('|')) {
+      const [a, b] = txt.split('|');
+      tEl.innerHTML = '';
+      const sm = document.createElement('small'); sm.textContent = a;
+      const bb = document.createElement('b'); bb.textContent = b;
+      tEl.append(sm, bb);
+    } else tEl.textContent = txt;
     tEl.className = `show ${cls}`;
-    toastT = (cls === 'big' || cls === 'boss' || cls === 'secret' ? 2.4 : 1.8) * (toastQueue.length ? 0.55 : 1);
+    toastT = (cls === 'big' || cls === 'boss' || cls === 'secret' || cls === 'level' ? 2.6 : 1.8) * (toastQueue.length ? 0.55 : 1);
   } else if (toastT <= 0) tEl.className = '';
 
   // Minimap

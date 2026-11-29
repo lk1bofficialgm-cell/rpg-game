@@ -4,18 +4,32 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0c1330" />
+    <meta name="theme-color" content="#120c16" />
     <title>Embervale RPG</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@600;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
+
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-sword" viewBox="0 0 32 32"><path d="M26 3l3 3-14 14-3-3z" fill="currentColor"/><path d="M8 16l8 8-2 2-2-2-4 4-2-2 4-4-2-2z" fill="currentColor"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 32 32"><path d="M16 3l11 4v8c0 7-5 12-11 14C10 27 5 22 5 15V7z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 9v15M10 15h12" stroke="currentColor" stroke-width="2.5"/></symbol>
+        <symbol id="i-dash" viewBox="0 0 32 32"><path d="M4 10h14M2 16h18M6 22h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M20 8l9 8-9 8z" fill="currentColor"/></symbol>
+        <symbol id="i-fire" viewBox="0 0 32 32"><path d="M16 3c2 6 9 8 9 16a9 9 0 0 1-18 0c0-5 3-7 4-11 1 3 2 4 4 5 0-4 0-7 1-10z" fill="currentColor"/><path d="M16 17c2 2 4 3 4 6a4 4 0 0 1-8 0c0-2 2-3 4-6z" fill="#2a0e08" opacity=".55"/></symbol>
+        <symbol id="i-potion" viewBox="0 0 32 32"><path d="M12 3h8v3h-1v5l7 9a7 7 0 0 1-5 9H11a7 7 0 0 1-5-9l7-9V6h-1z" fill="currentColor"/><path d="M9 20h14a5 5 0 0 1-3 7h-8a5 5 0 0 1-3-7z" fill="#ff5a6a"/></symbol>
+        <symbol id="i-hand" viewBox="0 0 32 32"><path d="M6 6h20v14H14l-6 6v-6H6z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="11" cy="13" r="1.8" fill="currentColor"/><circle cx="16" cy="13" r="1.8" fill="currentColor"/><circle cx="21" cy="13" r="1.8" fill="currentColor"/></symbol>
+        <symbol id="i-helm" viewBox="0 0 32 32"><path d="M16 3c-7 0-11 5-11 12v10l4 3h14l4-3V15C27 8 23 3 16 3z" fill="currentColor"/><path d="M8 15h16v3H18v4h-4v-4H8z" fill="#120c16"/><path d="M16 1c3 1 5 3 5 6-2-2-4-2-5-1z" fill="#c0262e"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 32 32"><path d="M6 9h20M6 16h20M6 23h20" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+        <symbol id="i-skull" viewBox="0 0 32 32"><path d="M16 4C9 4 5 9 5 15c0 4 2 6 4 7v5h14v-5c2-1 4-3 4-7 0-6-4-11-11-11z" fill="currentColor"/><circle cx="11.5" cy="15" r="3" fill="#120c16"/><circle cx="20.5" cy="15" r="3" fill="#120c16"/><path d="M14 24h4" stroke="#120c16" stroke-width="2"/></symbol>
+      </defs>
+    </svg>
     <canvas id="c"></canvas>
     <div id="loading">
       <div class="lcard">
-        <div class="ltitle">EMBERVALE</div>
-        <div class="ltrack"><i id="loadbar"></i></div>
+        <div class="emblem small"><i class="gem"></i><div class="etext">EMBERVALE</div></div>
+        <div class="lbar"><div class="llabel">Loading</div><div class="ltrack"><i id="loadbar"></i></div></div>
         <div id="loadtext">Summoning the Royal Knight…</div>
       </div>
     </div>
@@ -23,31 +37,54 @@
     <div id="floaters"></div>
 
     <div id="hud" hidden>
-      <div class="stats">
-        <div class="lvl"><span>Lv</span><b id="lvl">1</b></div>
+      <!-- Player frame: portrait, health, magic, stamina -->
+      <div id="unit">
         <div class="bars">
           <div class="bar hp" id="hp"><i></i><span id="hpt"></span></div>
-          <div class="bar mp" id="mp"><i></i><span id="mpt"></span></div>
           <div class="bar st" id="st"><i></i></div>
-          <div class="bar xp" id="xp"><i></i></div>
+        </div>
+        <div class="portrait"><svg><use href="#i-helm"/></svg><b id="lvl">1</b></div>
+        <div class="bars right">
+          <div class="bar mp" id="mp"><i></i><span id="mpt"></span></div>
+          <div class="bar st ghost"><i></i></div>
         </div>
       </div>
+
+      <!-- Action bar (keyboard and mouse) -->
+      <div id="actionbar">
+        <button class="slot" data-act="attack" title="Attack"><svg><use href="#i-sword"/></svg><kbd>J</kbd></button>
+        <button class="slot" id="blockslot" title="Block (hold)"><svg><use href="#i-shield"/></svg><kbd>Q</kbd></button>
+        <button class="slot" data-act="roll" id="slot-roll" title="Dodge"><svg><use href="#i-dash"/></svg><kbd>Spc</kbd><i class="cd"></i></button>
+        <button class="slot" data-act="fire" id="slot-fire" title="Fireball (12 MP)"><svg><use href="#i-fire"/></svg><kbd>F</kbd><i class="cd"></i></button>
+        <button class="slot" data-act="potion" id="slot-potion" title="Potion"><svg><use href="#i-potion"/></svg><kbd>R</kbd><em id="potslot">0</em></button>
+        <button class="slot" data-act="talk" id="slot-talk" title="Talk / open"><svg><use href="#i-hand"/></svg><kbd>E</kbd></button>
+      </div>
+      <div class="bar xp" id="xp"><i></i><span id="xpt"></span></div>
+
       <div class="purse">
         <span class="item"><i class="ic coin"></i><b id="gold">0</b></span>
         <span class="item"><i class="ic flask"></i><b id="pots">0</b></span>
         <span class="item" id="keybox" hidden><i class="ic key"></i><b id="keys">0</b></span>
         <span class="item" id="shardbox" hidden><i class="ic shard"></i><b id="shards">0/2</b></span>
       </div>
-      <button id="menubtn" aria-label="Open menu">☰</button>
 
-      <div id="quest">
-        <div class="qhead">Quest</div>
-        <div id="qtext"></div>
+      <!-- Minimap and objectives -->
+      <div id="mapframe">
+        <div id="zone">Embervale Village</div>
+        <canvas id="minimap" width="150" height="150"></canvas>
+        <button id="menubtn" aria-label="Open menu"><svg><use href="#i-menu"/></svg></button>
       </div>
-      <canvas id="minimap" width="150" height="150"></canvas>
+      <div id="quest">
+        <div class="qhead">Objectives</div>
+        <div class="qbody"><i class="qmark"></i><div id="qtext"></div></div>
+      </div>
       <div id="qarrow" hidden><div class="tip"></div><span id="qdist"></span></div>
 
-      <div id="bossbar" hidden><div class="name">The Stone Warden</div><div class="track"><i></i></div></div>
+      <!-- Target frame for bosses -->
+      <div id="bossbar" hidden>
+        <div class="tportrait"><svg><use href="#i-skull"/></svg></div>
+        <div class="tmain"><div class="name">The Stone Warden</div><div class="track"><i></i></div></div>
+      </div>
       <div id="prompt" hidden></div>
       <div id="tutorial" hidden></div>
       <div id="toast"></div>
@@ -55,36 +92,38 @@
       <div id="touch">
         <div id="stick"><div id="knob"></div></div>
         <div class="acts">
-          <button data-act="attack" class="big" aria-label="Attack">⚔</button>
-          <button data-act="roll" aria-label="Roll">⤳</button>
-          <button data-act="fire" aria-label="Fireball">✹</button>
-          <button data-act="potion" aria-label="Potion">♥<em id="potbadge">0</em></button>
-          <button data-act="talk" id="talkbtn" aria-label="Talk">E</button>
-          <button id="blockbtn" aria-label="Block (hold)">⛨</button>
+          <button data-act="attack" class="big" aria-label="Attack"><svg><use href="#i-sword"/></svg></button>
+          <button data-act="roll" aria-label="Dodge"><svg><use href="#i-dash"/></svg></button>
+          <button data-act="fire" aria-label="Fireball"><svg><use href="#i-fire"/></svg></button>
+          <button data-act="potion" aria-label="Potion"><svg><use href="#i-potion"/></svg><em id="potbadge">0</em></button>
+          <button data-act="talk" id="talkbtn" aria-label="Talk"><svg><use href="#i-hand"/></svg></button>
+          <button id="blockbtn" aria-label="Block (hold)"><svg><use href="#i-shield"/></svg></button>
         </div>
       </div>
     </div>
 
     <div id="dialog" hidden>
-      <div id="dname"></div>
-      <div id="dtext"></div>
-      <div id="dchoices"></div>
-      <div id="dnext">▼</div>
+      <div class="win">
+        <div class="wtitle"><span id="dname"></span></div>
+        <div class="wbody">
+          <div id="dtext"></div>
+          <div id="dchoices"></div>
+          <div id="dnext">Continue ▾</div>
+        </div>
+      </div>
     </div>
 
     <div id="menu" hidden>
-      <div class="panel" role="dialog" aria-label="Game menu">
-        <header>
-          <nav class="tabs">
-            <button data-tab="hero">Hero</button>
-            <button data-tab="journal">Journal</button>
-            <button data-tab="map">Map</button>
-            <button data-tab="settings">Settings</button>
-          </nav>
-          <button id="menuclose" aria-label="Close menu">✕</button>
-        </header>
+      <div class="panel win" role="dialog" aria-label="Game menu">
+        <div class="wtitle"><span id="menutitle">Character</span><button id="menuclose" class="wclose" aria-label="Close menu">✕</button></div>
+        <nav class="tabs">
+          <button data-tab="hero">Character</button>
+          <button data-tab="journal">Journal</button>
+          <button data-tab="map">Map</button>
+          <button data-tab="settings">Settings</button>
+        </nav>
         <div id="menubody"></div>
-        <footer><span class="hint">Game paused</span><button id="resume">Resume</button></footer>
+        <footer><span class="hint">Game paused</span><button id="resume" class="rbtn primary">Resume</button></footer>
       </div>
     </div>
 
