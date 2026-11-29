@@ -2319,12 +2319,12 @@ function endIntro() {
 // ---------- Tutorial ----------
 const tut = { step: 0, moved: 0, looked: 0, swings: 0, defended: false, menu: false, doneT: -1 };
 const TUT: Array<{ html: () => string; done: () => boolean }> = [
-  { html: () => mobile ? 'Use the <b>left stick</b> to walk' : 'Walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>  ·  hold <kbd>Shift</kbd> to sprint', done: () => tut.moved > 8 },
+  { html: () => mobile ? 'Use the <b>left stick</b> to walk' : '<kbd>Click</kbd> the ground to walk (or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>)  ·  hold <kbd>Shift</kbd> to sprint', done: () => tut.moved > 8 },
   { html: () => mobile ? '<b>Drag the screen</b> to look around' : 'Look around: <b>right-click and drag</b>, or <kbd>←</kbd> <kbd>→</kbd>', done: () => tut.looked > 1.2 },
   { html: () => `Follow the <b class="gold">golden light</b> to Elder Maren, then press ${mobile ? '<b>E</b>' : '<kbd>E</kbd>'} to talk`, done: () => stage >= 1 },
-  { html: () => mobile ? 'Tap <b>⚔</b> to attack. The <b>3rd hit</b> is a spin attack!' : '<kbd>Click</kbd> or <kbd>J</kbd> to attack. The <b>3rd hit</b> is a spin attack!', done: () => tut.swings >= 3 },
+  { html: () => mobile ? 'Tap <b>⚔</b> to attack. The <b>3rd hit</b> is a spin attack!' : '<kbd>Click</kbd> a monster to attack it (or <kbd>J</kbd>). The <b>3rd hit</b> is a spin attack!', done: () => tut.swings >= 3 },
   { html: () => mobile ? 'Enemies flash red before they strike: <b>⤳</b> to dodge, hold <b>⛨</b> to block' : 'Enemies flash red before they strike: <kbd>Space</kbd> to dodge, hold <kbd>Q</kbd> to block', done: () => tut.defended },
-  { html: () => mobile ? 'Tap <b>☰</b> for your map, quests and stats' : 'Press <kbd>Esc</kbd> for your map, quests and stats', done: () => tut.menu },
+  { html: () => mobile ? 'Tap <b>☰</b> for your gear, map and quests' : 'Press <kbd>Esc</kbd> for your gear, map and quests', done: () => tut.menu },
 ];
 const tutEl = $('tutorial');
 function updateTutorial(dt: number) {
@@ -2441,7 +2441,16 @@ function itemCard(it: Item, where: 'bag' | 'gear') {
   const worn = gear[it.slot];
   const diff = where === 'bag' ? score(it) - score(worn) : 0;
   const cmp = where === 'bag' && worn ? `<div class="cmp ${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲ Better' : '▼ Worse'} than your ${worn.name}</div>` : where === 'bag' ? '<div class="cmp up">▲ Empty slot</div>' : '';
-  const stats = Object.entries(it.stats).map(([k, v]) => `<li>${STAT_TEXT[k as Stat](v ?? 0)}</li>`).join('');
+  // Every stat shows what changes versus what you wear now; stats you'd lose are crossed out.
+  const delta = (k: Stat, v: number) => {
+    if (where !== 'bag' || !worn) return '';
+    const d = v - (worn.stats[k] ?? 0);
+    return `<em class="${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}">${d > 0 ? '+' + d : d < 0 ? '−' + -d : '='}</em>`;
+  };
+  const lost = where === 'bag' && worn
+    ? (Object.entries(worn.stats) as Array<[Stat, number]>).filter(([k]) => it.stats[k] === undefined).map(([k, v]) => `<li class="lost">${STAT_TEXT[k](v)}</li>`).join('')
+    : '';
+  const stats = (Object.entries(it.stats) as Array<[Stat, number]>).map(([k, v]) => `<li>${STAT_TEXT[k](v ?? 0)}${delta(k, v ?? 0)}</li>`).join('') + lost;
   const power = it.power ? `<div class="power">✦ ${POWERS[it.power].text}</div>` : '';
   const btns = where === 'bag'
     ? `<button class="rbtn" id="it-equip">Equip</button><button class="rbtn danger" id="it-salvage">Salvage (+${salvageValue(it)}g)</button>`
@@ -2473,13 +2482,13 @@ function renderHero(body: HTMLElement) {
       return `<button class="gslot ${it ? `r${it.rarity}` : 'empty'} ${it && it.id === selItem ? 'sel' : ''}" data-gear="${sl}"><i>${SLOT_ICON[sl]}</i><span>${it ? it.name : SLOT_NAMES[sl]}</span></button>`;
     }).join('')}</div>
     <div class="label">Bag <b class="count">${bag.length} / ${BAG_MAX}</b> ${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage all Common & Magic</button>' : ''}</div>
-    <div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
+    <div class="bagwrap"><div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
       const it = bag[k];
       if (!it) return '<div class="bcell empty"></div>';
       const better = score(it) > score(gear[it.slot]);
       return `<button class="bcell r${it.rarity} ${it.id === selItem ? 'sel' : ''}" data-bag="${it.id}" title="${it.name}"><i>${SLOT_ICON[it.slot]}</i>${better ? '<b class="up">▲</b>' : ''}</button>`;
     }).join('')}</div>
-    <div id="itemview">${sel ? itemCard(sel, selWhere) : '<p class="hint">Tap an item to see it. ▲ means it beats what you wear.</p>'}</div>
+    <div id="itemview">${sel ? itemCard(sel, selWhere) : '<p class="hint">Tap an item to see it. ▲ means it beats what you wear. ◇ Magic · ◆ Rare · ✦ Legendary</p>'}</div></div>
     <div class="label">Treasures</div>
     <div class="bag">
       <div><i class="ic coin"></i><b>${P.gold}</b><span>Gold</span></div>

@@ -355,6 +355,12 @@ kbd {
   background: rgba(10, 6, 12, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); text-shadow: 0 1px 2px #000; will-change: transform;
 }
 .loot.r0 { color: #d8d2c4; }
+/* Rarity is never color alone: Magic ◇, Rare ◆, Legendary ✦ */
+.loot.r1::before, .bcell.r1::after { content: '◇'; }
+.loot.r2::before, .bcell.r2::after { content: '◆'; }
+.loot.r3::before, .bcell.r3::after { content: '✦'; }
+.loot::before { margin-right: 5px; }
+.bcell::after { position: absolute; left: 3px; bottom: 1px; font-size: 10px; line-height: 1; }
 .loot.r1 { color: #6fa8ff; border-color: rgba(111, 168, 255, 0.45); }
 .loot.r2 { color: #ffd54a; border-color: rgba(255, 213, 74, 0.6); }
 .loot.r3 { color: #ff8a1f; border-color: #ff8a1f; box-shadow: 0 0 12px rgba(255, 138, 31, 0.6); }
@@ -389,6 +395,11 @@ kbd {
 .icard ul { margin: 0 0 6px; padding-left: 18px; color: #9fc2ff; font-size: 14px; line-height: 1.6; }
 .icard .power { color: #ffb36b; font-size: 14px; margin: 4px 0 6px; }
 .icard .cmp { font-size: 13px; margin-bottom: 8px; }
+.icard li em { font-style: normal; font-size: 12px; margin-left: 6px; }
+.icard li em.up { color: #6be36b; } .icard li em.down { color: #ff6b6b; } .icard li em.same { color: #8a8098; }
+.icard li.lost { color: #ff8a8a; text-decoration: line-through; text-decoration-color: rgba(255, 138, 138, 0.5); }
+.bagwrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 760px) { .bagwrap { grid-template-columns: minmax(0, 1fr) 250px; align-items: start; } .bagwrap .baggrid { grid-template-columns: repeat(6, minmax(0, 1fr)); } .bagwrap .icard { margin-top: 0; } }
 .icard .cmp.up { color: #6be36b; } .icard .cmp.down { color: #ff6b6b; }
 .icard .ibtns { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 720px) { .baggrid { grid-template-columns: repeat(6, minmax(0, 1fr)); } .gear { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -647,7 +658,8 @@ blockquote { margin: 0 0 8px; padding: 9px 14px; border-left: 2px solid var(--go
   #qtext { font-size: 12px; }
   #qarrow { top: 6px; transform: scale(0.8); }
   #prompt { bottom: max(20px, env(safe-area-inset-bottom)); font-size: 13px; padding: 5px 18px 5px 10px; }
-  #tutorial { top: auto; left: 50%; transform: translateX(-50%); bottom: max(64px, calc(env(safe-area-inset-bottom) + 64px)); max-width: min(330px, 40vw); padding: 6px 12px 8px; text-align: center; }
+  /* Above the joystick and action buttons, so they never cover the tip */
+  #tutorial { top: auto; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 250px); max-width: min(330px, 82vw); padding: 6px 12px 8px; text-align: center; }
   #tutorial .tstep { font-size: 9px; margin-bottom: 2px; }
   #tutorial .ttext { font-size: 13px; line-height: 1.35; }
   #bossbar { top: calc(max(10px, env(safe-area-inset-top)) + 36px); width: min(380px, 44vw); }
