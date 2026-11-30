@@ -197,6 +197,60 @@ export class Knight {
       if (m.isMesh && names.includes((m.material as THREE.Material).name)) m.visible = false;
     });
   }
+  private customBlade: THREE.Object3D | null = null;
+  /**
+   * Replace the sword's blade with `make(len, width)` (built along +Y from the guard).
+   * The original blade is hidden; the new one is fitted to where it was and follows the hand.
+   */
+  swapBlade(make: (len: number, width: number) => THREE.Object3D, scale = 1.25) {
+    if (this.customBlade) { this.customBlade.parent?.remove(this.customBlade); this.customBlade = null; }
+    let blade: THREE.Mesh | null = null;
+    this.model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!blade && m.isMesh && (m.material as THREE.Material).name === 'blade') blade = m;
+    });
+    if (!blade) return false;
+    const bm = blade as THREE.Mesh;
+    bm.geometry.computeBoundingBox();
+    const box = bm.geometry.boundingBox!.clone();
+    bm.updateWorldMatrix(true, false);
+    // into model space (the space attach() expects)
+    this.model.updateWorldMatrix(true, false);
+    const toModel = new THREE.Matrix4().copy(this.model.matrixWorld).invert().multiply(bm.matrixWorld);
+    box.applyMatrix4(toModel);
+    const size = box.getSize(new THREE.Vector3());
+    const axis = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z';
+    const len = size[axis];
+    const width = Math.max(0.02, [size.x, size.y, size.z].filter((_, i) => 'xyz'[i] !== axis).sort((a, b) => b - a)[0]);
+    // the end nearest the hand is the guard
+    const hand = new THREE.Vector3(HAND_R.x, HAND_R.y, HAND_R.z);
+    const lo = box.min.clone(), hi = box.max.clone();
+    const c = box.getCenter(new THREE.Vector3());
+    const endA = c.clone(); endA[axis] = lo[axis];
+    const endB = c.clone(); endB[axis] = hi[axis];
+    const [base, tip] = endA.distanceTo(hand) < endB.distanceTo(hand) ? [endA, endB] : [endB, endA];
+    const dir = tip.clone().sub(base).normalize();
+    // anime blades are chunky: at least ~11% as wide as they are long
+    const obj = make(len * scale, Math.max(width * 1.8, len * scale * 0.11));
+    const holder = new THREE.Group();
+    holder.add(obj);
+    holder.position.copy(base);
+    // blade's local +Y runs to the tip, local Z is the old blade's thin side (so the flat matches)
+    const dims = [size.x, size.y, size.z];
+    const thinI = dims.indexOf(Math.min(...dims));
+    const thinV = new THREE.Vector3(thinI === 0 ? 1 : 0, thinI === 1 ? 1 : 0, thinI === 2 ? 1 : 0);
+    const zA = thinV.sub(dir.clone().multiplyScalar(thinV.dot(dir))).normalize();
+    const xA = new THREE.Vector3().crossVectors(dir, zA).normalize();
+    holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, dir, zA));
+    // turn the flat of the blade toward the top-down camera so the shape reads
+    obj.rotation.y = Math.PI / 2;
+    bm.visible = false;
+    this.attach('handR', holder);
+    this.customBlade = holder;
+    return true;
+  }
+  get blade() { return this.customBlade; }
+
   /** Remove the sword and/or shield by trimming triangles around the hands (shared, cached geometry). */
   strip(sword: boolean, shield: boolean) {
     this.model.traverse((o) => {
@@ -287,6 +341,8 @@ function trimmed(geo: THREE.BufferGeometry, sword: boolean, shield: boolean) {
   trimCache.set(key, g);
   return g;
 }
+
+const HAND_R = { x: -0.43, y: 1.13, z: 0.06 };
 
 function dress(k: Knight, outfit: Outfit) {
   const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>

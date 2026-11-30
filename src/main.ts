@@ -4,6 +4,8 @@ import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as w
 import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
 import { chest, marker, slime, spider, tint, warden, wolf, type Model } from './models';
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
+import { animateBlade, bladeFor, makeBlade } from './swords';
+import { animeVillager, backSword } from './anime';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -182,6 +184,7 @@ const P = {
 };
 // Gear: what you wear (gear) and what you carry (bag). G = the summed stats of everything you wear.
 const gear: Partial<Record<Slot, Item>> = {};
+let heroReady = false; // set once the hero model exists
 const bag: Item[] = [];
 const BAG_MAX = 24;
 let G: Totals = totals(gear);
@@ -224,6 +227,7 @@ function applyGear() {
   gearHp = G.hp; gearMp = G.mp;
   P.hp = clamp(P.hp + Math.max(0, dh), 1, P.maxHp);
   P.mp = clamp(P.mp + Math.max(0, dm), 0, P.maxMp);
+  if (heroReady) setSwordGlow();
 }
 const atk = () => Math.round((P.baseAtk + SWORDS[P.sword].atk + G.atk) * (warCryT > 0 ? 1.3 : 1));
 const critChance = () => 0.15 + G.crit / 100;
@@ -235,6 +239,7 @@ const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1));
 
 const heroK = new Knight(heroStartAsset, PALETTES.hero, 0.9);
 const hero = heroK.asModel();
+heroReady = true;
 scene.add(hero.root);
 const trailMat = new THREE.MeshBasicMaterial({ color: '#cfefff', transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 const trail = new THREE.Mesh(new THREE.RingGeometry(0.8, 2.4, 24, 1, 0.37, 2.4).rotateX(Math.PI / 2), trailMat);
@@ -247,7 +252,11 @@ hero.root.add(spinRing);
 
 function setSwordGlow() {
   const blade = heroK.byName.get('blade')!;
-  const g = SWORDS[P.sword].glow;
+  const w = gear.weapon;
+  // legendary and rare weapons glow in their rarity color; otherwise the forge tier's glow
+  const g = w && w.rarity >= 2 ? RARITY[w.rarity].color : SWORDS[P.sword].glow;
+  // anime-style blade that matches the equipped weapon (or the forged sword)
+  heroK.swapBlade((len, width) => makeBlade(bladeFor(w?.name, w?.power, P.sword), len, width, g));
   blade.userData.baseEmissive = new THREE.Color(g);
   blade.userData.baseIntensity = g === '#000000' ? 0 : 1.6;
   blade.emissive.set(g);
@@ -1425,6 +1434,7 @@ function animateHero(dt: number) {
       break;
   }
   heroK.update(dt);
+  if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
   const blink = P.iframes > 0 && P.state !== 'roll' && Math.floor(time * 20) % 2 === 0;
   hero.root.visible = !blink;
 }
@@ -1528,6 +1538,51 @@ addNPC('kid', 'Wren', knightModel('kid', 0.6, 'kid'), 3, 76, 0, () => ({
     ['My sister swears there is a fairy fountain in the far south-east corner.', 'Nobody believes her. I do!'],
     ['Rolling makes you invincible for a moment. Roll over spike traps!', 'Hold Shift to sprint. Grown-ups are so slow.'],
   ][Math.floor(Math.random() * 4)],
+}), true);
+
+// Anime-style villagers (made by the Brain crew)
+const kaito = animeVillager('Kaito', {
+  hair: 'spiky', outfit: 'coat', extra: 'none', accent: 0xff3a4a, hairColor: 0xdcd8ea,
+  colors: { cloth: 0x1c2233, cloth2: 0x2a3350 },
+}, 1.25, (c) => backSword(c, 0xff3a4a));
+addNPC('kaito', 'Kaito the Wanderer', kaito, -4.2, 89, Math.PI, () => {
+  const K = 'Kaito the Wanderer';
+  if (!flags.has('kaitoGift')) return {
+    name: K, lines: [
+      'You carry yourself like a fighter. Good.',
+      'In my homeland we say a blade shows its owner\'s heart. Yours looks... borrowed.',
+      'Take this. It is light and curved, made for fast cuts. Strike first, strike often.',
+    ], onEnd: () => {
+      if (bag.length >= BAG_MAX) { toast('Your bag is full. Come back for Kaito\'s gift.'); return; }
+      let it = makeItem(itemLevel() + 1, { slot: 'weapon', minRarity: 2 });
+      for (let i = 0; i < 60 && !it.name.includes('Sabre'); i++) it = makeItem(itemLevel() + 1, { slot: 'weapon', minRarity: 2 });
+      it.rarity = 2;
+      bag.push(it);
+      flags.add('kaitoGift');
+      sfx.level();
+      toast(`Kaito gave you ${it.name}! Equip it in the menu.`);
+      save();
+    },
+  };
+  return { name: K, lines: [['Every weapon you equip changes the blade you swing. Try them all.', 'Broad blades hit like a falling tree. Runeblades sing when they cut.'], ['The Warden is slow. Be faster.', 'Roll through its slam, then cut twice.']][Math.floor(Math.random() * 2)] };
+});
+addNPC('mira', 'Mira the Star Mage', animeVillager('Mira', {
+  hair: 'long', outfit: 'jacket', extra: 'none', accent: 0x6fd3ff, hairColor: 0x2b2f7a,
+  colors: { top: 0xeef2ff, cloth: 0x2b2f5a, cloth2: 0x3a4080 },
+}, 1.2), 11, 77.5, Math.PI * 1.2, () => ({
+  name: 'Mira the Star Mage', lines: [
+    ['The stars over Embervale are restless. Something old is waking in the Depths.', 'Fireballs cost Magic. Rings and amulets can hold more of it.'],
+    ['Crystal runeblades are grown, not forged. I have only ever seen one.', 'If you find one, let me see it shine.'],
+  ][Math.floor(Math.random() * 2)],
+}));
+addNPC('juno', 'Juno', animeVillager('Juno', {
+  hair: 'buns', outfit: 'vest', extra: 'scarf', accent: 0xffb020, hairColor: 0xc9a27a,
+  colors: { top: 0xf2e6d0, cloth: 0x5a3a2a, cloth2: 0x6b4a36 },
+}, 0.95), -1, 78, 0, () => ({
+  name: 'Juno', lines: [
+    ['Kaito says he walked here from across the sea. On foot!', 'I think he is lying. He is cool though.'],
+    ['Mira lets me look through her star glass sometimes.', 'Last night I saw a shooting star land in the Depths!'],
+  ][Math.floor(Math.random() * 2)],
 }), true);
 
 // Chests
@@ -2140,7 +2195,7 @@ function updateNPCs(dt: number) {
     if (k) {
       k.play(moving ? (n.wander ? 'Run' : 'Walk') : 'Idle', { speed: moving ? 1 : 1, fade: 0.25 });
       k.update(dt);
-    }
+    } else (n.m as Model & { tick?: (dt: number, moving: boolean, t: number) => void }).tick?.(dt, !!moving, time);
     n.mark.position.set(n.x, y + 3.0 * n.m.root.scale.y + Math.sin(time * 3) * 0.12, n.z);
   }
 }
@@ -2413,6 +2468,7 @@ function updateShowcase(dt: number) {
   else if (cycle > 2.8 && heroK.current === 'WarCry') heroK.play('Idle', { fade: 0.5 });
   else if (heroK.current === '') heroK.play('Idle');
   heroK.update(dt);
+  if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
   if (Math.random() < 0.5) sparks.burst(SHOW.x + rand(-3, 3), worldGroundY(SHOW.x, SHOW.z) + rand(0, 1), SHOW.z + rand(-2, 3), '#ff9a3a', 1, 0.4, 0.045, 3, 0, 0.7);
 }
 
