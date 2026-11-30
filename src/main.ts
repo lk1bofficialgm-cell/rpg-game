@@ -14,6 +14,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
 import { Particles, audioStart, isMuted, musicTick, setMusic, sfx, toggleMute } from './fx';
 import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
@@ -32,7 +33,9 @@ const ease = (k: number) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
 // =====================================================================
 const canvas = $('c') as HTMLCanvasElement;
 const mobile = matchMedia('(pointer: coarse)').matches;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' });
+// Engine Lab: ?gpu=webgpu runs the next-gen WebGPU engine; otherwise (or if unsupported) the classic WebGL one
+const { renderer, engine } = await makeRenderer(canvas, mobile);
+document.documentElement.dataset.engine = engine;
 renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -44,16 +47,16 @@ scene.fog = new THREE.Fog('#9fd3f2', 55, 185);
 scene.background = new THREE.Color('#9fd3f2');
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 700);
 // Reflections for the knight's steel and gold
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = envMap(renderer, engine, new RoomEnvironment());
 scene.environmentIntensity = 0.7;
 
 // Post-processing: bloom for glowing things, then a soft cinematic grade
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 0 : 4 }));
-composer.addPass(new RenderPass(scene, camera));
+// (WebGPU skips these for now: its glow and color grade come in a later Engine Lab step)
+const composer = engine === 'webgl' ? new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 0 : 4 })) : null;
+composer?.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.5, 1.15);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+composer?.addPass(bloom);
+composer?.addPass(new OutputPass());
 const grade = new ShaderPass({
   uniforms: { tDiffuse: { value: null }, uVig: { value: 0.38 }, uSat: { value: 1.16 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -68,7 +71,7 @@ const grade = new ShaderPass({
       gl_FragColor = c;
     }`,
 });
-composer.addPass(grade);
+composer?.addPass(grade);
 
 // Gradient sky with a sun
 const skyMat = new THREE.ShaderMaterial({
@@ -88,10 +91,11 @@ const skyMat = new THREE.ShaderMaterial({
 const skyDome = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 16), skyMat);
 skyDome.renderOrder = -1;
 scene.add(skyDome);
+if (engine === 'webgpu') await gpuSky(skyDome, skyMat);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
-  composer.setSize(innerWidth, innerHeight);
+  composer?.setSize(innerWidth, innerHeight);
   bloom.resolution.set(innerWidth / 2, innerHeight / 2);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 70 : 55;
@@ -115,7 +119,7 @@ function applyGfx() {
   const ms = gfx >= 3 ? 2048 : 1024;
   if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); sun.shadow.map?.dispose(); sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
   const want = gfx >= 3 && !mobile ? 4 : 0;
-  for (const rt of [composer.renderTarget1, composer.renderTarget2] as THREE.WebGLRenderTarget[]) {
+  if (composer) for (const rt of [composer.renderTarget1, composer.renderTarget2] as THREE.WebGLRenderTarget[]) {
     if (rt.samples !== want) { rt.samples = want; rt.dispose(); }
   }
   scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
@@ -2478,6 +2482,7 @@ const beamMat = new THREE.ShaderMaterial({
 });
 const beam = new THREE.Group();
 const beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, 70, 16, 1, true).translate(0, 35, 0), beamMat);
+if (engine === 'webgpu') await gpuBeam(beamCore, beamMat);
 const beamRing = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.5, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd23f').multiplyScalar(2), transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false }));
 beamRing.position.y = 0.12;
 beam.add(beamCore, beamRing);
@@ -4067,7 +4072,7 @@ function loop(now: number) {
   }
   skyDome.position.copy(camera.position);
   if (mode === 'play' && !botOn) autoGfx(realDt);
-  if (!botOn) composer.render(realDt);
+  if (!botOn) { if (composer) composer.render(realDt); else renderer.render(scene, camera); }
   requestAnimationFrame(loop);
 }
 
@@ -4080,7 +4085,22 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 if (new URLSearchParams(location.search).has('debug')) {
   Object.assign(window, {
     game: {
-      P, B, enemies, npcs, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
+      /** Engine Lab test: draw one frame into memory and return a few pixels (works where screenshots can't see WebGPU) */
+      async probe() {
+        const rt = engine === 'webgl' ? new THREE.WebGLRenderTarget(320, 200) : new THREE.RenderTarget(320, 200, { type: THREE.UnsignedByteType });
+        const r = renderer as unknown as { setRenderTarget(t: unknown): void; renderAsync?(s: THREE.Scene, c: THREE.Camera): Promise<void>; readRenderTargetPixelsAsync?(t: unknown, x: number, y: number, w: number, h: number): Promise<Uint8Array> };
+        r.setRenderTarget(rt);
+        renderer.render(scene, camera);
+        if (engine === 'webgpu') await new Promise((ok) => setTimeout(ok, 50));
+        let buf: Uint8Array;
+        if (engine === 'webgpu' && r.readRenderTargetPixelsAsync) buf = await r.readRenderTargetPixelsAsync(rt, 0, 0, 320, 200);
+        else { buf = new Uint8Array(320 * 200 * 4); renderer.readRenderTargetPixels(rt as unknown as THREE.WebGLRenderTarget, 0, 0, 320, 200, buf); }
+        r.setRenderTarget(null); rt.dispose();
+        const at = (u: number, v: number) => { const i = (Math.floor(v * 199) * 320 + Math.floor(u * 319)) * 4; return [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]; };
+        let lit = 0; for (let i = 0; i < buf.length; i += 4) if (buf[i] + buf[i + 1] + buf[i + 2] > 30) lit++;
+        return { engine, litPct: Math.round((lit / (320 * 200)) * 100), center: at(0.5, 0.5), sky: at(0.5, 0.97), low: at(0.5, 0.1), pixels: Array.from(buf) };
+      },
+      P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
