@@ -98,10 +98,44 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+// ---------- Graphics quality: Auto lowers it when the frame rate drops ----------
+// 3 high · 2 medium · 1 low · 0 lowest
+const GFX_KEY = 'embervale-gfx';
+let gfxPick: 'auto' | '3' | '2' | '1' | '0' = 'auto';
+try { gfxPick = (localStorage.getItem(GFX_KEY) as typeof gfxPick) || 'auto'; } catch { /* private mode */ }
+let gfx = gfxPick === 'auto' ? (mobile ? 2 : 3) : Number(gfxPick);
+function applyGfx() {
+  const dpr = [0.75, 1, 1.5, 2][gfx];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, dpr));
+  bloom.enabled = gfx >= 2;
+  renderer.shadowMap.enabled = gfx >= 1;
+  renderer.shadowMap.type = gfx >= 3 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  const ms = gfx >= 3 ? 2048 : 1024;
+  if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); sun.shadow.map?.dispose(); sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
+  const want = gfx >= 3 && !mobile ? 4 : 0;
+  for (const rt of [composer.renderTarget1, composer.renderTarget2] as THREE.WebGLRenderTarget[]) {
+    if (rt.samples !== want) { rt.samples = want; rt.dispose(); }
+  }
+  scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
+  resize();
+}
+const fpsWin = { t: 0, n: 0, slow: 0 };
+/** Called every frame while playing: drop a quality level after ~4 slow seconds. */
+function autoGfx(realDt: number) {
+  if (gfxPick !== 'auto' || gfx === 0) return;
+  fpsWin.t += realDt; fpsWin.n++;
+  if (fpsWin.t < 2) return;
+  const fps = fpsWin.n / fpsWin.t;
+  fpsWin.t = 0; fpsWin.n = 0;
+  fpsWin.slow = fps < 42 ? fpsWin.slow + 1 : 0;
+  if (fpsWin.slow >= 2) { gfx--; fpsWin.slow = 0; applyGfx(); }
+}
+
 const hemi = new THREE.HemisphereLight('#d6ecff', '#4a6a3a', 1);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+queueMicrotask(() => applyGfx());
 Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 160 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
@@ -113,7 +147,8 @@ scene.add(hemi, sun, sun.target, villageLight, bossLight, fireLight);
 
 const outdoor = new THREE.Group();
 scene.add(outdoor);
-const world = buildWorld(outdoor);
+// open clearings where the monster fields are (matches `zones` below)
+const world = buildWorld(outdoor, [[-34, 46, 15], [34, 48, 15], [-32, -14, 14], [32, -18, 14], [0, -42, 8], [-62, -4, 12], [62, 30, 12]]);
 
 // Load the Royal Knight (the player, and the base for other knights)
 const knightAsset = await loadKnight((k) => { $('loadbar').style.width = `${Math.round(k * 100)}%`; }).catch((err) => {
@@ -229,12 +264,12 @@ function applyGear() {
   P.mp = clamp(P.mp + Math.max(0, dm), 0, P.maxMp);
   if (heroReady) setSwordGlow();
 }
-const atk = () => Math.round((P.baseAtk + SWORDS[P.sword].atk + G.atk) * (warCryT > 0 ? 1.3 : 1));
+const atk = () => Math.round((P.baseAtk + SWORDS[P.sword].atk + G.atk) * (warCryT > 0 ? 1.3 : 1) * (buffs.might > 0 ? 1.25 : 1));
 const critChance = () => 0.15 + G.crit / 100;
 const critMult = () => 1.8 + G.critDmg / 100;
 const atkSpeed = () => 1 + G.atkSpeed / 100;
 /** Share of damage your armor stops (War Cry adds some). */
-const armorCut = () => { const a = G.armor + (warCryT > 0 ? 20 : 0); return Math.min(0.7, a / (a + 60 + 4 * P.lvl)); };
+const armorCut = () => { const a = G.armor + (warCryT > 0 ? 20 : 0) + (buffs.iron > 0 ? 40 : 0); return Math.min(0.7, a / (a + 60 + 4 * P.lvl)); };
 const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1));
 
 const heroK = new Knight(heroStartAsset, PALETTES.hero, 0.9);
@@ -319,13 +354,13 @@ const TYPES: Record<string, EType> = {
 };
 interface Zone { x: number; z: number; r: number; types: string[]; max: number; timer: number }
 const zones: Zone[] = [
-  { x: -34, z: 46, r: 16, types: ['slime', 'slime', 'wolf'], max: 5, timer: 0 },
-  { x: 34, z: 48, r: 16, types: ['slime', 'wolf', 'slime'], max: 5, timer: 0 },
-  { x: -32, z: -14, r: 16, types: ['goblin', 'wolf'], max: 5, timer: 0 },
-  { x: 32, z: -18, r: 16, types: ['goblin', 'wolf', 'goblin'], max: 5, timer: 0 },
-  { x: 0, z: -42, r: 9, types: ['goblin', 'wolf'], max: 3, timer: 0 },
-  { x: -62, z: -4, r: 14, types: ['spider', 'spider', 'wolf'], max: 4, timer: 0 },
-  { x: 62, z: 30, r: 14, types: ['spider', 'wolf'], max: 4, timer: 0 },
+  { x: -34, z: 46, r: 16, types: ['slime', 'slime', 'wolf'], max: 7, timer: 0 },
+  { x: 34, z: 48, r: 16, types: ['slime', 'wolf', 'slime'], max: 7, timer: 0 },
+  { x: -32, z: -14, r: 16, types: ['goblin', 'wolf'], max: 6, timer: 0 },
+  { x: 32, z: -18, r: 16, types: ['goblin', 'wolf', 'goblin'], max: 6, timer: 0 },
+  { x: 0, z: -42, r: 9, types: ['goblin', 'wolf'], max: 4, timer: 0 },
+  { x: -62, z: -4, r: 14, types: ['spider', 'spider', 'wolf'], max: 5, timer: 0 },
+  { x: 62, z: 30, r: 14, types: ['spider', 'wolf'], max: 5, timer: 0 },
 ];
 type EState = 'wander' | 'chase' | 'windup' | 'strike' | 'recover' | 'hurt' | 'dead';
 interface Enemy {
@@ -417,7 +452,7 @@ function killEnemy(e: Enemy) {
   if (e.mini) miniBossDefeated(e.mini);
   sparks.burst(e.x, e.y + 0.8, e.z, '#ffe08a', e.T.boss ? 80 : 24, e.T.boss ? 10 : 7, 0.1, 0.7);
   dust.burst(e.x, e.y + 0.5, e.z, '#cccccc', 12, 3, 0.15, 0.8, -2, 1);
-  const gold = Math.round(e.T.gold * (1 + G.gold / 100));
+  const gold = Math.round(e.T.gold * (1 + (G.gold + (buffs.fortune > 0 ? 50 : 0)) / 100));
   P.gold += gold;
   floatText(`+${e.T.xp} XP`, e.x, e.y + 2.4, e.z, 'xp');
   floatText(`+${gold}g`, e.x + 0.6, e.y + 2.0, e.z, 'gold');
@@ -426,7 +461,7 @@ function killEnemy(e: Enemy) {
   const ilvl = itemLevel();
   const n = e.T.boss ? 3 : e.mods ? 1 + (Math.random() < 0.5 ? 1 : 0) : Math.random() < 0.16 ? 1 : 0;
   for (let i = 0; i < n; i++) {
-    const it = makeItem(ilvl, { find: G.find + (dungeon?.def.depth ?? 0) * 4, minRarity: i === 0 ? (e.T.boss ? 2 : e.mods ? 1 : undefined) : undefined, legendaryBonus: e.T.boss ? 5 : e.mods ? 1.5 : 0 });
+    const it = makeItem(ilvl, { find: G.find + (buffs.fortune > 0 ? 40 : 0) + (dungeon?.def.depth ?? 0) * 4, minRarity: i === 0 ? (e.T.boss ? 2 : e.mods ? 1 : undefined) : undefined, legendaryBonus: e.T.boss ? 5 : e.mods ? 1.5 : 0 });
     dropItem(it, e.x + rand(-1.2, 1.2), e.z + rand(-1.2, 1.2));
   }
   if (Math.random() < 0.05) { P.potions++; floatText('+1 Potion', e.x - 0.6, e.y + 2.0, e.z, 'heal'); }
@@ -1157,6 +1192,7 @@ function updateSkills(dt: number) {
   for (const k of Object.keys(skillCd) as SkillId[]) skillCd[k] = Math.max(0, skillCd[k] - dt);
   whirlT = Math.max(0, whirlT - dt);
   warCryT = Math.max(0, warCryT - dt);
+  tickBuffs(dt);
   if (chargeT > 0) {
     chargeT -= dt;
     for (const e of enemies) {
@@ -1261,8 +1297,10 @@ function parry(src: Enemy, fx: number, fz: number) {
   src.kbx = ((src.x - P.x) / d) * 6; src.kbz = ((src.z - P.z) / d) * 6;
   src.flash = 0.2;
 }
+let lastHurtT = -99;
 function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
   if (P.iframes > 0 || P.state === 'dead' || mode !== 'play') return;
+  lastHurtT = time;
   dmg = Math.max(1, Math.round(dmg * dmgScale * (1 - armorCut())));
   if (P.blocking && P.state === 'idle') {
     const fx = Math.sin(P.face), fz = Math.cos(P.face);
@@ -1330,6 +1368,8 @@ function updatePlayer(dt: number) {
   P.stDelay -= dt;
   if (P.stDelay <= 0 && P.state !== 'roll') P.st = Math.min(P.maxSt, P.st + 40 * dt);
   if (P.state !== 'dead') P.mp = Math.min(P.maxMp, P.mp + 1.6 * dt);
+  // out of combat for 6s: health comes back slowly (3% per second)
+  if (P.state !== 'dead' && time - lastHurtT > 6 && P.hp < P.maxHp) P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.03 * dt);
   let vx = 0, vz = 0;
   const [ix, iz] = mode === 'play' ? moveDir() : [0, 0];
   const il = Math.hypot(ix, iz);
@@ -1340,7 +1380,7 @@ function updatePlayer(dt: number) {
       P.blocking = (keys.has('KeyQ') || blockHeld) && P.st > 1 && mode === 'play';
       if (P.blocking && !wasBlocking) P.blockStart = time;
       const sprint = !P.blocking && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
-      const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1) * (P.blocking ? 0.35 : 1) * (1 + G.move / 100);
+      const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1) * (P.blocking ? 0.35 : 1) * (1 + (G.move + (buffs.wind > 0 ? 25 : 0)) / 100);
       if (P.blocking && !G.powers.has('stoneskin')) { P.st = Math.max(0, P.st - 6 * dt); P.stDelay = 0.5; }
       if (sprint && il > 0.1) { P.st = Math.max(0, P.st - 18 * dt); P.stDelay = 0.4; }
       vx = ix * sp; vz = iz * sp;
@@ -1443,9 +1483,9 @@ function animateHero(dt: number) {
 // NPCs, chests, dialog, quests
 // =====================================================================
 interface Dialog { name: string; lines: string[]; choices?: Array<{ label: string; act: () => Dialog | void }>; onEnd?: () => void }
-interface NPC { id: string; name: string; m: Model; x: number; z: number; face: number; talk: () => Dialog; mark: THREE.Sprite; wander?: boolean; tx: number; tz: number; t: number; phase: number }
+interface NPC { id: string; name: string; m: Model; x: number; z: number; face: number; talk: () => Dialog | null; shop?: string; mark: THREE.Sprite; wander?: boolean; tx: number; tz: number; t: number; phase: number }
 const npcs: NPC[] = [];
-function addNPC(id: string, name: string, m: Model, x: number, z: number, face: number, talk: () => Dialog, wander = false) {
+function addNPC(id: string, name: string, m: Model, x: number, z: number, face: number, talk: () => Dialog | null, wander = false) {
   scene.add(m.root);
   m.anim?.play('Idle');
   m.anim?.mixer.setTime(Math.random() * 3);
@@ -1488,44 +1528,10 @@ addNPC('healer', 'Healer Lysa', knightModel('healer', 0.88, 'healer'), 9.5, 70.5
   name: 'Healer Lysa', lines: ['Hold still... let the light mend you.', 'Your HP and MP are fully restored!'],
   onEnd: () => { P.hp = P.maxHp; P.mp = P.maxMp; sfx.heal(); sparks.burst(P.x, P.y + 1, P.z, '#5dff8a', 30, 3, 0.1, 1, -1, 3); },
 }));
-addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88, 'merchant'), -6.5, 83.5, Math.PI, () => {
-  const shop = (): Dialog => ({
-    name: 'Pip the Merchant', lines: [`Potions! Fresh potions! You have ${P.gold} gold and ${P.potions} potions.`],
-    choices: [
-      { label: 'Buy 1 potion (15g)', act: () => buy(1, 15) },
-      { label: 'Buy 3 potions (40g)', act: () => buy(3, 40) },
-      { label: 'Leave', act: () => {} },
-    ],
-  });
-  const buy = (n: number, cost: number): Dialog => {
-    if (P.gold < cost) return { name: 'Pip the Merchant', lines: ["Hmm, you're a bit short on gold, friend."], choices: shop().choices };
-    P.gold -= cost; P.potions += n; sfx.coin();
-    return { ...shop(), lines: [`Pleasure doing business! You now have ${P.potions} potions.`] };
-  };
-  return shop();
-});
-addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0, 'smith'), 4.8, 81.6, Math.PI * 0.8, () => {
-  const next = SWORDS[P.sword + 1];
-  if (!next) return { name: 'Bram the Blacksmith', lines: ['That Starfall Edge is the finest blade I ever made. Go make it sing!'] };
-  return {
-    name: 'Bram the Blacksmith', lines: [`Your ${SWORDS[P.sword].name} has seen better days. I can forge you a ${next.name} (+${next.atk} ATK) for ${next.cost} gold.`],
-    choices: [
-      {
-        label: `Forge ${next.name} (${next.cost}g)`, act: () => {
-          if (P.gold < next.cost) return { name: 'Bram the Blacksmith', lines: [`Come back with ${next.cost} gold. Monsters drop plenty!`] };
-          P.gold -= next.cost;
-          P.sword++;
-          setSwordGlow();
-          sfx.level();
-          sparks.burst(7.4, 1.8, 83.5, '#ff8c1a', 40, 6, 0.1, 0.8);
-          if (stage === 3) setStage(4);
-          return { name: 'Bram the Blacksmith', lines: [`*CLANG* *CLANG* ... Here: the ${next.name}! Your attack is now ${atk()}.`] };
-        },
-      },
-      { label: 'Maybe later', act: () => {} },
-    ],
-  };
-});
+addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88, 'merchant'), -6.5, 83.5, Math.PI, () => null);
+npcById('shop').shop = 'pip';
+addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0, 'smith'), 4.8, 81.6, Math.PI * 0.8, () => null);
+npcById('smith').shop = 'bram';
 addNPC('guard', 'Guard Tomas', knightModel('guard', 0.92, 'guard'), 4.6, 32, Math.PI, () => ({
   name: 'Guard Tomas', lines: P.lvl < 4
     ? ['Across this bridge the goblins get nasty.', `You're level ${P.lvl}. I'd train to at least level 4 before heading into the mines.`]
@@ -1542,7 +1548,7 @@ addNPC('kid', 'Wren', knightModel('kid', 0.6, 'kid'), 3, 76, 0, () => ({
 
 // Anime-style villagers (made by the Brain crew)
 const kaito = animeVillager('Kaito', {
-  hair: 'spiky', outfit: 'coat', extra: 'none', accent: 0xff3a4a, hairColor: 0xdcd8ea,
+  hair: 'spiky', outfit: 'coat', extra: 'none', accent: 0xff3a4a, hairColor: 0x9ba4c4,
   colors: { cloth: 0x1c2233, cloth2: 0x2a3350 },
 }, 1.25, (c) => backSword(c, 0xff3a4a));
 addNPC('kaito', 'Kaito the Wanderer', kaito, -4.2, 89, Math.PI, () => {
@@ -1564,17 +1570,14 @@ addNPC('kaito', 'Kaito the Wanderer', kaito, -4.2, 89, Math.PI, () => {
       save();
     },
   };
-  return { name: K, lines: [['Every weapon you equip changes the blade you swing. Try them all.', 'Broad blades hit like a falling tree. Runeblades sing when they cut.'], ['The Warden is slow. Be faster.', 'Roll through its slam, then cut twice.']][Math.floor(Math.random() * 2)] };
+  return null;
 });
+npcById('kaito').shop = 'kaito';
 addNPC('mira', 'Mira the Star Mage', animeVillager('Mira', {
   hair: 'long', outfit: 'jacket', extra: 'none', accent: 0x6fd3ff, hairColor: 0x2b2f7a,
   colors: { top: 0xeef2ff, cloth: 0x2b2f5a, cloth2: 0x3a4080 },
-}, 1.2), 11, 77.5, Math.PI * 1.2, () => ({
-  name: 'Mira the Star Mage', lines: [
-    ['The stars over Embervale are restless. Something old is waking in the Depths.', 'Fireballs cost Magic. Rings and amulets can hold more of it.'],
-    ['Crystal runeblades are grown, not forged. I have only ever seen one.', 'If you find one, let me see it shine.'],
-  ][Math.floor(Math.random() * 2)],
-}));
+}, 1.2), 11, 77.5, Math.PI * 1.2, () => null);
+npcById('mira').shop = 'mira';
 addNPC('juno', 'Juno', animeVillager('Juno', {
   hair: 'buns', outfit: 'vest', extra: 'scarf', accent: 0xffb020, hairColor: 0xc9a27a,
   colors: { top: 0xf2e6d0, cloth: 0x5a3a2a, cloth2: 0x6b4a36 },
@@ -2086,7 +2089,7 @@ function spots(): Spot[] {
   const h = here();
   for (const c of chests) if (!c.opened && c.where === h) out.push({ x: c.x, z: c.z, label: 'Open chest', act: () => openChest(c) });
   if (!dungeon) {
-    for (const n of npcs) out.push({ x: n.x, z: n.z, label: `Talk to ${n.name}`, act: () => talkTo(n) });
+    for (const n of npcs) out.push({ x: n.x, z: n.z, label: n.shop && (n.id !== 'kaito' || flags.has('kaitoGift')) ? `Shop at ${SHOPS[n.shop].name}` : `Talk to ${n.name}`, act: () => talkTo(n) });
     for (const e of entrances) {
       if (e.d.def.secret && !flags.has('secret:boulder')) continue;
       const [x, z] = front(e, 2.4);
@@ -2136,7 +2139,9 @@ function interact() {
 function talkTo(n: NPC) {
   talkingTo = n;
   P.face = Math.atan2(n.x - P.x, n.z - P.z);
-  openDialog(n.talk());
+  const d = n.talk();
+  if (d) openDialog(d);
+  else if (n.shop) openShop(n.shop);
 }
 function readLore(i: number) {
   const first = !flags.has(`secret:lore:${i}`);
@@ -2203,7 +2208,7 @@ function updateNPCs(dt: number) {
 // =====================================================================
 // Game flow: title, save, death, victory
 // =====================================================================
-type Mode = 'title' | 'play' | 'dialog' | 'dead' | 'victory' | 'fade' | 'menu' | 'intro';
+type Mode = 'title' | 'play' | 'dialog' | 'dead' | 'victory' | 'fade' | 'menu' | 'intro' | 'shop';
 let mode: Mode = 'title';
 let time = 0;
 let dayT = 0.12;
@@ -2431,7 +2436,8 @@ function updateBeam(dt: number) {
   (beamRing.material as THREE.MeshBasicMaterial).opacity = 0.8 * clamp((d - 2) / 4, 0, 1);
 }
 const ROLES: Record<string, string> = {
-  elder: 'Village Elder', healer: 'Heals you for free', shop: 'Sells potions', smith: 'Forges swords', guard: 'Bridge guard', kid: 'Villager',
+  elder: 'Village Elder', healer: 'Heals you for free', shop: 'Shop · Potions & elixirs', smith: 'Shop · Weapons, armor, forge', guard: 'Bridge guard', kid: 'Villager',
+  kaito: 'Shop · Rare blades', mira: 'Shop · Rings & mystery boxes', juno: 'Villager',
 };
 const tags = new Map<string, HTMLElement>();
 function updateTags() {
@@ -2598,6 +2604,231 @@ function salvage(items: Item[]) {
   renderMenu();
 }
 
+// =====================================================================
+// Shops: buy and sell with the village vendors
+// =====================================================================
+type Buff = 'might' | 'iron' | 'wind' | 'fortune';
+const buffs: Record<Buff, number> = { might: 0, iron: 0, wind: 0, fortune: 0 };
+const BUFF_INFO: Record<Buff, { name: string; icon: string; text: string }> = {
+  might: { name: 'Elixir of Might', icon: '⚔️', text: '+25% damage' },
+  iron: { name: 'Ironbark Tonic', icon: '🛡️', text: '+40 armor' },
+  wind: { name: 'Windstep Draught', icon: '💨', text: '+25% move speed' },
+  fortune: { name: 'Fortune Brew', icon: '🍀', text: '+50% gold, +40% better loot' },
+};
+function tickBuffs(dt: number) {
+  for (const k of Object.keys(buffs) as Buff[]) {
+    if (buffs[k] > 0) { buffs[k] = Math.max(0, buffs[k] - dt); if (buffs[k] === 0) toast(`${BUFF_INFO[k].name} wore off`); }
+  }
+  const el = $('buffs');
+  const on = (Object.keys(buffs) as Buff[]).filter((k) => buffs[k] > 0);
+  const html = on.map((k) => `<span title="${BUFF_INFO[k].name}: ${BUFF_INFO[k].text}">${BUFF_INFO[k].icon}<b>${Math.floor(buffs[k] / 60)}:${String(Math.floor(buffs[k] % 60)).padStart(2, '0')}</b></span>`).join('');
+  if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+}
+
+type Ware = {
+  id: string; name: string; icon: string; desc: string; price: number;
+  item?: Item; rarity?: number; soldOut?: boolean;
+  /** run the purchase; return an error message to cancel */
+  buy: () => string | void;
+};
+interface ShopDef { id: string; name: string; keeper: string; greet: () => string; wares: () => Ware[]; restock?: boolean; sells?: boolean }
+const shopStock = new Map<string, { at: number; items: Item[] }>();
+const RESTOCK = 240; // seconds of play
+const itemPrice = (it: Item) => Math.round(salvageValue(it) * 4 + it.ilvl * 3 + (it.power ? 250 : 0));
+const sellPrice = (it: Item) => Math.round(salvageValue(it) * 1.25);
+
+/** Items a vendor has on its shelf (re-rolled every few minutes of play). */
+function stockOf(id: string, make: () => Item[]) {
+  const s = shopStock.get(id);
+  if (s && playTime - s.at < RESTOCK) return s.items;
+  const items = make();
+  shopStock.set(id, { at: playTime, items });
+  return items;
+}
+const itemWare = (shop: string, it: Item, mult = 1): Ware => ({
+  id: it.id, name: it.name, icon: SLOT_ICON[it.slot], desc: `${RARITY[it.rarity].name} ${SLOT_NAMES[it.slot]}`, price: Math.round(itemPrice(it) * mult),
+  item: it, rarity: it.rarity,
+  buy: () => {
+    if (bag.length >= BAG_MAX) return 'Your bag is full. Sell something first.';
+    const s = shopStock.get(shop);
+    if (s) s.items = s.items.filter((x) => x !== it);
+    bag.push(it);
+  },
+});
+const elixir = (k: Buff, price: number, mins: number): Ware => ({
+  id: `elixir-${k}`, name: BUFF_INFO[k].name, icon: BUFF_INFO[k].icon, desc: `${BUFF_INFO[k].text} for ${mins} minutes. Drink it right away.`, price,
+  buy: () => { buffs[k] = Math.max(buffs[k], 0) + mins * 60; sfx.heal(); },
+});
+const gamble = (slot: Slot, price: number, label: string): Ware => ({
+  id: `gamble-${slot}`, name: `Mystery ${label}`, icon: '❔', desc: `A sealed ${label.toLowerCase()}. Could be anything, even legendary.`, price, rarity: 1,
+  buy: () => {
+    if (bag.length >= BAG_MAX) return 'Your bag is full. Sell something first.';
+    const it = makeItem(itemLevel() + 1, { slot, find: G.find + 60, minRarity: 1, legendaryBonus: 6 });
+    bag.push(it);
+    toast(`It was… ${it.name}!`, `r${it.rarity}`);
+    if (it.rarity >= 2) sparks.burst(P.x, P.y + 1.5, P.z, RARITY[it.rarity].color, 40, 4, 0.1, 1.2, -1, 3);
+  },
+});
+
+const SHOPS: Record<string, ShopDef> = {
+  pip: {
+    id: 'pip', name: "Pip's Goods", keeper: 'Pip the Merchant', sells: true,
+    greet: () => ['Fresh potions! Strange brews! Everything a hero needs!', 'Back again? I just got a new crate in!', 'Selling junk? I buy junk. Pip buys everything.'][Math.floor(Math.random() * 3)],
+    wares: () => [
+      { id: 'pot1', name: 'Health Potion', icon: '🧪', desc: 'Heals 50% of your Health. Drink with R.', price: 15, buy: () => { P.potions += 1; } },
+      { id: 'pot3', name: 'Potion Bundle (3)', icon: '🧪', desc: 'Three potions, a little cheaper.', price: 40, buy: () => { P.potions += 3; } },
+      { id: 'key', name: 'Dungeon Key', icon: '🗝️', desc: 'Opens one locked door in any dungeon.', price: 35, buy: () => { P.keys += 1; } },
+      elixir('might', 60, 3),
+      elixir('iron', 50, 3),
+      elixir('wind', 40, 3),
+      elixir('fortune', 90, 5),
+    ],
+  },
+  bram: {
+    id: 'bram', name: "Bram's Forge", keeper: 'Bram the Blacksmith', sells: true, restock: true,
+    greet: () => P.sword < SWORDS.length - 1 ? `Steel for sale, and I can forge you a ${SWORDS[P.sword + 1].name}.` : 'Finest steel in the valley. Have a look.',
+    wares: () => {
+      const next = SWORDS[P.sword + 1];
+      const forge: Ware[] = next ? [{
+        id: 'forge', name: `Forge: ${next.name}`, icon: '⚒️', desc: `Upgrade your sword's core: +${next.atk} Attack (was +${SWORDS[P.sword].atk}).`, price: next.cost, rarity: 2,
+        buy: () => { P.sword++; setSwordGlow(); sfx.level(); sparks.burst(P.x, P.y + 1.2, P.z, '#ffb347', 40, 5, 0.1, 1, -1, 3); if (stage === 3) setStage(4); },
+      }] : [];
+      const items = stockOf('bram', () => (['weapon', 'weapon', 'helm', 'armor', 'gloves', 'boots'] as Slot[]).map((slot, i) =>
+        makeItem(itemLevel() + 1, { slot, minRarity: i < 2 ? 2 : 1, find: 20 })));
+      return [...forge, ...items.map((it) => itemWare('bram', it))];
+    },
+  },
+  kaito: {
+    id: 'kaito', name: 'Blades of the Wanderer', keeper: 'Kaito the Wanderer', sells: false, restock: true,
+    greet: () => ['Blades from across the sea. Each one has a story.', 'A blade chooses its owner. Look closely.'][Math.floor(Math.random() * 2)],
+    wares: () => stockOf('kaito', () => [
+      makeItem(itemLevel() + 2, { slot: 'weapon', minRarity: 2, find: 60 }),
+      makeItem(itemLevel() + 2, { slot: 'weapon', minRarity: 2, find: 60 }),
+      makeItem(itemLevel() + 3, { slot: 'weapon', minRarity: 3 }),
+    ]).map((it) => itemWare('kaito', it, 1.15)),
+  },
+  mira: {
+    id: 'mira', name: 'Starlight Curios', keeper: 'Mira the Star Mage', sells: false, restock: true,
+    greet: () => ['Rings that hum, charms that glow. And sealed boxes, if you feel lucky.', 'The stars favor the bold. Try a mystery box?'][Math.floor(Math.random() * 2)],
+    wares: () => [
+      gamble('ring', 90, 'Ring'),
+      gamble('amulet', 120, 'Amulet'),
+      gamble('weapon', 150, 'Weapon'),
+      ...stockOf('mira', () => [
+        makeItem(itemLevel() + 1, { slot: 'ring', minRarity: 1, find: 40 }),
+        makeItem(itemLevel() + 1, { slot: 'ring', minRarity: 2 }),
+        makeItem(itemLevel() + 1, { slot: 'amulet', minRarity: 2 }),
+      ]).map((it) => itemWare('mira', it)),
+    ],
+  },
+};
+
+const shopEl = $('shop');
+let shopId = '', shopTab: 'buy' | 'sell' = 'buy', shopSel = '', shopMsg = '';
+function openShop(id: string) {
+  shopId = id; shopTab = 'buy'; shopSel = ''; shopMsg = SHOPS[id].greet();
+  mode = 'shop';
+  shopEl.hidden = false;
+  sfx.ui();
+  renderShop();
+}
+function closeShop() {
+  shopEl.hidden = true;
+  mode = 'play';
+  talkingTo = null;
+  sfx.ui();
+  save();
+}
+function renderShop() {
+  const S = SHOPS[shopId];
+  const wares = S.wares();
+  const sellable = bag;
+  const sel = shopTab === 'buy' ? wares.find((w) => w.id === shopSel) : sellable.find((i) => i.id === shopSel);
+  const left = S.restock ? Math.max(0, RESTOCK - (playTime - (shopStock.get(shopId)?.at ?? playTime))) : 0;
+  const detail = (() => {
+    if (!sel) return `<p class="hint">${shopTab === 'buy' ? 'Tap something on the shelf to look at it.' : 'Tap an item in your bag to sell it.'}</p>`;
+    if (shopTab === 'sell') {
+      const it = sel as Item;
+      return `${itemCard(it, 'gear').replace(/<div class="ibtns">[\s\S]*<\/div><\/div>$/, '</div>')}<div class="ibtns"><button class="rbtn primary" id="sh-sell">Sell for ${sellPrice(it)}g</button></div>`;
+    }
+    const w = sel as Ware;
+    const card = w.item ? itemCard(w.item, 'bag').replace(/<div class="ibtns">[\s\S]*<\/div><\/div>$/, '</div>') : `<div class="icard r${w.rarity ?? 0}"><div class="iname">${w.icon} ${w.name}</div><p>${w.desc}</p></div>`;
+    const can = P.gold >= w.price;
+    return `${card}<div class="ibtns"><button class="rbtn primary" id="sh-buy" ${can ? '' : 'disabled'}>${can ? `Buy for ${w.price}g` : `Need ${w.price - P.gold} more gold`}</button></div>`;
+  })();
+  shopEl.innerHTML = `
+    <div class="panel win" role="dialog" aria-label="${S.name}">
+      <div class="wtitle"><span>${S.name}</span><button class="wclose" id="sh-close" aria-label="Close shop">✕</button></div>
+      <div class="shop-head">
+        <div class="keeper"><b>${S.keeper}</b><p>“${shopMsg}”</p></div>
+        <div class="wallet"><i class="ic coin"></i><b>${P.gold}</b></div>
+      </div>
+      ${S.sells ? `<nav class="tabs"><button data-st="buy" class="${shopTab === 'buy' ? 'on' : ''}">Buy</button><button data-st="sell" class="${shopTab === 'sell' ? 'on' : ''}">Sell <small>${bag.length}</small></button></nav>` : ''}
+      <div class="shop-body">
+        ${shopTab === 'buy' ? `
+          <div class="shelf">${wares.map((w) => `
+            <button class="ware ${w.rarity !== undefined ? `r${w.rarity}` : ''} ${w.id === shopSel ? 'sel' : ''} ${P.gold < w.price ? 'poor' : ''}" data-w="${w.id}">
+              <i>${w.icon}</i><span class="wn">${w.name}</span><span class="wp"><i class="ic coin"></i>${w.price}</span>
+            </button>`).join('')}
+            ${wares.length === 0 ? '<p class="hint">Sold out! New stock soon.</p>' : ''}
+          </div>
+          ${S.restock ? `<p class="hint restock">New stock in ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}</p>` : ''}`
+        : `
+          <div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
+            const it = sellable[k];
+            if (!it) return '<div class="bcell empty"></div>';
+            return `<button class="bcell r${it.rarity} ${it.id === shopSel ? 'sel' : ''}" data-s="${it.id}" title="${it.name}"><i>${SLOT_ICON[it.slot]}</i></button>`;
+          }).join('')}</div>
+          ${bag.some((i) => i.rarity <= 1) ? `<button class="mini" id="sh-junk">Sell all Common & Magic (+${bag.filter((i) => i.rarity <= 1).reduce((s, i) => s + sellPrice(i), 0)}g)</button>` : ''}`}
+        <div class="shop-detail">${detail}</div>
+      </div>
+      <footer><span class="hint">${shopMsg && shopTab === 'buy' ? '' : ''}Potions ${P.potions} · Keys ${P.keys} · Bag ${bag.length}/${BAG_MAX}</span><button class="rbtn" id="sh-done">Leave</button></footer>
+    </div>`;
+  $('sh-close').onclick = closeShop;
+  $('sh-done').onclick = closeShop;
+  shopEl.querySelectorAll<HTMLElement>('[data-st]').forEach((b) => { b.onclick = () => { shopTab = b.dataset.st as 'buy' | 'sell'; shopSel = ''; sfx.ui(); renderShop(); }; });
+  shopEl.querySelectorAll<HTMLElement>('[data-w]').forEach((b) => { b.onclick = () => { shopSel = b.dataset.w!; sfx.ui(); renderShop(); }; });
+  shopEl.querySelectorAll<HTMLElement>('[data-s]').forEach((b) => { b.onclick = () => { shopSel = b.dataset.s!; sfx.ui(); renderShop(); }; });
+  const buyB = shopEl.querySelector<HTMLButtonElement>('#sh-buy');
+  if (buyB && sel && shopTab === 'buy') buyB.onclick = () => {
+    const w = sel as Ware;
+    if (P.gold < w.price) return;
+    const err = w.buy();
+    if (err) { shopMsg = err; renderShop(); return; }
+    P.gold -= w.price;
+    sfx.coin();
+    shopMsg = ['A fine choice!', 'Pleasure doing business.', 'Use it well.', 'Come back soon!'][Math.floor(Math.random() * 4)];
+    if (w.item) shopSel = '';
+    save();
+    renderShop();
+  };
+  const sellB = shopEl.querySelector<HTMLButtonElement>('#sh-sell');
+  if (sellB && sel && shopTab === 'sell') sellB.onclick = () => {
+    const it = sel as Item;
+    const i = bag.indexOf(it);
+    if (i < 0) return;
+    bag.splice(i, 1);
+    P.gold += sellPrice(it);
+    sfx.coin();
+    shopMsg = `I'll take that ${SLOT_NAMES[it.slot].toLowerCase()}. ${sellPrice(it)} gold for you.`;
+    shopSel = '';
+    save();
+    renderShop();
+  };
+  const junk = shopEl.querySelector<HTMLButtonElement>('#sh-junk');
+  if (junk) junk.onclick = () => {
+    const sold = bag.filter((i) => i.rarity <= 1);
+    const g = sold.reduce((s, i) => s + sellPrice(i), 0);
+    for (const it of sold) bag.splice(bag.indexOf(it), 1);
+    P.gold += g;
+    sfx.coin();
+    shopMsg = `${sold.length} items for ${g} gold. Done deal!`;
+    shopSel = '';
+    save();
+    renderShop();
+  };
+}
+
 function renderMenu() {
   $('menutitle').textContent = menuTab === 'map' && dungeon ? dungeon.def.name : MENU_TITLES[menuTab];
   document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === menuTab));
@@ -2632,11 +2863,18 @@ function renderMenu() {
     body.innerHTML = `
       <div class="setting"><span>Music and sound</span><button id="s-sound" class="toggle ${isMuted() ? '' : 'on'}">${isMuted() ? 'Off' : 'On'}</button></div>
       <div class="setting"><span>Camera speed</span><input id="s-cam" type="range" min="0.4" max="2" step="0.1" value="${camSens}"></div>
+      <div class="setting"><span>Graphics</span><select id="s-gfx">${[['auto', `Auto (now ${['Lowest', 'Low', 'Medium', 'High'][gfx]})`], ['3', 'High'], ['2', 'Medium'], ['1', 'Low'], ['0', 'Lowest']].map(([v, l]) => `<option value="${v}" ${gfxPick === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="label">Controls</div>
       ${controlsHTML()}
       <div class="setting-btns"><button id="s-how" class="rbtn">How to play</button><button id="s-save" class="rbtn">Save game</button><button id="s-quit" class="rbtn danger">Quit to title</button></div>`;
     $('s-sound').onclick = () => { toggleMute(); renderMenu(); };
     ($('s-cam') as HTMLInputElement).oninput = (e) => { camSens = Number((e.target as HTMLInputElement).value); };
+    ($('s-gfx') as HTMLSelectElement).onchange = (e) => {
+      gfxPick = (e.target as HTMLSelectElement).value as typeof gfxPick;
+      try { localStorage.setItem(GFX_KEY, gfxPick); } catch { /* ignore */ }
+      gfx = gfxPick === 'auto' ? (mobile ? 2 : 3) : Number(gfxPick);
+      applyGfx();
+    };
     $('s-how').onclick = () => showHowTo();
     $('s-save').onclick = () => { save(); toast('Game saved'); ($('s-save') as HTMLButtonElement).textContent = 'Saved!'; };
     $('s-quit').onclick = () => { save(); location.reload(); };
@@ -2787,6 +3025,7 @@ addEventListener('keydown', (e) => {
   audioStart();
   if (mode === 'intro') { endIntro(); return; }
   if (e.code === 'KeyM') { toast(toggleMute() ? 'Sound off' : 'Sound on'); return; }
+  if (e.code === 'Escape' && mode === 'shop') { closeShop(); return; }
   if ((e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Tab') && (mode === 'play' || mode === 'menu')) {
     if (mode === 'menu') closeMenu(); else openMenu(e.code === 'Tab' ? 'journal' : menuTab);
     return;
@@ -3200,7 +3439,11 @@ function updateCamera(dt: number) {
     shake = Math.max(0, shake - dt * 1.8);
   }
   camera.lookAt(tx, ty, tz);
+  // trees between the camera and the hero (or a boss) go see-through
+  seeHero.set(tx, ty - 0.4, tz);
+  world.setSeeThrough(seeHero, camera.position);
 }
+const seeHero = new THREE.Vector3();
 
 // =====================================================================
 // Main loop
@@ -3251,7 +3494,7 @@ function loop(now: number) {
       // Respawn monsters
       if (!dungeon) for (const z of zones) {
         const count = enemies.filter((e) => e.zone === z && e.state !== 'dead').length;
-        if (count < z.max) { z.timer += dt; if (z.timer > 14) { z.timer = 0; spawn(z); } }
+        if (count < z.max) { z.timer += dt; if (z.timer > 9) { z.timer = 0; spawn(z); } }
       }
       saveT += dt;
       if (saveT > 8 && mode === 'play') { saveT = 0; save(); }
@@ -3277,6 +3520,7 @@ function loop(now: number) {
     if (f.t > 0.9) { f.el.remove(); floats.splice(i, 1); }
   }
   skyDome.position.copy(camera.position);
+  if (mode === 'play') autoGfx(realDt);
   composer.render(realDt);
   requestAnimationFrame(loop);
 }
@@ -3294,7 +3538,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
-      get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
+      openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },
   });
 }

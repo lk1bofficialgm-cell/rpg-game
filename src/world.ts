@@ -160,12 +160,15 @@ function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 
 export interface World {
   update(t: number): void;
   setNight(n: number): void;
+  setSeeThrough(hero: THREE.Vector3, cam: THREE.Vector3): void;
   minimap: HTMLCanvasElement;
 }
 
-export function buildWorld(scene: THREE.Object3D): World {
+export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, number, number]> = []): World {
   const rand = seeded(1234);
   const timeU = { value: 0 };
+  const seeP = { value: new THREE.Vector3(0, -999, 0) };
+  const seeC = { value: new THREE.Vector3(0, -998, 0) };
 
   // ---------- Terrain ----------
   const SEG = 150;
@@ -221,14 +224,32 @@ export function buildWorld(scene: THREE.Object3D): World {
   scene.add(water);
 
   // ---------- Wind shader for grass and leaves ----------
+  // Trees sway in the wind, and turn see-through where they block the view of the hero.
   const windy = (m: THREE.MeshStandardMaterial, amount: number) => {
     m.onBeforeCompile = (s) => {
       s.uniforms.uTime = timeU;
-      s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      s.uniforms.uSeeP = seeP;
+      s.uniforms.uSeeC = seeC;
+      s.vertexShader = 'uniform float uTime;\nvarying vec3 vSeeW;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float k = max(position.y, 0.0);
         transformed.x += sin(uTime * 1.8 + wp.x * 0.4 + wp.z * 0.3) * ${amount.toFixed(3)} * k;
-        transformed.z += cos(uTime * 1.5 + wp.z * 0.4) * ${(amount * 0.6).toFixed(3)} * k;`);
+        transformed.z += cos(uTime * 1.5 + wp.z * 0.4) * ${(amount * 0.6).toFixed(3)} * k;
+        vSeeW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
+      s.fragmentShader = 'uniform vec3 uSeeP;\nuniform vec3 uSeeC;\nvarying vec3 vSeeW;\n' + s.fragmentShader.replace('void main() {', `void main() {
+        {
+          vec3 seg = uSeeP - uSeeC;
+          float t = clamp(dot(vSeeW - uSeeC, seg) / max(dot(seg, seg), 0.001), 0.0, 1.0);
+          float d = length(vSeeW - (uSeeC + seg * t));
+          if (t < 0.985 && d < 3.4) {
+            // ordered 4x4 dither: a clean see-through hole that fades at the edge
+            const float B4[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+            ivec2 q = ivec2(mod(floor(gl_FragCoord.xy), 4.0));
+            float bayer = (B4[q.x + q.y * 4] + 0.5) / 16.0;
+            float keep = smoothstep(2.3, 3.4, d) * 0.85 + 0.12;
+            if (bayer > keep) discard;
+          }
+        }`);
     };
     return m;
   };
@@ -238,7 +259,7 @@ export function buildWorld(scene: THREE.Object3D): World {
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.2, 6).translate(0, 0.6, 0);
   const pineGeo = new THREE.ConeGeometry(1, 2.2, 7).translate(0, 1.1, 0);
   const roundGeo = new THREE.IcosahedronGeometry(1, 0).translate(0, 0.6, 0);
-  const trunks = new THREE.InstancedMesh(trunkGeo, std('#6b4a2b'), MAXT);
+  const trunks = new THREE.InstancedMesh(trunkGeo, windy(std('#6b4a2b'), 0), MAXT);
   const pineLo = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.04), MAXT);
   const pineHi = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.06), MAXT);
   const rounds = new THREE.InstancedMesh(roundGeo, windy(std('#ffffff'), 0.08), MAXT * 3);
@@ -259,6 +280,8 @@ export function buildWorld(scene: THREE.Object3D): World {
     if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 27) return false;
     if (Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 3) return false;
     if (Math.abs(z - riverZ(x)) < 7) return false;
+    // monster fields are open clearings so fights are easy to read (a few trees stay)
+    for (const [cx, cz, cr] of clearings) if (Math.hypot(x - cx, z - cz) < cr && (((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) + 1) % 1 > 0.12) return false;
     return true;
   };
   for (let i = 0; i < 6000 && trunks.count < MAXT; i++) {
@@ -563,6 +586,11 @@ export function buildWorld(scene: THREE.Object3D): World {
         if (cg.position.x > 140) cg.position.x = -140;
       });
       waterMat.opacity = 0.76 + Math.sin(t * 0.8) * 0.03;
+    },
+    /** Where the hero and camera are, so trees in between turn see-through. */
+    setSeeThrough(hero: THREE.Vector3, cam: THREE.Vector3) {
+      seeP.value.copy(hero);
+      seeC.value.copy(cam);
     },
     setNight(n: number) {
       windowMat.emissiveIntensity = 0.1 + n * 1.6;

@@ -63,8 +63,8 @@ export function makeChibi(name: string, look: Look = lookFor(name, -1)): Chibi {
   const skin = new THREE.MeshStandardMaterial({ color: look.colors?.skin ?? 0xf1d3c4, roughness: 0.7 });
   // textured hair: strands, darker roots, lighter tips and an anime shine band
   const hairTex = hairTextures(hairCol);
-  const hairMat = new THREE.MeshStandardMaterial({ map: hairTex.map, bumpMap: hairTex.bump, bumpScale: 1.2, roughness: 0.42, metalness: 0.08 });
-  const hairCapMat = new THREE.MeshStandardMaterial({ map: hairTex.capMap, bumpMap: hairTex.capBump, bumpScale: 1.2, roughness: 0.42, metalness: 0.08 });
+  const hairMat = new THREE.MeshStandardMaterial({ map: hairTex.map, bumpMap: hairTex.bump, bumpScale: 1.2, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
+  const hairCapMat = new THREE.MeshStandardMaterial({ map: hairTex.capMap, bumpMap: hairTex.capBump, bumpScale: 1.2, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
   const accentMat = new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.9, roughness: 0.4 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x07060c, roughness: 0.2 });
   const shine = new THREE.MeshBasicMaterial({ color: 0xffffff });
