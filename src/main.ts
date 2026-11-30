@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
 import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
 import { chest, marker, slime, spider, tint, warden, wolf, type Model } from './models';
+import { malgrath } from './malgrath';
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { animeVillager, backSword } from './anime';
@@ -330,7 +331,7 @@ function hurtFlash() { vignette.classList.remove('hit'); void vignette.offsetWid
 // Enemies
 // =====================================================================
 interface EType {
-  name: string; kind: 'slime' | 'wolf' | 'knight' | 'big' | 'spider'; hp: number; dmg: number; speed: number; range: number;
+  name: string; kind: 'slime' | 'wolf' | 'knight' | 'big' | 'spider' | 'warlord'; hp: number; dmg: number; speed: number; range: number;
   windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean;
 }
 const TYPES: Record<string, EType> = {
@@ -348,12 +349,18 @@ const TYPES: Record<string, EType> = {
     name: 'The Stone Sentinel', kind: 'big', hp: 700, dmg: 28, speed: 2.4, range: 3.4, windup: 0.9, cd: 1.3, xp: 220, gold: 120, r: 1.5, aggro: 14, lunge: 0, boss: true,
     make: () => { const m = warden(); m.root.scale.setScalar(0.55); return m; },
   },
+  malgrath: {
+    // World boss: slow, huge, and every slam is telegraphed with a red circle (move out of it!)
+    name: 'Malgrath, Orc Warlord', kind: 'warlord', hp: 1400, dmg: 38, speed: 2.1, range: 3.6, windup: 1.15, cd: 1.7, xp: 520, gold: 260, r: 2.0, aggro: 16, lunge: 0, boss: true,
+    make: () => malgrath(6),
+  },
   guardian: {
     name: 'The Vault Guardian', kind: 'knight', hp: 850, dmg: 30, speed: 3.8, range: 3.2, windup: 0.65, cd: 1.0, xp: 320, gold: 150, r: 1.1, aggro: 13, lunge: 9, boss: true,
     make: () => knightModel('guardian', 1.65, 'guardian'),
   },
 };
-interface Zone { x: number; z: number; r: number; types: string[]; max: number; timer: number }
+const MALGRATH_CAMP = { x: -84, z: 56 }; // the Orc Warlord's war camp
+interface Zone { x: number; z: number; r: number; types: string[]; max: number; timer: number; /** seconds before a new one appears (default 9) */ respawn?: number }
 const zones: Zone[] = [
   { x: -34, z: 46, r: 16, types: ['slime', 'slime', 'wolf'], max: 7, timer: 0 },
   { x: 34, z: 48, r: 16, types: ['slime', 'wolf', 'slime'], max: 7, timer: 0 },
@@ -362,12 +369,16 @@ const zones: Zone[] = [
   { x: 0, z: -42, r: 9, types: ['goblin', 'wolf'], max: 4, timer: 0 },
   { x: -62, z: -4, r: 14, types: ['spider', 'spider', 'wolf'], max: 5, timer: 0 },
   { x: 62, z: 30, r: 14, types: ['spider', 'wolf'], max: 5, timer: 0 },
+  // Malgrath's war camp: one world boss, back 3 minutes after he falls
+  { x: MALGRATH_CAMP.x, z: MALGRATH_CAMP.z, r: 4, types: ['malgrath'], max: 1, timer: 0, respawn: 180 },
 ];
 type EState = 'wander' | 'chase' | 'windup' | 'strike' | 'recover' | 'hurt' | 'dead';
 interface Enemy {
   T: EType; m: Model; zone: Zone; x: number; z: number; y: number; face: number; hp: number;
   state: EState; t: number; wx: number; wz: number; kbx: number; kbz: number; lx: number; lz: number;
   flash: number; hit: boolean; bar: HTMLElement; phase: number; base: number; mini?: string;
+  /** Warlord slam: where the red warning circle is */
+  tg?: { mark: ReturnType<typeof telegraph>; x: number; z: number };
   /** Rest time left from 'recover' when a hit interrupted it, so hitting doesn't make enemies attack sooner. */
   cdLeft: number;
   /** Elite modifiers, e.g. ['Swift', 'Vampiric'] */
@@ -596,6 +607,7 @@ function updateEnemy(e: Enemy, dt: number) {
   const T = e.T;
   e.t += dt;
   e.flash = Math.max(0, e.flash - dt);
+  if (e.tg && e.state !== 'windup' && e.state !== 'strike') e.tg.mark.g.visible = false;
   if (e.state === 'dead') {
     if (e.m.anim) {
       e.m.anim.play('Kneel', { once: true, speed: 1.6, fade: 0.1 });
@@ -637,6 +649,17 @@ function updateEnemy(e: Enemy, dt: number) {
       mx = dx; mz = dz; spd = T.speed;
       break;
     case 'windup':
+      if (T.kind === 'warlord') {
+        // Telegraph: lock the slam spot early, grow the red circle, then slam
+        if (e.t < 0.35) e.face = angLerp(e.face, toP, 1 - Math.exp(-dt * 4));
+        if (!e.tg) e.tg = { mark: telegraph(), x: 0, z: 0 };
+        if (e.t < 0.35) { e.tg.x = e.x + Math.sin(e.face) * 3.4; e.tg.z = e.z + Math.cos(e.face) * 3.4; }
+        const mk = e.tg.mark;
+        mk.g.visible = true;
+        mk.g.position.set(e.tg.x, groundY(e.tg.x, e.tg.z) + 0.06, e.tg.z);
+        mk.g.scale.setScalar(SLAM_R);
+        mk.fill.scale.setScalar(Math.min(1, e.t / T.windup));
+      } else
       e.face = angLerp(e.face, toP, 1 - Math.exp(-dt * 6));
       if (e.t > T.windup) {
         e.state = 'strike'; e.t = 0; e.hit = false;
@@ -646,6 +669,14 @@ function updateEnemy(e: Enemy, dt: number) {
     case 'strike': {
       if (T.lunge) { mx = e.lx; mz = e.lz; spd = Math.hypot(e.lx, e.lz) * Math.max(0, 1 - e.t / 0.3); }
       const front = (dx * Math.sin(e.face) + dz * Math.cos(e.face)) / (d || 1);
+      if (T.kind === 'warlord' && e.tg) {
+        // Area slam: hurts anyone still inside the red circle
+        if (!e.hit && e.t > 0.1) {
+          e.hit = true;
+          e.tg.mark.g.visible = false;
+          if (Math.hypot(P.x - e.tg.x, P.z - e.tg.z) < SLAM_R + 0.4) hurtPlayer(T.dmg, e.tg.x, e.tg.z, 12, e);
+        }
+      } else
       if (!e.hit && e.t > (T.lunge ? 0.05 : 0.1) && d < T.range + 0.5 && front > 0.2) {
         e.hit = true;
         const before = P.hp;
@@ -729,6 +760,20 @@ function updateEnemy(e: Enemy, dt: number) {
     else if (e.state === 'strike') arm = -2.6 + ease(e.t / 0.12) * 3;
     p.armL.rotation.x = arm; p.armR.rotation.x = arm;
     if (e.state === 'strike' && e.t < dt * 1.5) { sfx.boom(); shake = Math.max(shake, 0.4); dust.ring(e.x + Math.sin(e.face) * 2, 0.2, e.z + Math.cos(e.face) * 2, '#9a8f80', 20, 6, 0.25, 0.5); }
+  } else if (T.kind === 'warlord') {
+    // Lumbering giant: heavy sway when walking, rears back for the slam, anchor drags behind
+    const s = Math.min(1, moving / 1.5);
+    const body = p.body as THREE.Object3D, up = p.upper as THREE.Object3D, jaw = p.jaw as THREE.Object3D;
+    body.position.y = Math.abs(Math.sin(e.phase * 0.9)) * 0.08 * s;
+    body.rotation.z = Math.sin(e.phase * 0.9) * 0.05 * s;
+    let lean = 0.3 + Math.sin(e.phase * 0.5) * 0.03, twist = 0.16;
+    if (e.state === 'windup') { const k = ease(Math.min(1, e.t / (T.windup * 0.8))); lean = 0.3 - 0.45 * k; twist = 0.16 + 0.35 * k; }
+    else if (e.state === 'strike') { const k = ease(Math.min(1, e.t / 0.12)); lean = -0.15 + 0.75 * k; twist = 0.51 - 0.5 * k; }
+    else if (e.state === 'recover') { const k = ease(Math.min(1, e.t / 0.8)); lean = 0.6 - 0.3 * k; twist = 0.01 + 0.15 * k; }
+    up.rotation.x = lean; up.rotation.y = twist;
+    jaw.rotation.x = 0.18 + (e.state === 'windup' ? 0.35 * Math.min(1, e.t / 0.4) : 0);
+    if (e.state === 'windup' && e.t < dt * 1.5) sfx.roar();
+    if (e.state === 'strike' && e.t < dt * 1.5 && e.tg) { sfx.boom(); shake = Math.max(shake, 0.7); dust.ring(e.tg.x, groundY(e.tg.x, e.tg.z) + 0.2, e.tg.z, '#9a8f80', 28, 8, 0.3, 0.6); sparks.burst(e.tg.x, groundY(e.tg.x, e.tg.z) + 0.3, e.tg.z, '#ffb347', 14, 6, 0.08, 0.4); }
   } else if (T.kind === 'knight' && e.m.anim) {
     const k = e.m.anim;
     const busy = e.state === 'windup' || e.state === 'strike' || (e.state === 'recover' && e.t < 0.45);
@@ -794,6 +839,7 @@ function telegraph() {
   return { g, fill };
 }
 const slamMark = telegraph();
+const SLAM_R = 3.2; // Malgrath's slam circle
 interface Rock { mesh: THREE.Mesh; mark: ReturnType<typeof telegraph>; sx: number; sy: number; sz: number; tx: number; tz: number; t: number; dur: number }
 const rocks: Rock[] = [];
 const rockMat = new THREE.MeshStandardMaterial({ color: '#7a7a84', flatShading: true });
@@ -3992,7 +4038,7 @@ function loop(now: number) {
       // Respawn monsters
       if (!dungeon) for (const z of zones) {
         const count = enemies.filter((e) => e.zone === z && e.state !== 'dead').length;
-        if (count < z.max) { z.timer += dt; if (z.timer > 9) { z.timer = 0; spawn(z); } }
+        if (count < z.max) { z.timer += dt; if (z.timer > (z.respawn ?? 9)) { z.timer = 0; spawn(z); } }
       }
       saveT += dt;
       if (saveT > 8 && mode === 'play') { saveT = 0; save(); }
