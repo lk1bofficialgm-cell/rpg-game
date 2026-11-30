@@ -4038,7 +4038,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
-      openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
+      openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, advance, hitSecrets, get secretTotal() { return SECRET_TOTAL; }, secretCount, LORE, saveData, save, interact, spots, drinkPotion, BAG_MAX, TYPES, zones, gainXp, xpNeed, armorCut, sellPrice, itemPrice, navRoute, setDay: (v: number) => { dayT = v; }, get boulderPosV() { return boulderPos; }, get FOUNTAINV() { return FOUNTAIN; }, QUESTS, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },
   });
 }

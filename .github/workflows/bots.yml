@@ -1,0 +1,37 @@
+# The crew's daily patrol: the bots play-test the game, post what they find to
+# the Brain Council and file new bugs on GitHub. Also runnable by hand.
+name: Crew patrol
+on:
+  schedule:
+    - cron: "17 9 * * *"   # every day at 09:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  patrol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vite build
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Play-test and report
+        env:
+          KEY: ${{ secrets.BRAIN_API_KEY }}
+          MCP: https://brain-xi-lilac.vercel.app/api/mcp
+          REPORT: ${{ secrets.BRAIN_API_KEY != '' && '1' || '0' }}
+          OUT: patrol-out
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          sleep 5
+          node scripts/patrol.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: patrol-screenshots
+          path: patrol-out
