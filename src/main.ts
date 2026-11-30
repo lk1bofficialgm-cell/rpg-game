@@ -2451,12 +2451,16 @@ function updateTags() {
       tags.set(n.id, el);
     }
     const d = Math.hypot(n.x - P.x, n.z - P.z);
-    const show = !dungeon && (mode === 'play' || mode === 'dialog') && d < 24;
+    // only nearby names (and whoever the quest points at) so the village isn't a wall of text
+    const questNpc = n.mark.visible;
+    const far = questNpc ? 30 : mobile ? 9 : 13;
+    const show = !dungeon && (mode === 'play' || mode === 'dialog') && d < far;
     if (!show) { el.style.display = 'none'; continue; }
     const [x, y, vis] = project(n.x, groundY(n.x, n.z) + 2.55 * n.m.root.scale.y, n.z);
     el.style.display = vis ? 'block' : 'none';
     el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
-    el.style.opacity = String(clamp((24 - d) / 6, 0, 1));
+    el.style.opacity = String(clamp((far - d) / 3, 0, 1));
+    el.classList.toggle('near', d < 6);
   }
 }
 
