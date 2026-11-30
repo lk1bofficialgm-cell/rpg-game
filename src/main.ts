@@ -6,6 +6,7 @@ import { chest, marker, slime, spider, tint, warden, wolf, type Model } from './
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { animeVillager, backSword } from './anime';
+import { online, tick, signIn, signUp, signOut, fetchMe, cloudSave, createParty, joinParty, leaveParty, useToken } from './online';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -371,6 +372,8 @@ interface Enemy {
   cdLeft: number;
   /** Elite modifiers, e.g. ['Swift', 'Vampiric'] */
   mods?: string[];
+  /** Shared party boss: its health bar is the whole party's */
+  partyMax?: number;
 }
 const enemies: Enemy[] = [];
 const ELITE_MODS = ['Swift', 'Vampiric', 'Armored', 'Frenzied'] as const;
@@ -427,6 +430,7 @@ function spawn(zone: Zone) {
 function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: number, kb = 7) {
   if (e.state === 'dead') return;
   if (e.mods?.includes('Armored')) dmg = Math.max(1, Math.round(dmg * 0.6));
+  if (e.T.boss && partyBossHere()) { online.bossDmg += Math.max(0, Math.min(dmg, e.hp)); online.bossBase = e.T.hp; }
   e.hp -= dmg;
   e.flash = 0.15;
   floatText(String(dmg), e.x, e.y + 1.8, e.z, crit ? 'crit' : 'dmg');
@@ -446,6 +450,7 @@ function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: numbe
 
 function killEnemy(e: Enemy) {
   e.state = 'dead';
+  if (botOn) { bot.kills++; if (e.T.boss) botLog(`Killed ${e.T.name}`); }
   e.t = 0;
   e.bar.remove();
   if (e.T.boss) { bossBar.hidden = true; shake = 0.8; sfx.roar(); }
@@ -752,7 +757,8 @@ function updateEnemy(e: Enemy, dt: number) {
     if (e.state !== 'wander' && d < 30) {
       bossBar.hidden = false;
       bossName.textContent = T.name;
-      bossFill.style.width = `${(Math.max(0, e.hp) / T.hp) * 100}%`;
+      bossFill.style.width = `${(Math.max(0, e.hp) / (e.partyMax ?? T.hp)) * 100}%`;
+      if (partyBossHere()) online.bossBase = T.hp;
     }
     e.bar.style.display = 'none';
     return;
@@ -2217,13 +2223,15 @@ const SAVE_KEY = 'embervale-save-v1';
 function save() {
   if (mode === 'title') return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
+    const data = {
       x: dungeon ? returnPos.x : P.x, z: dungeon ? returnPos.z : P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp - gearHp, maxMp: P.maxMp - gearMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
       gear: Object.values(gear), bag, depthBest,
       baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened && !c.where.startsWith('depths')).map((c) => c.id),
       flags: [...flags].filter((f) => !f.includes('depths-')), shards, keys: P.keys, camSens, tut: tut.step,
       beaten: B.beaten, dayT, playTime,
-    }));
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    cloudSave(data);
   } catch { /* storage unavailable */ }
 }
 function loadSave(): Record<string, unknown> | null {
@@ -2278,6 +2286,7 @@ function showTitle() {
       <nav class="menu-list" id="title-menu">
         ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} of ${SECRET_TOTAL} secrets</small></button>` : ''}
         <button id="b-new" class="${s ? '' : 'primary'}"><span>${s ? 'New Game' : 'Start Adventure'}</span></button>
+        <button id="b-online"><span>${online.signedIn ? `Online: ${online.name}` : 'Play Online'}</span><small>${online.signedIn ? 'Cloud save on · tap to switch' : 'Accounts, parties, other players'}</small></button>
         <button id="b-how"><span>How to Play</span></button>
         <button id="b-sound"><span>Sound: ${isMuted() ? 'Off' : 'On'}</span></button>
       </nav>
@@ -2294,6 +2303,7 @@ function showTitle() {
   };
   if (s) $('b-continue').onclick = () => startGame(s);
   $('b-how').onclick = () => { audioStart(); sfx.ui(); showHowTo(); };
+  $('b-online').onclick = () => { audioStart(); sfx.ui(); if (online.signedIn) { signOut(); showTitle(); } else showAccountPanel(); };
   $('b-sound').onclick = () => { audioStart(); toggleMute(); showTitle(); };
 }
 const howEl = $('howto');
@@ -2499,7 +2509,7 @@ function closeMenu() {
   mode = 'play';
   sfx.ui();
 }
-const MENU_TITLES: Record<string, string> = { hero: 'Character', journal: 'Journal', map: 'World Map', settings: 'Settings' };
+const MENU_TITLES: Record<string, string> = { hero: 'Character', journal: 'Journal', map: 'World Map', online: 'Online', settings: 'Settings' };
 // ---------- Hero tab: stats, equipment, bag ----------
 let selItem: string | null = null;
 const pct = (v: number) => `${Math.round(v)}%`;
@@ -2855,6 +2865,8 @@ function renderMenu() {
         <li><span>Hidden places</span><b>${['secret:fountain', 'secret:boulder'].filter((f) => flags.has(f)).length} / 2</b></li>
       </ul>
       ${lore.length ? `<div class="label">Lore</div>${lore.map((l) => `<blockquote>${l.text}</blockquote>`).join('')}` : ''}`;
+  } else if (menuTab === 'online') {
+    renderOnlineTab(body);
   } else if (menuTab === 'map') {
     body.innerHTML = `<div class="mapwrap"><canvas id="bigmap" width="440" height="440"></canvas></div>
       <div class="legend">${dungeon
@@ -3449,6 +3461,361 @@ function updateCamera(dt: number) {
 }
 const seeHero = new THREE.Vector3();
 
+
+// =====================================================================
+// Online: other players, party panel, shared party boss
+// =====================================================================
+const zoneId = () => (dungeon ? (dungeon.def.depth ? 'depths' : `dungeon:${dungeon.def.id}`) : 'world');
+/** In a party, inside the party's dungeon: the boss is shared. */
+const partyBossHere = () => !!online.party && zoneId() === `dungeon:${online.party.dungeon}`;
+
+type Ghost = { m: Model; k: Knight | undefined; tag: HTMLElement; x: number; z: number; face: number; tx: number; tz: number; tf: number; anim: string; seen: number };
+const ghosts = new Map<string, Ghost>();
+let onlineT = 0, lastPX = 0, lastPZ = 0;
+function updateOnline(realDt: number) {
+  if (!online.signedIn) { for (const [n, g] of ghosts) { scene.remove(g.m.root); g.tag.remove(); ghosts.delete(n); } return; }
+  onlineT += realDt;
+  const playing = mode === 'play' || mode === 'menu' || mode === 'shop' || mode === 'dialog';
+  if (onlineT > 0.33 && playing) {
+    const moved = Math.hypot(P.x - lastPX, P.z - lastPZ) / onlineT;
+    lastPX = P.x; lastPZ = P.z; onlineT = 0;
+    void netTick({
+      zone: zoneId(), x: P.x, z: P.z, face: P.face, hp: Math.round(P.hp), maxHp: P.maxHp,
+      anim: P.state === 'dead' ? 'dead' : P.state === 'attack' ? 'attack' : moved > 0.8 ? 'walk' : 'idle',
+      tier: Math.max(0, heroTier), level: P.lvl,
+    }).then(syncPartyBoss);
+  }
+  // other players: smooth movement toward their last reported spot
+  const now = performance.now();
+  for (const o of online.others) {
+    let g = ghosts.get(o.name);
+    if (!g) {
+      const m = knightModel(o.mate ? 'hero' : 'guard', 0.9);
+      scene.add(m.root);
+      const tag = document.createElement('div');
+      tag.className = 'nametag player';
+      floatLayer.append(tag);
+      g = { m, k: m.anim, tag, x: o.x, z: o.z, face: o.face, tx: o.x, tz: o.z, tf: o.face, anim: '', seen: now };
+      ghosts.set(o.name, g);
+    }
+    g.tx = o.x; g.tz = o.z; g.tf = o.face; g.seen = now;
+    g.tag.innerHTML = `<b>${o.name}</b><span>${o.isBot ? 'Bot · ' : ''}LV ${o.level}${o.mate ? ' · Party' : ''}</span><i style="width:${Math.max(0, (o.hp / o.maxHp) * 100)}%"></i>`;
+    if (o.anim !== g.anim) {
+      g.anim = o.anim;
+      if (g.k) {
+        if (o.anim === 'attack') g.k.play('Slash', { restart: true, once: true, speed: 2.6, fade: 0.06 });
+        else g.k.play(o.anim === 'walk' ? 'Run' : 'Idle', { fade: 0.2 });
+      }
+    }
+  }
+  for (const [n, g] of ghosts) {
+    if (now - g.seen > 2500) { scene.remove(g.m.root); g.tag.remove(); ghosts.delete(n); continue; }
+    const k = 1 - Math.exp(-realDt * 8);
+    g.x += (g.tx - g.x) * k; g.z += (g.tz - g.z) * k;
+    g.face = angLerp(g.face, g.tf, k);
+    const y = groundY(g.x, g.z);
+    g.m.root.position.set(g.x, y, g.z);
+    g.m.root.rotation.y = g.face;
+    g.k?.update(realDt);
+    const [sx, sy, vis] = project(g.x, y + 2.5, g.z);
+    g.tag.style.display = vis && playing ? 'block' : 'none';
+    g.tag.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+  }
+  renderPartyHud();
+}
+async function netTick(s: Parameters<typeof tick>[0]) { await tick(s); }
+
+/** Keep the local boss in step with the party's shared health bar. */
+function syncPartyBoss() {
+  const p = online.party;
+  if (!p || !partyBossHere()) return;
+  const boss = enemies.find((e) => e.T.boss && e.state !== 'dead');
+  if (!boss) return;
+  if (p.bossMax > 0) {
+    const left = Math.max(0, p.bossMax - p.bossDamage);
+    if (!boss.partyMax) { boss.partyMax = p.bossMax; boss.hp = left; }
+    else boss.hp = Math.min(boss.hp, left);
+  }
+  if (p.status === 'won' || (p.bossMax > 0 && boss.hp <= 0)) {
+    toast('Your party defeated the boss!', 'big');
+    killEnemy(boss);
+  }
+}
+
+const partyEl = $('party');
+let partyHtml = '';
+function renderPartyHud() {
+  const p = online.party;
+  const html = !p || mode === 'title' ? '' : `
+    <div class="phead">Party <b>${p.code}</b></div>
+    ${p.members.map((m) => `<div class="pm ${m.online ? '' : 'off'}"><span>${m.name}${m.isBot ? ' <small>bot</small>' : ''}</span><i><b style="width:${Math.max(0, (m.hp / Math.max(1, m.maxHp)) * 100)}%"></b></i></div>`).join('')}
+    ${p.bossMax > 0 ? `<div class="pboss ${p.status}"><span>${p.status === 'won' ? 'Boss defeated!' : 'Shared boss'}</span><i><b style="width:${Math.max(0, (1 - p.bossDamage / p.bossMax) * 100)}%"></b></i></div>` : ''}`;
+  if (html !== partyHtml) { partyHtml = html; partyEl.innerHTML = html; partyEl.hidden = !html; }
+}
+
+/** Menu tab: account and party. */
+function renderOnlineTab(body: HTMLElement) {
+  if (!online.signedIn) {
+    body.innerHTML = `<p class="hint">Sign in to save to the cloud, see other players and team up. You can do it from the title screen.</p>`;
+    return;
+  }
+  const p = online.party;
+  body.innerHTML = `
+    <div class="setting"><span>Signed in as <b>${online.name}</b></span><button id="o-out" class="rbtn">Sign out</button></div>
+    <div class="label">Party</div>
+    ${p ? `
+      <p>Party code <b class="pcode">${p.code}</b>. Give it to friends so they can join. Everyone in the party hits the same boss in <b>${DUNGEONS.find((d) => d.id === p.dungeon)?.name ?? p.dungeon}</b>.</p>
+      <ul class="plist">${p.members.map((m) => `<li><span class="dot ${m.online ? 'on' : ''}"></span>${m.name}${m.isBot ? ' (bot)' : ''} · ${m.hp}/${m.maxHp} HP · ${m.zone ? m.zone.replace('dungeon:', '').replace('world', 'Overworld') : 'menu'}</li>`).join('')}</ul>
+      ${p.log.length ? `<div class="plog">${p.log.map((l) => `<div>${l}</div>`).join('')}</div>` : ''}
+      <div class="setting-btns"><button id="o-leave" class="rbtn danger">Leave party</button></div>`
+    : `
+      <p class="hint">Make a party for the Mossy Crypt, or join one with a code.</p>
+      <div class="setting-btns"><button id="o-make" class="rbtn primary">Make a party</button></div>
+      <div class="setting"><input id="o-code" class="tin" placeholder="Party code" maxlength="8" autocapitalize="characters"><button id="o-join" class="rbtn">Join</button></div>`}
+    <p class="hint" id="o-msg">${online.error}</p>`;
+  const msg = (t: string) => { const el = document.getElementById('o-msg'); if (el) el.textContent = t; };
+  $('o-out').onclick = () => { signOut(); renderMenu(); };
+  const mk = document.getElementById('o-make');
+  if (mk) mk.onclick = () => createParty('crypt').then(() => renderMenu()).catch((e) => msg(e.message));
+  const jn = document.getElementById('o-join');
+  if (jn) jn.onclick = () => joinParty(($('o-code') as HTMLInputElement).value).then(() => renderMenu()).catch((e) => msg(e.message));
+  const lv = document.getElementById('o-leave');
+  if (lv) lv.onclick = () => leaveParty().then(() => renderMenu()).catch((e) => msg(e.message));
+}
+
+/** Title screen: sign in / sign up panel. */
+function showAccountPanel() {
+  const box = $('title-menu');
+  box.innerHTML = `
+    <div class="acct">
+      <div class="acct-title">Play Online</div>
+      <input id="a-name" class="tin" placeholder="Player name" maxlength="16" autocomplete="username" value="${online.name}">
+      <input id="a-pass" class="tin" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+      <p class="acct-msg" id="a-msg"></p>
+      <button id="a-in" class="primary"><span>Sign In</span></button>
+      <button id="a-up"><span>Create Account</span></button>
+      <button id="a-back"><span>Back</span></button>
+    </div>`;
+  const msg = (t: string) => { $('a-msg').textContent = t; };
+  const go = (fn: typeof signIn) => async () => {
+    const n = ($('a-name') as HTMLInputElement).value.trim(), pw = ($('a-pass') as HTMLInputElement).value;
+    msg('Connecting…');
+    try {
+      await fn(n, pw);
+      await pullCloudSave();
+      sfx.level();
+      showTitle();
+    } catch (e) { msg((e as Error).message); }
+  };
+  $('a-in').onclick = go(signIn);
+  $('a-up').onclick = go(signUp);
+  $('a-back').onclick = showTitle;
+}
+/** After signing in: the cloud save wins if there is one; otherwise upload this device's save. */
+async function pullCloudSave() {
+  const me = await fetchMe();
+  if (me.save && typeof me.save === 'object') {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(me.save)); } catch { /* ignore */ }
+  } else {
+    const local = loadSave();
+    if (local) cloudSave(local, true);
+  }
+}
+
+// =====================================================================
+// Bot autopilot (?bot): an agent plays with the same controls a player has.
+// It farms a field until it's strong enough, walks to the Mossy Crypt, finds
+// the key, opens the door and fights the boss with its party.
+// =====================================================================
+const BOT = new URLSearchParams(location.search);
+const botOn = BOT.has('bot');
+type BotPhase = 'boot' | 'farm' | 'travel' | 'dungeon' | 'done' | 'dead';
+const bot = { phase: 'boot' as BotPhase, note: '', t: 0, stuckT: 0, lastX: 0, lastZ: 0, sideT: 0, sideX: 0, sideZ: 0, log: [] as string[], won: false, deaths: 0, kills: 0 };
+const botLog = (s: string) => { bot.note = s; bot.log.push(`${Math.round(playTime)}s ${s}`); if (bot.log.length > 60) bot.log.shift(); };
+const botTargetLvl = Number(BOT.get('lvl') ?? 3);
+
+function botBoot() {
+  useToken(BOT.get('token') ?? '', BOT.get('name') ?? '');
+  try { localStorage.clear(); } catch { /* ignore */ }
+  startGame(null);
+  endIntro();
+  tut.step = 99;
+  botLog('Started a new hero');
+  bot.phase = 'farm';
+}
+
+/** Walk toward a point, sidestepping when stuck on something. */
+function botWalk(x: number, z: number, dt: number) {
+  attackTarget = null;
+  if (bot.sideT > 0) { bot.sideT -= dt; moveTarget = { x: bot.sideX, z: bot.sideZ }; return; }
+  moveTarget = { x, z };
+  bot.stuckT += dt;
+  if (bot.stuckT > 1.5) {
+    const moved = Math.hypot(P.x - bot.lastX, P.z - bot.lastZ);
+    bot.lastX = P.x; bot.lastZ = P.z; bot.stuckT = 0;
+    if (moved < 0.8) {
+      const a = Math.atan2(x - P.x, z - P.z) + (Math.random() < 0.5 ? 1.6 : -1.6);
+      bot.sideX = P.x + Math.sin(a) * 4; bot.sideZ = P.z + Math.cos(a) * 4; bot.sideT = 1.2;
+    }
+  }
+}
+
+/** Fight the closest monster within `range`; returns false if there is none. */
+function botFight(range: number, dt: number, near?: (e: Enemy) => boolean): boolean {
+  let best: Enemy | null = null, bd = range;
+  for (const e of enemies) {
+    if (e.state === 'dead' || (near && !near(e))) continue;
+    const d = Math.hypot(e.x - P.x, e.z - P.z);
+    if (d < bd) { bd = d; best = e; }
+  }
+  if (!best) return false;
+  const reach = best.T.boss ? 3.0 : 2.2;
+  if (bd > reach) {
+    if (dungeon) botPathTo(best.x, best.z, false, dt); else botWalk(best.x, best.z, dt);
+    if (best.T.boss && bd < 12 && bd > 5 && P.mp >= 12) { P.face = Math.atan2(best.x - P.x, best.z - P.z); fire(); }
+    return true;
+  }
+  moveTarget = null; attackTarget = null;
+  P.face = Math.atan2(best.x - P.x, best.z - P.z);
+  const crowd = enemies.filter((e) => e.state !== 'dead' && Math.hypot(e.x - P.x, e.z - P.z) < 3.2).length;
+  if (crowd >= 2 || best.T.boss) useSkill('whirl');
+  if (best.T.boss) useSkill('cry');
+  // dodge out of a boss wind-up, otherwise keep swinging
+  if (best.T.boss && best.state === 'windup' && best.t > best.T.windup * 0.55) roll();
+  else attack();
+  return true;
+}
+
+// ---- dungeon pathfinding on the map grid ----
+function botPassable(c: number, r: number, doorsOpen: boolean): number {
+  const d = dungeon!;
+  if (r < 0 || c < 0 || r >= d.H || c >= d.W) return 0;
+  const ch = d.rows[r][c];
+  if (ch === '#' || ch === 'X') return 0;
+  if (ch === 'D' && !d.open.has(`${r},${c}`)) return doorsOpen ? 2 : 0;
+  return ch === '^' ? 8 : 1;
+}
+/** Cheapest route over the grid (Dijkstra). */
+function botRoute(from: [number, number], to: [number, number], doorsOpen: boolean): Array<[number, number]> | null {
+  const d = dungeon!;
+  const key = (c: number, r: number) => r * d.W + c;
+  const dist = new Map<number, number>([[key(...from), 0]]);
+  const prev = new Map<number, number>();
+  const open: Array<[number, number, number]> = [[0, ...from]];
+  while (open.length) {
+    open.sort((a, b) => a[0] - b[0]);
+    const [g, c, r] = open.shift()!;
+    if (c === to[0] && r === to[1]) break;
+    if (g > (dist.get(key(c, r)) ?? Infinity)) continue;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = c + dc, nr = r + dr;
+      const cost = botPassable(nc, nr, doorsOpen);
+      if (!cost) continue;
+      const ng = g + cost;
+      if (ng < (dist.get(key(nc, nr)) ?? Infinity)) { dist.set(key(nc, nr), ng); prev.set(key(nc, nr), key(c, r)); open.push([ng, nc, nr]); }
+    }
+  }
+  const end = key(...to);
+  if (!dist.has(end)) return null;
+  const path: Array<[number, number]> = [];
+  for (let k: number | undefined = end; k !== undefined; k = prev.get(k)) path.unshift([k % d.W, Math.floor(k / d.W)]);
+  return path;
+}
+function botPathTo(x: number, z: number, doorsOpen: boolean, dt: number) {
+  const d = dungeon!;
+  const route = botRoute(d.cell(P.x, P.z), d.cell(x, z), doorsOpen);
+  if (!route || route.length <= 2) { botWalk(x, z, dt); return; }
+  const [c, r] = route[Math.min(2, route.length - 1)];
+  const [wx, wz] = d.toW(c, r);
+  botWalk(wx, wz, dt);
+}
+
+function botDungeon(dt: number) {
+  const d = dungeon!;
+  if (botFight(9, dt)) return;
+  const bossDead = flags.has(`boss:${d.def.id}`);
+  if (bossDead || (online.party?.status === 'won')) {
+    if (!bot.won) { bot.won = true; botLog('The boss is down! Dungeon cleared.'); }
+    bot.phase = 'done';
+    moveTarget = null;
+    return;
+  }
+  const [bx, bz] = d.boss;
+  const me = d.cell(P.x, P.z), goal = d.cell(bx, bz);
+  const route = botRoute(me, goal, true);
+  if (!route) { botLog('No way to the boss?'); return; }
+  const door = route.find(([c, r]) => d.rows[r][c] === 'D' && !d.open.has(`${r},${c}`));
+  if (!door) { botPathTo(bx, bz, false, dt); return; }
+  if (P.keys > 0) {
+    const [dx, dz] = d.toW(door[0], door[1]);
+    if (Math.hypot(dx - P.x, dz - P.z) < 3.0) { moveTarget = null; interact(); botLog('Unlocked the door with a key'); }
+    else botPathTo(dx, dz, true, dt);
+    return;
+  }
+  // need a key: go to the closest one we can reach
+  const keysLeft = d.keys.filter((k) => k.mesh.visible).map((k) => ({ k, route: botRoute(me, [k.c, k.r], false) })).filter((x) => x.route);
+  keysLeft.sort((a, b) => a.route!.length - b.route!.length);
+  if (keysLeft.length) {
+    const [kx, kz] = d.toW(keysLeft[0].k.c, keysLeft[0].k.r);
+    if (bot.note !== 'Going for the key') botLog('Going for the key');
+    botPathTo(kx, kz, false, dt);
+  } else botLog('Stuck: no key in reach');
+}
+
+function botThink(dt: number) {
+  if (!botOn) return;
+  bot.t += dt;
+  if (bot.phase === 'boot') { if (heroReady) botBoot(); return; }
+  if (mode === 'dead') {
+    bot.deaths++;
+    botLog('Fell in battle. Getting back up.');
+    ($('b-rise') as HTMLButtonElement | null)?.click();
+    bot.phase = 'farm';
+    return;
+  }
+  if (mode === 'dialog') { advance(); return; }
+  if (mode === 'shop') { closeShop(); return; }
+  if (mode === 'menu') { closeMenu(); return; }
+  if (mode !== 'play' || bot.phase === 'done') return;
+  if (P.hp < P.maxHp * 0.35 && P.potions > 0) drinkPotion();
+  if (dungeon) { bot.phase = 'dungeon'; botDungeon(dt); return; }
+  const crypt = entrances.find((e) => e.d.def.id === 'crypt')!;
+  if (P.lvl < botTargetLvl) {
+    if (bot.phase !== 'farm') { bot.phase = 'farm'; }
+    if (bot.note !== `Training in the fields (level ${P.lvl})`) botLog(`Training in the fields (level ${P.lvl})`);
+    const field = zones[0];
+    if (!botFight(14, dt, (e) => Math.hypot(e.x - field.x, e.z - field.z) < field.r + 6)) botWalk(field.x, field.z, dt);
+    return;
+  }
+  if (bot.phase !== 'travel') { bot.phase = 'travel'; botLog(`Level ${P.lvl}. Heading to the Mossy Crypt`); }
+  const [ex, ez] = front(crypt, 2.4);
+  if (botFight(5, dt)) return;
+  if (Math.hypot(ex - P.x, ez - P.z) < 2.6) {
+    moveTarget = null;
+    // go in together: wait at the door until every online party member is here (or already inside)
+    const party = online.party;
+    if (party) {
+      const mates = party.members.filter((m) => m.online && m.name !== online.name);
+      const ready = mates.filter((m) => m.zone === `dungeon:${party.dungeon}` || online.others.some((o) => o.name === m.name && Math.hypot(o.x - ex, o.z - ez) < 10));
+      if (ready.length < mates.length) {
+        const msg = `Waiting for the party at the crypt (${ready.length + 1}/${mates.length + 1} here)`;
+        if (bot.note !== msg) botLog(msg);
+        return;
+      }
+    }
+    enterDungeon(crypt);
+    botLog('Entered the Mossy Crypt');
+  } else botWalk(ex, ez, dt);
+}
+if (botOn) {
+  Object.defineProperty(window, 'botState', { value: bot });
+  Object.defineProperty(window, 'botView', { get: () => ({
+    phase: bot.phase, note: bot.note, lvl: P.lvl, xp: P.xp, hp: Math.round(P.hp), maxHp: P.maxHp, keys: P.keys, potions: P.potions, zone: zoneId(),
+    party: online.party, won: bot.won, deaths: bot.deaths, kills: bot.kills, x: Math.round(P.x), z: Math.round(P.z), playTime: Math.round(playTime),
+    boss: enemies.filter((e) => e.T.boss).map((e) => ({ name: e.T.name, hp: Math.round(e.hp), max: e.partyMax ?? e.T.hp, state: e.state })),
+  }) });
+}
+
 // =====================================================================
 // Main loop
 // =====================================================================
@@ -3513,6 +3880,8 @@ function loop(now: number) {
   sparks.update(realDt);
   dust.update(realDt);
   updateCamera(realDt);
+  updateOnline(realDt);
+  botThink(realDt);
 
   // Floating numbers
   for (let i = floats.length - 1; i >= 0; i--) {
@@ -3524,12 +3893,12 @@ function loop(now: number) {
     if (f.t > 0.9) { f.el.remove(); floats.splice(i, 1); }
   }
   skyDome.position.copy(camera.position);
-  if (mode === 'play') autoGfx(realDt);
-  composer.render(realDt);
+  if (mode === 'play' && !botOn) autoGfx(realDt);
+  if (!botOn) composer.render(realDt);
   requestAnimationFrame(loop);
 }
 
-showTitle();
+if (!botOn) showTitle();
 requestAnimationFrame(loop);
 addEventListener('beforeunload', save);
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });

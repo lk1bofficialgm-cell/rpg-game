@@ -740,3 +740,35 @@ blockquote { margin: 0 0 8px; padding: 9px 14px; border-left: 2px solid var(--go
   .acts [data-act='talk'] { display: none; }
   .acts [data-act='talk'].ready { display: grid; }
 }
+
+/* ---------- Online ---------- */
+.acct { display: flex; flex-direction: column; gap: 8px; padding: 4px 18px; }
+.acct-title { font-family: var(--title); color: var(--gold-hi); letter-spacing: 3px; text-transform: uppercase; text-align: center; font-size: 14px; margin-bottom: 4px; }
+.tin { width: 100%; padding: 10px 12px; font: inherit; font-size: 15px; color: var(--ink); background: #140c18; border: 1px solid var(--line); outline: none; -webkit-user-select: text; user-select: text; }
+.tin:focus { border-color: var(--gold-hi); box-shadow: 0 0 0 1px var(--gold-hi); }
+.acct-msg { min-height: 18px; margin: 0; font-size: 13px; color: #ffb3a0; text-align: center; }
+.setting .tin { width: auto; flex: 1; margin-right: 8px; text-transform: uppercase; letter-spacing: 2px; }
+.pcode { font-family: var(--title); letter-spacing: 3px; color: var(--gold-hi); font-size: 18px; }
+.plist { list-style: none; padding: 0; margin: 8px 0; }
+.plist li { padding: 4px 0; font-size: 14px; }
+.plist .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #555; }
+.plist .dot.on { background: var(--good); box-shadow: 0 0 6px var(--good); }
+.plog { margin: 6px 0 10px; padding: 8px 10px; background: #140c18; border: 1px solid var(--line-soft); font-size: 13px; color: var(--muted); max-height: 120px; overflow-y: auto; }
+#party { position: fixed; z-index: 3; left: 14px; top: 190px; width: 190px; padding: 8px 10px; background: rgba(20, 12, 24, 0.82); border: 1px solid var(--line); font-size: 12px; pointer-events: none; }
+#party .phead { font-family: var(--title); letter-spacing: 2px; text-transform: uppercase; color: var(--gold); font-size: 11px; margin-bottom: 4px; }
+#party .phead b { color: var(--gold-hi); }
+#party .pm { display: grid; grid-template-columns: 1fr 70px; align-items: center; gap: 6px; margin: 3px 0; }
+#party .pm.off { opacity: 0.45; }
+#party .pm small { color: var(--muted); }
+#party i { display: block; height: 6px; background: #0b070d; border: 1px solid #000; }
+#party i b { display: block; height: 100%; background: linear-gradient(180deg, var(--hp-hi), var(--hp)); }
+#party .pboss { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-soft); color: #ffb08a; }
+#party .pboss i { height: 8px; margin-top: 3px; }
+#party .pboss i b { background: linear-gradient(180deg, #ffb06a, #c2552a); }
+#party .pboss.won { color: var(--good); }
+.nametag.player b { color: #9fd0ff; }
+.nametag.player i { display: block; height: 3px; margin-top: 2px; background: var(--hp-hi); }
+@media (pointer: coarse) {
+  #party { top: auto; bottom: 230px; left: max(12px, env(safe-area-inset-left)); width: 150px; font-size: 11px; }
+}
+.nametag.player span { display: block; }
