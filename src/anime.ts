@@ -22,7 +22,7 @@ const ACCENT = [0x3ff0ff, 0xff3fb4, 0x9b6bff, 0x4ade80, 0xffb020, 0xf87171, 0x38
 
 export const HAIRSTYLES = ["spiky", "long", "ponytail", "beanie", "hood", "buns", "swept"] as const;
 export const OUTFITS = ["hoodie", "coat", "vest", "jacket"] as const;
-export const EXTRAS = ["none", "headphones", "visor", "mask", "scarf"] as const;
+export const EXTRAS = ["none", "headphones", "visor", "mask", "scarf", "glasses", "goggles"] as const;
 export type Look = {
   /** outfit colors (fantasy villagers) */
   colors?: { cloth?: number; cloth2?: number; top?: number; skin?: number };
@@ -66,8 +66,6 @@ export function makeChibi(name: string, look: Look = lookFor(name, -1)): Chibi {
   const hairMat = new THREE.MeshStandardMaterial({ map: hairTex.map, bumpMap: hairTex.bump, bumpScale: 1.2, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
   const hairCapMat = new THREE.MeshStandardMaterial({ map: hairTex.capMap, bumpMap: hairTex.capBump, bumpScale: 1.2, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
   const accentMat = new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.9, roughness: 0.4 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x07060c, roughness: 0.2 });
-  const shine = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const sole = new THREE.MeshStandardMaterial({ color: 0xe9e7f2, roughness: 0.6 });
   // top layer: dark hoodie/coat, light jacket, or a light shirt under a vest
   const top = look.outfit === "jacket" || look.outfit === "vest"
@@ -170,20 +168,52 @@ export function makeChibi(name: string, look: Look = lookFor(name, -1)): Chibi {
   const head = new THREE.Group();
   head.position.y = 1.5;
   body.add(head);
-  const face = mesh(new THREE.SphereGeometry(0.3, 24, 18), skin);
-  face.scale.set(1, 1.02, 0.95);
+  // anime face: rounded skull, narrower jaw and a soft pointed chin (not a ball)
+  const face = mesh(faceGeometry(0.3), skin);
   head.add(face);
-  head.add(mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 10), skin, 0, -0.3, 0)); // neck
+  head.add(mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 12), skin, 0, -0.3, -0.02)); // neck
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0x1a1220 });
+  const white = new THREE.MeshBasicMaterial({ color: 0xfbf8ff });
+  const irisMat = new THREE.MeshBasicMaterial({ color: accent });
+  const irisDark = new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).multiplyScalar(0.45) });
+  const browMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hairCol).multiplyScalar(0.8), roughness: 0.7 });
   for (const s of [-1, 1]) {
-    const eye = mesh(new THREE.SphereGeometry(0.07, 16, 12), eyeMat, s * 0.115, -0.045, 0.25);
-    eye.scale.set(0.8, 1.2, 0.45);
+    const eye = new THREE.Group();
+    eye.position.set(s * 0.108, -0.045, 0.262);
+    eye.rotation.y = s * 0.32;
     head.add(eye);
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), new THREE.MeshBasicMaterial({ color: accent }));
-    iris.position.set(s * 0.115, -0.07, 0.275); iris.scale.set(1, 0.8, 0.4);
-    head.add(iris);
-    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 6), shine);
-    hl.position.set(s * 0.115 + 0.022, -0.01, 0.282);
-    head.add(hl);
+    // white of the eye, a big colored iris with a darker ring, pupil and two highlights
+    const sclera = new THREE.Mesh(new THREE.CircleGeometry(0.052, 24), white);
+    sclera.scale.set(0.95, 1.12, 1); eye.add(sclera);
+    const ring = new THREE.Mesh(new THREE.CircleGeometry(0.04, 24), irisDark);
+    ring.scale.set(0.85, 1.1, 1); ring.position.set(s * -0.004, -0.004, 0.001); eye.add(ring);
+    const iris = new THREE.Mesh(new THREE.CircleGeometry(0.033, 24), irisMat);
+    iris.scale.set(0.85, 1.1, 1); iris.position.set(s * -0.004, -0.008, 0.002); eye.add(iris);
+    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.014, 16), lineMat);
+    pupil.scale.set(0.8, 1.2, 1); pupil.position.set(s * -0.004, -0.004, 0.003); eye.add(pupil);
+    const hl1 = new THREE.Mesh(new THREE.CircleGeometry(0.011, 12), white); hl1.position.set(s * 0.01, 0.016, 0.004); eye.add(hl1);
+    const hl2 = new THREE.Mesh(new THREE.CircleGeometry(0.005, 10), white); hl2.position.set(s * -0.014, -0.02, 0.004); eye.add(hl2);
+    // thick upper lash line with a little flick at the outer corner
+    const lash = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.007, 4, 18, Math.PI * 0.9), lineMat);
+    lash.scale.set(1, 1.15, 1); lash.rotation.z = Math.PI * 0.05; lash.position.set(0, 0.003, 0.004); eye.add(lash);
+    const flick = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.008, 0.004), lineMat);
+    flick.position.set(s * 0.05, 0.04, 0.004); flick.rotation.z = s * 0.5; eye.add(flick);
+    // eyebrow
+    const brow = mesh(new THREE.TorusGeometry(0.045, 0.006, 4, 12, Math.PI * 0.6), browMat, s * 0.11, 0.06, 0.262);
+    brow.rotation.set(0, s * 0.32, Math.PI * 0.2);
+    head.add(brow);
+    // ear
+    const ear = mesh(new THREE.SphereGeometry(0.045, 10, 8), skin, s * 0.285, -0.06, 0.0);
+    ear.scale.set(0.5, 1, 0.8); head.add(ear);
+  }
+  // small nose and mouth
+  const nose = mesh(new THREE.ConeGeometry(0.014, 0.035, 6), new THREE.MeshStandardMaterial({ color: 0xe8b8a6, roughness: 0.7 }), 0, -0.105, 0.288);
+  nose.rotation.x = Math.PI / 2 + 0.35; head.add(nose);
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.005, 4, 12, Math.PI * 0.7), new THREE.MeshBasicMaterial({ color: 0x8a3a4a }));
+  mouth.position.set(0, -0.155, 0.262); mouth.rotation.set(-0.25, 0, Math.PI + Math.PI * 0.15); head.add(mouth);
+  for (const s of [-1, 1]) { // soft blush
+    const blush = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), new THREE.MeshBasicMaterial({ color: 0xff8fa8, transparent: true, opacity: 0.28 }));
+    blush.position.set(s * 0.14, -0.11, 0.235); blush.rotation.y = s * 0.55; blush.scale.set(1.3, 0.7, 1); head.add(blush);
   }
   /** A curved, tapering lock of hair from p0 (root) through p1 to p2 (tip). */
   const addLock = (p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, w: number) => {
@@ -243,7 +273,7 @@ export function makeChibi(name: string, look: Look = lookFor(name, -1)): Chibi {
       addCap(); addBack(); addFringe(0.1, 9); addSideLocks(0.42);
       // flowing locks down the back
       for (let i = 0; i < 11; i++) {
-        const a = Math.PI * 0.55 + (i / 10) * Math.PI * 0.9; // around the back
+        const a = Math.PI * 0.12 + (i / 10) * Math.PI * 0.76; // around the back (z < 0)
         const x = Math.cos(a) * 0.3, z = Math.sin(a) * -0.3 - 0.05;
         addLock(V(x * 0.9, 0.05, z * 0.9), V(x * 1.25, -0.25, z * 1.2 - 0.04), V(x * 1.15 + (rnd() - 0.5) * 0.05, -0.72 - rnd() * 0.12, z * 1.05 - 0.08), 0.1);
       }
@@ -303,6 +333,23 @@ export function makeChibi(name: string, look: Look = lookFor(name, -1)): Chibi {
     const mask = mesh(new THREE.CylinderGeometry(0.3, 0.25, 0.17, 24, 1, true, -1.05, 2.1), new THREE.MeshStandardMaterial({ color: 0x111018, roughness: 0.7, side: THREE.DoubleSide }), 0, -0.19, 0.005);
     head.add(mask);
     head.add(mesh(new THREE.BoxGeometry(0.1, 0.015, 0.02), accentMat, 0, -0.19, 0.29));
+  }
+  if (look.extra === "glasses") {
+    const frame = new THREE.MeshStandardMaterial({ color: 0x2a2a35, metalness: 0.6, roughness: 0.3 });
+    for (const sx of [-1, 1]) {
+      const rim = mesh(new THREE.TorusGeometry(0.058, 0.007, 6, 20), frame, sx * 0.108, -0.045, 0.285);
+      rim.rotation.y = sx * 0.32; head.add(rim);
+    }
+    head.add(mesh(new THREE.BoxGeometry(0.05, 0.008, 0.008), frame, 0, -0.035, 0.298));
+  } else if (look.extra === "goggles") {
+    const strap = mesh(new THREE.TorusGeometry(0.335, 0.025, 6, 32), new THREE.MeshStandardMaterial({ color: 0x2b2520, roughness: 0.8 }), 0, 0.17, -0.02);
+    strap.rotation.x = Math.PI / 2 - 0.35; head.add(strap);
+    for (const sx of [-1, 1]) {
+      const g = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 18), new THREE.MeshStandardMaterial({ color: 0x6b5a3a, metalness: 0.7, roughness: 0.3 }), sx * 0.11, 0.22, 0.21);
+      g.rotation.x = Math.PI / 2 - 0.6; head.add(g);
+      const lens = mesh(new THREE.CircleGeometry(0.058, 18), new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.5, metalness: 0.2, roughness: 0.1 }), sx * 0.11, 0.24, 0.245);
+      lens.rotation.x = -0.6; head.add(lens);
+    }
   }
   if (look.extra === "scarf") {
     const scarf = mesh(new THREE.TorusGeometry(0.16, 0.06, 8, 20), accentMat, 0, 1.2, 0); scarf.rotation.x = Math.PI / 2; body.add(scarf);
@@ -520,4 +567,26 @@ export function backSword(c: Chibi, accent: number) {
   g.position.set(0.05, 0.55, -0.22);
   g.rotation.z = 0.7;
   c.body.add(g);
+}
+
+/** Anime head shape: a sphere with a narrower jaw and a soft, slightly pointed chin. */
+function faceGeometry(r: number) {
+  const g = new THREE.SphereGeometry(r, 32, 24);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const ny = y / r;
+    if (ny < 0) {
+      const k = -ny;
+      x *= 1 - 0.34 * Math.pow(k, 1.3);
+      z *= z > 0 ? 1 - 0.08 * k : 1 - 0.28 * k;
+      y *= 1 + 0.2 * k;
+      if (z > 0) z += 0.03 * r * Math.pow(k, 2) * (1 - Math.abs(x) / r); // chin comes forward a touch
+    }
+    // flatter face front, fuller back of the skull
+    if (z > 0) z *= 0.93;
+    p.setXYZ(i, x * 1.02, y * 1.04, z);
+  }
+  g.computeVertexNormals();
+  return g;
 }
