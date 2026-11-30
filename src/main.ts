@@ -2220,16 +2220,19 @@ let time = 0;
 let dayT = 0.12;
 const DAY_LEN = 420;
 const SAVE_KEY = 'embervale-save-v1';
-function save() {
-  if (mode === 'title') return;
-  try {
-    const data = {
+function saveData() {
+  return {
       x: dungeon ? returnPos.x : P.x, z: dungeon ? returnPos.z : P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp - gearHp, maxMp: P.maxMp - gearMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
       gear: Object.values(gear), bag, depthBest,
       baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened && !c.where.startsWith('depths')).map((c) => c.id),
       flags: [...flags].filter((f) => !f.includes('depths-')), shards, keys: P.keys, camSens, tut: tut.step,
       beaten: B.beaten, dayT, playTime,
-    };
+  };
+}
+function save() {
+  if (mode === 'title') return;
+  try {
+    const data = saveData();
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     cloudSave(data);
   } catch { /* storage unavailable */ }
@@ -3633,15 +3636,127 @@ type BotPhase = 'boot' | 'farm' | 'travel' | 'dungeon' | 'done' | 'dead';
 const bot = { phase: 'boot' as BotPhase, note: '', t: 0, stuckT: 0, lastX: 0, lastZ: 0, sideT: 0, sideX: 0, sideZ: 0, log: [] as string[], won: false, deaths: 0, kills: 0 };
 const botLog = (s: string) => { bot.note = s; bot.log.push(`${Math.round(playTime)}s ${s}`); if (bot.log.length > 60) bot.log.shift(); };
 const botTargetLvl = Number(BOT.get('lvl') ?? 3);
+/** 'crypt': train, then clear the Mossy Crypt with the party. 'level': just train up to the target level. */
+const botGoal = BOT.get('goal') === 'level' ? 'level' : 'crypt';
+let botBooting = false;
 
-function botBoot() {
+async function botBoot() {
+  if (botBooting) return;
+  botBooting = true;
   useToken(BOT.get('token') ?? '', BOT.get('name') ?? '');
   try { localStorage.clear(); } catch { /* ignore */ }
-  startGame(null);
-  endIntro();
+  // continue the account's own hero from its cloud save
+  let s: Record<string, unknown> | null = null;
+  try { s = (await fetchMe()).save; } catch { /* offline: new hero */ }
+  if (s && typeof s === 'object') {
+    startGame(s);
+    botLog(`Continuing my hero (level ${P.lvl})`);
+  } else {
+    startGame(null);
+    endIntro();
+    botLog('Started a new hero');
+  }
   tut.step = 99;
-  botLog('Started a new hero');
   bot.phase = 'farm';
+}
+
+/** Where to train: harder fields as the hero gets stronger, moving on when a field is cleared out. */
+let botZone: Zone | null = null;
+function botField() {
+  const pool = P.lvl < 4 ? [zones[0], zones[1]]   // slimes and wolves
+    : P.lvl < 7 ? [zones[2], zones[3], zones[4]]   // brigands and wolves, across the river
+    : [zones[5], zones[6], zones[3]];              // giant spiders
+  const alive = (z: Zone) => enemies.filter((e) => e.zone === z && e.state !== 'dead').length;
+  if (!botZone || !pool.includes(botZone) || alive(botZone) < 2) {
+    const pick = [...pool].sort((a, b) => alive(b) - alive(a) || Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
+    if (pick !== botZone) botZone = pick;
+  }
+  return botZone;
+}
+// ---- outdoor navigation grid: water, steep hills, trees and rocks are blocked ----
+const NAV = 2, NAV_N = 108;
+let navBlocked: Uint8Array | null = null;
+const navCell = (v: number) => Math.max(0, Math.min(NAV_N - 1, Math.floor((v + 108) / NAV)));
+const navPos = (i: number) => -108 + (i + 0.5) * NAV;
+function navGrid() {
+  if (navBlocked) return navBlocked;
+  navBlocked = new Uint8Array(NAV_N * NAV_N);
+  const probe = { x: 0, z: 0 };
+  for (let r = 0; r < NAV_N; r++) for (let c = 0; c < NAV_N; c++) {
+    const x = navPos(c), z = navPos(r);
+    let bad = !worldWalkable(x, z);
+    if (!bad) { probe.x = x; probe.z = z; worldCollide(probe, 0.7); bad = Math.hypot(probe.x - x, probe.z - z) > 0.4; }
+    navBlocked[r * NAV_N + c] = bad ? 1 : 0;
+  }
+  return navBlocked;
+}
+/** A* over the outdoor grid. */
+function navRoute(fx: number, fz: number, tx: number, tz: number): Array<[number, number]> | null {
+  const g = navGrid();
+  const start = navCell(fz) * NAV_N + navCell(fx);
+  let goal = navCell(tz) * NAV_N + navCell(tx);
+  if (g[goal]) { // target inside a tree or hill: use the nearest open cell
+    let best = -1, bd = Infinity;
+    for (let dr = -4; dr <= 4; dr++) for (let dc = -4; dc <= 4; dc++) {
+      const r = Math.floor(goal / NAV_N) + dr, c = (goal % NAV_N) + dc;
+      if (r < 0 || c < 0 || r >= NAV_N || c >= NAV_N || g[r * NAV_N + c]) continue;
+      const d = dr * dr + dc * dc;
+      if (d < bd) { bd = d; best = r * NAV_N + c; }
+    }
+    if (best < 0) return null;
+    goal = best;
+  }
+  const h = (k: number) => Math.hypot((k % NAV_N) - (goal % NAV_N), Math.floor(k / NAV_N) - Math.floor(goal / NAV_N));
+  const gs = new Map<number, number>([[start, 0]]);
+  const prev = new Map<number, number>();
+  const open: Array<[number, number]> = [[h(start), start]];
+  const closed = new Set<number>();
+  let found = false;
+  while (open.length && closed.size < 9000) {
+    let bi = 0;
+    for (let k = 1; k < open.length; k++) if (open[k][0] < open[bi][0]) bi = k;
+    const [, cur] = open.splice(bi, 1)[0];
+    if (cur === goal) { found = true; break; }
+    if (closed.has(cur)) continue;
+    closed.add(cur);
+    const cr = Math.floor(cur / NAV_N), cc = cur % NAV_N;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const nr = cr + dr, nc = cc + dc;
+      if (nr < 0 || nc < 0 || nr >= NAV_N || nc >= NAV_N) continue;
+      const nk = nr * NAV_N + nc;
+      if (g[nk] && nk !== start) continue;
+      if (dr && dc && (g[cr * NAV_N + nc] || g[nr * NAV_N + cc])) continue; // no corner cutting
+      const ng = gs.get(cur)! + (dr && dc ? 1.414 : 1);
+      if (ng < (gs.get(nk) ?? Infinity)) { gs.set(nk, ng); prev.set(nk, cur); open.push([ng + h(nk), nk]); }
+    }
+  }
+  if (!found) return null;
+  const path: Array<[number, number]> = [];
+  for (let k: number | undefined = goal; k !== undefined; k = prev.get(k)) path.unshift([navPos(k % NAV_N), navPos(Math.floor(k / NAV_N))]);
+  return path;
+}
+let navPath: Array<[number, number]> | null = null, navGoal = '', navT = 0;
+/** Walk anywhere outdoors along a real route (bridges, around hills and trees). */
+function botTravel(x: number, z: number, dt: number) {
+  const key = `${Math.round(x / 4)},${Math.round(z / 4)}`;
+  navT -= dt;
+  if (key !== navGoal || navT <= 0 || !navPath) { navGoal = key; navT = 3; navPath = navRoute(P.x, P.z, x, z); }
+  if (!navPath || navPath.length < 2) { botWalk(x, z, dt); return; }
+  while (navPath.length > 1 && Math.hypot(navPath[0][0] - P.x, navPath[0][1] - P.z) < 1.6) navPath.shift();
+  const [wx, wz] = navPath[Math.min(1, navPath.length - 1)];
+  botWalk(wx, wz, dt);
+}
+/** Wear anything better than what's on, and sell off junk when the bag fills up. */
+let botGearT = 0;
+function botGear(dt: number) {
+  botGearT += dt;
+  if (botGearT < 2) return;
+  botGearT = 0;
+  for (const it of [...bag]) {
+    if (score(it) > score(gear[it.slot])) { equip(it); botLog(`Equipped ${it.name}`); }
+  }
+  if (bag.length >= BAG_MAX - 3) salvage(bag.filter((i) => score(i) <= score(gear[i.slot])));
 }
 
 /** Walk toward a point, sidestepping when stuck on something. */
@@ -3671,7 +3786,7 @@ function botFight(range: number, dt: number, near?: (e: Enemy) => boolean): bool
   if (!best) return false;
   const reach = best.T.boss ? 3.0 : 2.2;
   if (bd > reach) {
-    if (dungeon) botPathTo(best.x, best.z, false, dt); else botWalk(best.x, best.z, dt);
+    if (dungeon) botPathTo(best.x, best.z, false, dt); else if (bd > 5) botTravel(best.x, best.z, dt); else botWalk(best.x, best.z, dt);
     if (best.T.boss && bd < 12 && bd > 5 && P.mp >= 12) { P.face = Math.atan2(best.x - P.x, best.z - P.z); fire(); }
     return true;
   }
@@ -3765,7 +3880,7 @@ function botDungeon(dt: number) {
 function botThink(dt: number) {
   if (!botOn) return;
   bot.t += dt;
-  if (bot.phase === 'boot') { if (heroReady) botBoot(); return; }
+  if (bot.phase === 'boot') { if (heroReady) void botBoot(); return; }
   if (mode === 'dead') {
     bot.deaths++;
     botLog('Fell in battle. Getting back up.');
@@ -3778,15 +3893,27 @@ function botThink(dt: number) {
   if (mode === 'menu') { closeMenu(); return; }
   if (mode !== 'play' || bot.phase === 'done') return;
   if (P.hp < P.maxHp * 0.35 && P.potions > 0) drinkPotion();
+  botGear(dt);
+  if (botGoal === 'level' && P.lvl >= botTargetLvl) {
+    bot.phase = 'done'; botLog(`Reached level ${P.lvl}!`); save(); cloudSave(saveData(), true);
+    moveTarget = null;
+    return;
+  }
   if (dungeon) { bot.phase = 'dungeon'; botDungeon(dt); return; }
   const crypt = entrances.find((e) => e.d.def.id === 'crypt')!;
   if (P.lvl < botTargetLvl) {
     if (bot.phase !== 'farm') { bot.phase = 'farm'; }
-    if (bot.note !== `Training in the fields (level ${P.lvl})`) botLog(`Training in the fields (level ${P.lvl})`);
-    const field = zones[0];
-    if (!botFight(14, dt, (e) => Math.hypot(e.x - field.x, e.z - field.z) < field.r + 6)) botWalk(field.x, field.z, dt);
+    const field = botField();
+    const where = field === zones[0] || field === zones[1] ? 'the fields' : field === zones[5] || field === zones[6] ? 'the spider woods' : 'the brigand camps';
+    if (bot.note !== `Training at ${where} (level ${P.lvl})` && !bot.note.startsWith('Equipped')) botLog(`Training at ${where} (level ${P.lvl})`);
+    const nearField = Math.hypot(P.x - field.x, P.z - field.z) < field.r + 8;
+    if (!(nearField && botFight(14, dt, (e) => Math.hypot(e.x - field.x, e.z - field.z) < field.r + 6))) {
+      if (botFight(4, dt)) return; // defend yourself on the way
+      botTravel(field.x, field.z, dt);
+    }
     return;
   }
+  if (botGoal === 'level') return;
   if (bot.phase !== 'travel') { bot.phase = 'travel'; botLog(`Level ${P.lvl}. Heading to the Mossy Crypt`); }
   const [ex, ez] = front(crypt, 2.4);
   if (botFight(5, dt)) return;
