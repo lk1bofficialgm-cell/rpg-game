@@ -778,3 +778,85 @@ blockquote { margin: 0 0 8px; padding: 9px 14px; border-left: 2px solid var(--go
 @media (pointer: coarse) and (orientation: portrait) {
   #toast { top: 30%; }
 }
+
+/* ---------- Hero tab v2: bag and gear first, stats on their own tab ---------- */
+#menu .panel { min-width: 0; }
+#menubody { overflow-x: hidden; min-width: 0; }
+.seg { display: flex; gap: 0; margin: 0 0 12px; border: 1px solid var(--line); }
+.seg button { flex: 1; min-height: 40px; border: 0; background: transparent; color: var(--muted); font-family: var(--title); font-weight: 700; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; cursor: pointer; }
+.seg button.on { background: linear-gradient(180deg, rgba(195, 91, 182, 0.28), rgba(60, 28, 66, 0.4)); color: var(--gold-hi); }
+.seg button:focus-visible, .gslot:focus-visible, .bcell:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.treasure { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 10px; margin-bottom: 12px; background: rgba(20, 12, 24, 0.5); border: 1px solid var(--line-soft); }
+.treasure span { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.treasure .lvl { margin-left: auto; color: var(--muted); font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
+.treasure .lvl b { color: var(--gold-hi); font-size: 15px; }
+.gear { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.gslot { flex-direction: column; justify-content: center; gap: 4px; min-height: 76px; padding: 8px 6px; text-align: center; }
+.gslot i { font-size: 28px; line-height: 1; filter: drop-shadow(0 2px 3px #000); }
+.gslot span { max-width: 100%; font-size: 11px; line-height: 1.25; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.gslot.empty i { opacity: 0.5; filter: grayscale(1); }
+.bcell i { font-size: 24px; filter: drop-shadow(0 2px 3px #000); }
+.bcell.r1 { background: radial-gradient(circle at 50% 35%, #22355e, #121022 80%); }
+.bcell.r2 { background: radial-gradient(circle at 50% 35%, #4a3a12, #161018 80%); }
+.bcell.r3 { background: radial-gradient(circle at 50% 35%, #5a2a08, #180e10 80%); }
+.label .ups { margin-left: 8px; color: #6be36b; font-size: 11px; letter-spacing: 1px; }
+.baggrid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+/* The item card sits at the bottom of the window while you browse the bag */
+#itemview { position: sticky; bottom: -20px; margin: 0 -26px -20px; padding: 10px 26px 16px; background: linear-gradient(180deg, rgba(18, 11, 22, 0.86), #120b16 18%); border-top: 1px solid var(--line-soft); }
+#itemview .icard { margin: 0; }
+#itemview .ivclose { float: right; width: 32px; height: 32px; margin: -2px -6px 0 8px; border: 1px solid var(--line); background: #1e1424; color: var(--gold-hi); cursor: pointer; }
+#itemview .ibtns .rbtn { min-height: 44px; }
+#itemview .hint { margin: 0; }
+/* Bag button next to the menu button, with a count of upgrades waiting */
+#bagbtn { position: absolute; left: -40px; top: 66px; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--gold-hi); background: radial-gradient(circle, #3a2a42, #1a1220); border: 1px solid var(--gold); box-shadow: 0 0 0 1px #000; cursor: pointer; }
+#bagbtn svg { width: 18px; height: 18px; }
+#bagdot, .bagdot { position: absolute; right: -4px; top: -4px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: #3fa34d; color: #fff; font-size: 10px; line-height: 16px; text-align: center; box-shadow: 0 0 0 1px #000; font-style: normal; }
+@media (max-width: 720px) {
+  #menubody { padding: 14px 14px; }
+  #itemview { bottom: -14px; margin: 0 -14px -14px; padding: 10px 14px 14px; }
+  .gear { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .gslot { min-height: 68px; padding: 6px 3px; }
+  .gslot i { font-size: 24px; }
+  .gslot span { font-size: 10px; }
+  .baggrid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .statgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #menu { padding: 8px; }
+  #menu .panel { max-height: calc(100dvh - 16px); }
+}
+@media (pointer: coarse) {
+  #bagbtn { left: -36px; top: 58px; width: 30px; height: 30px; }
+}
+
+/* ---------- Phone controls v2 ---------- */
+/* Touch anywhere in the lower-left to walk: the stick jumps under your thumb */
+#stickzone { display: none; }
+@media (pointer: coarse) {
+  #stickzone { display: block; pointer-events: auto; position: absolute; left: 0; bottom: 0; width: 46vw; height: 52vh; touch-action: none; }
+  #stick { width: 124px; height: 124px; left: max(16px, env(safe-area-inset-left)); opacity: 0.55; transition: opacity 0.15s; }
+  #stick.live { opacity: 1; }
+  #knob { width: 56px; height: 56px; margin: -28px; }
+  /* One arc of big buttons around the attack button: inner ring = combat basics, outer ring = skills */
+  .acts { width: 270px; height: 270px; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
+  .acts button { width: 60px; height: 60px; }
+  .acts button svg { width: 55%; height: 55%; }
+  .acts .big { width: 92px; height: 92px; right: 0; bottom: 0; }
+  .acts [data-act='roll'] { right: 128px; bottom: 16px; width: 60px; height: 60px; }
+  .acts [data-act='potion'] { right: 95px; bottom: 95px; width: 60px; height: 60px; }
+  .acts [data-act='fire'] { right: 16px; bottom: 128px; width: 60px; height: 60px; }
+  .acts #blockbtn { right: 190px; bottom: 62px; width: 56px; height: 56px; }
+  .acts [data-act='charge'] { right: 173px; bottom: 131px; width: 54px; height: 54px; }
+  .acts [data-act='cry'] { right: 105px; bottom: 188px; width: 54px; height: 54px; }
+  .acts [data-act='whirl'] { right: 26px; bottom: 209px; width: 54px; height: 54px; }
+  .acts [data-act='talk'] { right: 183px; bottom: 209px; width: 54px; height: 54px; }
+  /* Clear states: dim when you can't use it, glow ring when it's ready */
+  .acts button.off { opacity: 0.4; filter: grayscale(0.7); }
+  .acts .skill.ready { border-color: var(--gold); }
+  .acts .skill .cd { background: rgba(0, 0, 0, 0.7); }
+  .acts button:active { transform: scale(0.94); }
+  /* Menu and bag: proper 44px tap targets beside the minimap */
+  #menubtn { left: -50px; top: 14px; width: 44px; height: 44px; }
+  #bagbtn { left: -50px; top: 66px; width: 44px; height: 44px; }
+  #menubtn svg, #bagbtn svg { width: 22px; height: 22px; }
+  /* Tips sit above the whole button arc */
+  #tutorial { bottom: calc(env(safe-area-inset-bottom, 0px) + 300px); }
+}

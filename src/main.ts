@@ -2564,7 +2564,7 @@ function closeMenu() {
   mode = 'play';
   sfx.ui();
 }
-const MENU_TITLES: Record<string, string> = { hero: 'Character', journal: 'Journal', map: 'World Map', online: 'Online', settings: 'Settings' };
+const MENU_TITLES: Record<string, string> = { hero: 'Hero', journal: 'Journal', map: 'World Map', online: 'Online', settings: 'Settings' };
 // ---------- Hero tab: stats, equipment, bag ----------
 let selItem: string | null = null;
 const pct = (v: number) => `${Math.round(v)}%`;
@@ -2588,11 +2588,24 @@ function itemCard(it: Item, where: 'bag' | 'gear') {
     : `<button class="rbtn" id="it-unequip">Take off</button>`;
   return `<div class="icard r${it.rarity}"><div class="iname">${it.name}</div><div class="itype">${RARITY[it.rarity].name} ${SLOT_NAMES[it.slot]} · Item level ${it.ilvl}</div><ul>${stats}</ul>${power}${cmp}<div class="ibtns">${btns}</div></div>`;
 }
+let heroView: 'bag' | 'stats' = 'bag';
 function renderHero(body: HTMLElement) {
   const need = xpNeed(P.lvl);
   const sel = bag.find((i) => i.id === selItem) ?? Object.values(gear).find((i) => i?.id === selItem) ?? null;
   const selWhere = sel && bag.includes(sel) ? 'bag' : 'gear';
-  body.innerHTML = `
+  const seg = `<div class="seg" role="tablist">
+      <button role="tab" aria-selected="${heroView === 'bag'}" data-hv="bag" class="${heroView === 'bag' ? 'on' : ''}">Bag &amp; gear</button>
+      <button role="tab" aria-selected="${heroView === 'stats'}" data-hv="stats" class="${heroView === 'stats' ? 'on' : ''}">Stats</button>
+    </div>`;
+  const treasures = `<div class="treasure">
+      <span title="Gold"><i class="ic coin"></i><b>${P.gold}</b></span>
+      <span title="Potions"><i class="ic flask"></i><b>${P.potions}</b></span>
+      <span title="Keys"><i class="ic key"></i><b>${P.keys}</b></span>
+      <span title="Ember Shards"><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards}/2</b></span>
+      <span class="lvl" title="Level">Lv <b>${P.lvl}</b></span>
+    </div>`;
+  if (heroView === 'stats') {
+    body.innerHTML = `${seg}
     <div class="hero-top">
       <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
       <div class="grow"><div class="label">Experience</div><div class="meter xp"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${P.xp} / ${need} XP to next level${depthBest ? ` · Deepest floor: ${depthBest}` : ''}</small></div>
@@ -2606,29 +2619,29 @@ function renderHero(body: HTMLElement) {
       <div><span>Attack speed</span><b>+${G.atkSpeed}%</b></div>
       <div><span>Move speed</span><b>+${G.move}%</b></div>
       <div><span>Better loot</span><b>+${G.find}%</b></div>
-    </div>
-    <div class="label">Equipment</div>
+    </div>${treasures}`;
+  } else {
+    const upCount = bag.filter((i) => score(i) > score(gear[i.slot])).length;
+    body.innerHTML = `${seg}${treasures}
+    <div class="label">Wearing</div>
     <div class="gear">${SLOTS.map((sl) => {
       const it = gear[sl];
-      return `<button class="gslot ${it ? `r${it.rarity}` : 'empty'} ${it && it.id === selItem ? 'sel' : ''}" data-gear="${sl}"><i>${SLOT_ICON[sl]}</i><span>${it ? it.name : SLOT_NAMES[sl]}</span></button>`;
+      return `<button class="gslot ${it ? `r${it.rarity}` : 'empty'} ${it && it.id === selItem ? 'sel' : ''}" data-gear="${sl}" aria-label="${SLOT_NAMES[sl]}: ${it ? it.name : 'empty'}"><i>${SLOT_ICON[sl]}</i><span>${it ? it.name : SLOT_NAMES[sl]}</span></button>`;
     }).join('')}</div>
-    <div class="label">Bag <b class="count">${bag.length} / ${BAG_MAX}</b> ${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage all Common & Magic</button>' : ''}</div>
-    <div class="bagwrap"><div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
+    <div class="label">Bag <b class="count">${bag.length} / ${BAG_MAX}</b>${upCount ? ` <b class="ups">▲ ${upCount} upgrade${upCount > 1 ? 's' : ''}</b>` : ''} ${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage Common &amp; Magic</button>' : ''}</div>
+    <div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
       const it = bag[k];
-      if (!it) return '<div class="bcell empty"></div>';
+      if (!it) return '<div class="bcell empty" aria-hidden="true"></div>';
       const better = score(it) > score(gear[it.slot]);
-      return `<button class="bcell r${it.rarity} ${it.id === selItem ? 'sel' : ''}" data-bag="${it.id}" title="${it.name}"><i>${SLOT_ICON[it.slot]}</i>${better ? '<b class="up">▲</b>' : ''}</button>`;
+      return `<button class="bcell r${it.rarity} ${it.id === selItem ? 'sel' : ''}" data-bag="${it.id}" aria-label="${it.name}${better ? ', upgrade' : ''}"><i>${SLOT_ICON[it.slot]}</i>${better ? '<b class="up">▲</b>' : ''}</button>`;
     }).join('')}</div>
-    <div id="itemview">${sel ? itemCard(sel, selWhere) : '<p class="hint">Tap an item to see it. ▲ means it beats what you wear. ◇ Magic · ◆ Rare · ✦ Legendary</p>'}</div></div>
-    <div class="label">Treasures</div>
-    <div class="bag">
-      <div><i class="ic coin"></i><b>${P.gold}</b><span>Gold</span></div>
-      <div><i class="ic flask"></i><b>${P.potions}</b><span>Potions</span></div>
-      <div><i class="ic key"></i><b>${P.keys}</b><span>Keys</span></div>
-      <div><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards} / 2</b><span>Ember Shards</span></div>
-    </div>`;
-  body.querySelectorAll<HTMLElement>('[data-bag]').forEach((b) => { b.onclick = () => { selItem = b.dataset.bag!; sfx.ui(); renderMenu(); }; });
-  body.querySelectorAll<HTMLElement>('[data-gear]').forEach((b) => { b.onclick = () => { const it = gear[b.dataset.gear as Slot]; if (it) { selItem = it.id; sfx.ui(); renderMenu(); } }; });
+    <div id="itemview" class="${sel ? 'open' : ''}">${sel ? `<button class="ivclose" id="iv-close" aria-label="Close item">✕</button>${itemCard(sel, selWhere)}` : '<p class="hint">Tap an item to see it. ▲ beats what you wear. ◇ Magic · ◆ Rare · ✦ Legendary</p>'}</div>`;
+  }
+  body.querySelectorAll<HTMLElement>('[data-hv]').forEach((b) => { b.onclick = () => { heroView = b.dataset.hv as 'bag' | 'stats'; sfx.ui(); renderMenu(); }; });
+  body.querySelectorAll<HTMLElement>('[data-bag]').forEach((b) => { b.onclick = () => { selItem = selItem === b.dataset.bag ? null : b.dataset.bag!; sfx.ui(); renderMenu(); }; });
+  body.querySelectorAll<HTMLElement>('[data-gear]').forEach((b) => { b.onclick = () => { const it = gear[b.dataset.gear as Slot]; if (it) { selItem = selItem === it.id ? null : it.id; sfx.ui(); renderMenu(); } }; });
+  const cl = body.querySelector<HTMLButtonElement>('#iv-close');
+  if (cl) cl.onclick = () => { selItem = null; renderMenu(); };
   const eq = body.querySelector<HTMLButtonElement>('#it-equip');
   if (eq && sel) eq.onclick = () => equip(sel);
   const sv = body.querySelector<HTMLButtonElement>('#it-salvage');
@@ -2637,6 +2650,17 @@ function renderHero(body: HTMLElement) {
   if (un && sel) un.onclick = () => unequip(sel.slot);
   const sa = body.querySelector<HTMLButtonElement>('#salv-all');
   if (sa) sa.onclick = () => salvage(bag.filter((i) => i.rarity <= 1));
+}
+/** Open straight to the bag (I key, bag buttons). */
+function openBag() {
+  if (mode === 'menu' && menuTab === 'hero' && heroView === 'bag') { closeMenu(); return; }
+  heroView = 'bag';
+  if (mode === 'menu') { menuTab = 'hero'; renderMenu(); } else openMenu('hero');
+}
+/** A dot on the bag buttons when something in the bag beats what you wear. */
+function updateBagDot() {
+  const n = bag.filter((i) => score(i) > score(gear[i.slot])).length;
+  for (const el of document.querySelectorAll<HTMLElement>('#bagdot, .bagdot')) { el.hidden = n === 0; el.textContent = n ? String(n) : ''; }
 }
 function equip(it: Item) {
   const i = bag.indexOf(it);
@@ -2957,6 +2981,11 @@ document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) =
 $('menuclose').onclick = closeMenu;
 $('resume').onclick = closeMenu;
 $('menubtn').addEventListener('pointerdown', (e) => { e.stopPropagation(); audioStart(); if (mode === 'menu') closeMenu(); else openMenu(); });
+// open on click (after the finger lifts), so the same tap can't land on the menu that just opened
+$('bagbtn').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('bagbtn').addEventListener('click', (e) => { e.stopPropagation(); audioStart(); openBag(); });
+$('slot-bag').addEventListener('click', () => openBag());
+setInterval(updateBagDot, 1000);
 
 function showDeath() {
   mode = 'dead';
@@ -3097,6 +3126,7 @@ addEventListener('keydown', (e) => {
   if (mode === 'intro') { endIntro(); return; }
   if (e.code === 'KeyM') { toast(toggleMute() ? 'Sound off' : 'Sound on'); return; }
   if (e.code === 'Escape' && mode === 'shop') { closeShop(); return; }
+  if ((e.code === 'KeyI' || e.code === 'KeyB') && (mode === 'play' || mode === 'menu') && !e.repeat) { openBag(); return; }
   if ((e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Tab') && (mode === 'play' || mode === 'menu')) {
     if (mode === 'menu') closeMenu(); else openMenu(e.code === 'Tab' ? 'journal' : menuTab);
     return;
@@ -3157,29 +3187,48 @@ canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.01, 6, 22); }, { passive: true });
 dlgEl.addEventListener('pointerdown', () => { if (!dlg?.d.choices || dlg.i < dlg.d.lines.length - 1) advance(); });
 
-// Touch joystick
-const stickEl = $('stick'), knob = $('knob');
+// Touch joystick: it appears wherever your left thumb lands (anywhere in the lower left), so you never miss it
+const stickEl = $('stick'), knob = $('knob'), stickZone = $('stickzone');
 let stickId = -1, sx0 = 0, sy0 = 0;
-stickEl.addEventListener('pointerdown', (e) => {
+function stickStart(e: PointerEvent, floating: boolean) {
   audioStart();
   stickId = e.pointerId;
-  stickEl.setPointerCapture(e.pointerId);
-  const r = stickEl.getBoundingClientRect();
-  sx0 = r.left + r.width / 2; sy0 = r.top + r.height / 2;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  if (floating) {
+    sx0 = e.clientX; sy0 = e.clientY;
+    stickEl.style.left = `${sx0 - stickEl.offsetWidth / 2}px`;
+    stickEl.style.top = `${sy0 - stickEl.offsetHeight / 2}px`;
+    stickEl.style.bottom = 'auto';
+  } else {
+    const r = stickEl.getBoundingClientRect();
+    sx0 = r.left + r.width / 2; sy0 = r.top + r.height / 2;
+  }
+  stickEl.classList.add('live');
   moveStick(e);
-});
+}
 function moveStick(e: PointerEvent) {
   if (e.pointerId !== stickId) return;
   let dx = e.clientX - sx0, dy = e.clientY - sy0;
-  const l = Math.hypot(dx, dy), max = 46;
+  const l = Math.hypot(dx, dy), max = 48;
   if (l > max) { dx = (dx / l) * max; dy = (dy / l) * max; }
   knob.style.transform = `translate(${dx}px, ${dy}px)`;
-  stick.x = dx / max; stick.y = dy / max;
+  // small dead zone so a resting thumb doesn't drift
+  const k = l < 6 ? 0 : 1;
+  stick.x = (dx / max) * k; stick.y = (dy / max) * k;
 }
-stickEl.addEventListener('pointermove', moveStick);
-const stickEnd = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick.x = stick.y = 0; knob.style.transform = ''; };
-stickEl.addEventListener('pointerup', stickEnd);
-stickEl.addEventListener('pointercancel', stickEnd);
+const stickEnd = (e: PointerEvent) => {
+  if (e.pointerId !== stickId) return;
+  stickId = -1; stick.x = stick.y = 0; knob.style.transform = '';
+  stickEl.classList.remove('live');
+  stickEl.style.left = ''; stickEl.style.top = ''; stickEl.style.bottom = '';
+};
+stickEl.addEventListener('pointerdown', (e) => stickStart(e, false));
+stickZone.addEventListener('pointerdown', (e) => stickStart(e, true));
+for (const el of [stickEl, stickZone]) {
+  el.addEventListener('pointermove', moveStick);
+  el.addEventListener('pointerup', stickEnd);
+  el.addEventListener('pointercancel', stickEnd);
+}
 const ACTIONS: Record<string, () => void> = {
   attack, roll, fire, potion: drinkPotion, talk: () => (mode === 'dialog' ? advance() : interact()),
   whirl: () => useSkill('whirl'), cry: () => useSkill('cry'), charge: () => useSkill('charge'),
@@ -3200,6 +3249,7 @@ const mctx = mm.getContext('2d')!;
 let hudCache = '';
 const slotFire = $('slot-fire'), slotFireCd = slotFire.querySelector('.cd') as HTMLElement, slotRoll = $('slot-roll');
 const skillCdEls = Object.fromEntries((Object.keys(SKILLS) as SkillId[]).map((id) => [id, [...document.querySelectorAll<HTMLElement>(`[data-act='${id}'] .cd`)]])) as Record<SkillId, HTMLElement[]>;
+const touchFire = document.querySelector('.acts [data-act=fire]') as HTMLElement, touchRoll = document.querySelector('.acts [data-act=roll]') as HTMLElement, touchPotion = document.querySelector('.acts [data-act=potion]') as HTMLElement;
 const slotPotion = $('slot-potion'), potSlot = $('potslot'), blockSlot = $('blockslot'), slotTalk = $('slot-talk'), zoneEl = $('zone');
 /** The name of the area the hero is in, shown above the minimap. */
 function zoneName() {
@@ -3237,8 +3287,11 @@ function updateHUD(dt: number) {
   slotFireCd.style.height = `${(P.castCd / 0.55) * 100}%`;
   for (const id of Object.keys(SKILLS) as SkillId[]) {
     const h = `${(skillCd[id] / SKILLS[id].cd) * 100}%`;
-    for (const cd of skillCdEls[id]) cd.style.height = h;
+    for (const cd of skillCdEls[id]) { cd.style.height = h; cd.parentElement?.classList.toggle('off', P.mp < SKILLS[id].mp); cd.parentElement?.classList.toggle('ready', skillCd[id] <= 0 && P.mp >= SKILLS[id].mp); }
   }
+  touchFire.classList.toggle('off', P.mp < 12);
+  touchRoll.classList.toggle('off', P.st < 22);
+  touchPotion.classList.toggle('off', P.potions <= 0);
   $('slot-cry').classList.toggle('warcry', warCryT > 0);
   slotRoll.classList.toggle('off', P.st < 22);
   slotPotion.classList.toggle('off', P.potions <= 0);

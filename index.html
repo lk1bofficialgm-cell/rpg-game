@@ -25,6 +25,7 @@
         <symbol id="i-cry" viewBox="0 0 32 32"><path d="M8 12h5l7-6v20l-7-6H8z" fill="currentColor"/><path d="M23 11c2 2 2 8 0 10M26 8c4 4 4 12 0 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
         <symbol id="i-charge" viewBox="0 0 32 32"><path d="M4 28L19 13" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M17 9l6-6 6 6-6 6z" fill="currentColor"/><path d="M7 20l-4-1M10 23l-1 4M5 16l-3-3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
         <symbol id="i-menu" viewBox="0 0 32 32"><path d="M6 9h20M6 16h20M6 23h20" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+        <symbol id="i-bag" viewBox="0 0 32 32"><path d="M11 9V7a5 5 0 0 1 10 0v2" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M6 10h20l-1.6 16.5A3 3 0 0 1 21.4 29H10.6a3 3 0 0 1-3-2.5z" fill="currentColor"/><path d="M12 15h8" stroke="#120c16" stroke-width="2.4" stroke-linecap="round"/></symbol>
         <symbol id="i-skull" viewBox="0 0 32 32"><path d="M16 4C9 4 5 9 5 15c0 4 2 6 4 7v5h14v-5c2-1 4-3 4-7 0-6-4-11-11-11z" fill="currentColor"/><circle cx="11.5" cy="15" r="3" fill="#120c16"/><circle cx="20.5" cy="15" r="3" fill="#120c16"/><path d="M14 24h4" stroke="#120c16" stroke-width="2"/></symbol>
       </defs>
     </svg>
@@ -64,6 +65,7 @@
         <button class="slot skill" data-act="cry" id="slot-cry" title="War Cry: +30% damage and armor for 8s"><svg><use href="#i-cry"/></svg><kbd>3</kbd><i class="cd"></i></button>
         <button class="slot skill" data-act="charge" id="slot-charge" title="Charge (10 MP)"><svg><use href="#i-charge"/></svg><kbd>4</kbd><i class="cd"></i></button>
         <button class="slot" data-act="talk" id="slot-talk" title="Talk / open"><svg><use href="#i-hand"/></svg><kbd>E</kbd></button>
+        <button class="slot" id="slot-bag" title="Bag and gear (I)"><svg><use href="#i-bag"/></svg><kbd>I</kbd><b class="bagdot" hidden></b></button>
       </div>
       <div class="bar xp" id="xp"><i></i><span id="xpt"></span></div>
 
@@ -81,6 +83,7 @@
         <div id="zone">Embervale Village</div>
         <canvas id="minimap" width="150" height="150"></canvas>
         <button id="menubtn" aria-label="Open menu"><svg><use href="#i-menu"/></svg></button>
+        <button id="bagbtn" aria-label="Open your bag"><svg><use href="#i-bag"/></svg><b id="bagdot" hidden></b></button>
       </div>
       <div id="quest">
         <div class="qhead">Objectives</div>
@@ -98,6 +101,7 @@
       <div id="toast"></div>
 
       <div id="touch">
+        <div id="stickzone" aria-hidden="true"></div>
         <div id="stick"><div id="knob"></div></div>
         <div class="acts">
           <button data-act="attack" class="big" aria-label="Attack"><svg><use href="#i-sword"/></svg></button>
@@ -128,7 +132,7 @@
       <div class="panel win" role="dialog" aria-label="Game menu">
         <div class="wtitle"><span id="menutitle">Character</span><button id="menuclose" class="wclose" aria-label="Close menu">✕</button></div>
         <nav class="tabs">
-          <button data-tab="hero">Character</button>
+          <button data-tab="hero">Hero</button>
           <button data-tab="journal">Journal</button>
           <button data-tab="map">Map</button>
           <button data-tab="online">Online</button>
