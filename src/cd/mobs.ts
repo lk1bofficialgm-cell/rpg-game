@@ -339,8 +339,18 @@ const BUILD = {
     lump(torso, [0, T * .9, 0], .2, [1.5, .45, 1.1], m.dark, 'mantle'); seg(torso, [.18, T * .85, .11], [-.16, .12, .13], .02, .02, m.leather, 'bandolier', 4);
     add(torso, box(.055, .055, .01), m.sigil, 'sigil', [0, T * .6, .135], [0, 0, PI / 4]);
     lump(head, [0, .13, -.05], .15, [1.05, 1.1, 1.1], m.robe, 'hood'); point(head, [0, .24, -.1], [0, .4, -1], .09, .22, m.robe, 'hood_peak');
-    add(head, box(.15, .17, .04), m.shadow, 'hood_void', [0, .1, .11]); add(head, box(.12, .15, .02), m.mask, 'mask', [0, .1, .135]);
-    for (const s of [-1, 1]) add(head, box(.035, .012, .01), m.shadow, 'mask_slit', [s * .03, .13, .147], [0, 0, -s * .2]);
+    // Mask remodel by Hikari (owner's request): bone skull-mask with deep eye pits, nose ridge, cheek plates, jaw bar and one glowing sigil
+    add(head, box(.15, .17, .04), m.shadow, 'hood_void', [0, .1, .09]);
+    const maskDark = mk('cultist_mask_bone_shade', 0xb8ab88, .65);
+    add(head, new THREE.CylinderGeometry(.12, .11, .16, 9, 1, false, -.62, 1.24), m.mask, 'mask', [0, .1, .016]);
+    add(head, box(.13, .026, .03), maskDark, 'mask_brow', [0, .142, .14], [-.35, 0, 0]);
+    for (const s of [-1, 1]) {
+      add(head, box(.038, .028, .012), m.shadow, 'eye_pit', [s * .033, .118, .135], [0, s * .25, -s * .22]);
+      add(head, box(.035, .06, .014), maskDark, 'mask_cheek', [s * .056, .078, .128], [0, s * .5, 0]);
+    }
+    add(head, new THREE.ConeGeometry(.018, .06, 3), m.mask, 'mask_nose', [0, .093, .149], [PI, 0, 0]);
+    add(head, box(.1, .02, .02), m.mask, 'mask_jaw', [0, .045, .136]);
+    add(head, new THREE.TorusGeometry(.015, .004, 4, 12), m.sigil, 'mask_sigil', [0, .168, .138]);
     const dag = grp(rig.handR, 'dagger');
     seg(dag, [0, 0, -.08], [0, 0, .04], .016, .016, m.leather, 'dagger_grip', 5); add(dag, box(.1, .025, .025), m.steel, 'dagger_guard', [0, 0, .05]); point(dag, [0, 0, .06], [0, 0, 1], .03, .3, m.steel, 'dagger_blade').scale.set(1, 1, .3);
     seg(hips, [.2, .04, .05], [.24, -.2, -.02], .025, .015, m.leather, 'sheath', 4);
