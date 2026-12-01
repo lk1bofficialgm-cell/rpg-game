@@ -98,7 +98,7 @@ fs.mkdirSync(out, { recursive: true });
         const k = (f - 375) / 75, a = 1.2 + k * 0.9, r = 6.2;
         pos = [P.x + Math.sin(a) * r, hy + 1.5, P.z + Math.cos(a) * r]; look = [P.x, hy + 1.1, P.z]; fov = 42;
       } else if (f < 540) { // 3c: low hero shot, slowed down, fireball
-        const k = (f - 450) / 90, a = P.face + 0.5 + k * 0.7, r = 3.5;
+        const k = (f - 450) / 90, a = 0.4 + k * 0.8, r = 3.6; // a fixed sweep: the hero keeps turning to face new targets
         pos = [P.x + Math.sin(a) * r, hy + 0.6, P.z + Math.cos(a) * r]; look = [P.x, hy + 1.5, P.z]; fov = 38; slow = 0.45; ap = 0.0003;
       } else if (f < 615) { // 3d: wide crane over the surrounded hero
         const k = F.ease((f - 540) / 75), a = 2.4 + k * 0.8, r = L(7.5, 10.5, k);

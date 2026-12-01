@@ -1478,6 +1478,7 @@ function updateShots(dt: number) {
 }
 
 function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
+  if (cine.manual) return; // film mode: the hero is never hit, so he never flinches or blinks
   if (P.iframes > 0 || P.state === 'dead' || mode !== 'play') return;
   lastHurtT = time;
   dmg = Math.max(1, Math.round(dmg * dmgScale * (1 - armorCut())));
@@ -1655,7 +1656,7 @@ function animateHero(dt: number) {
   heroK.update(dt);
   if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
   const blink = P.iframes > 0 && P.state !== 'roll' && Math.floor(time * 20) % 2 === 0;
-  hero.root.visible = !blink;
+  hero.root.visible = !blink || cine.manual;
 }
 
 // =====================================================================

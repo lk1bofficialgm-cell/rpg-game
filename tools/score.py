@@ -76,7 +76,7 @@ add(L, R, pad([D2, A2, F3], 3.0), 7.0, 0, 0.5)
 bar = 2.0; chords = [(D2, [D3, F3, A3]), (Bb2, [Bb3 / 2 * 1, D3, F3]), (F2, [F3, A3, C4]), (C2, [C3, E3, G3])]
 t = 10.0; k = 0
 add(L, R, boom(2.5), 10.0, 0, 0.9)
-while t < 23.0 - 1e-6:
+while t < 22.0 - 1e-6:
     root, ch = chords[k % 4]
     add(L, R, brass(root * 2, 1.7), t, -0.15, 0.42); add(L, R, brass(root * 3, 1.7), t, 0.15, 0.25)
     add(L, R, pad([c * 2 for c in ch], bar), t, 0, 0.26)
@@ -89,18 +89,18 @@ while t < 23.0 - 1e-6:
         mel = [74, 77, 81, 77] if k % 2 == 0 else [72, 76, 79, 84]
         for i, n in enumerate(mel): add(L, R, brass(note(n), 0.55), t + i * 0.5, 0.1, 0.2)
     t += bar; k += 1
-for hit in (12.5, 15.0, 18.0, 20.5): add(L, R, boom(1.8), hit, 0, 0.55)   # cuts
-add(L, R, riser(1.5), 21.5, 0, 0.45)
+for hit in (12.5, 15.0, 17.0, 19.5): add(L, R, boom(1.8), hit, 0, 0.55)   # cuts
+add(L, R, riser(1.4), 20.6, 0, 0.45)
 # --- 23 to 28 s: the face-off (dark, slow) ---
-add(L, R, boom(4.0), 23.0, 0, 1.0)
-add(L, R, pad([D2, note(39), A2], 5.2), 23.0, 0, 0.6)             # D with a flat second: menace
-for i, tt in enumerate((24.2, 25.4, 26.4, 27.1, 27.55)):
+add(L, R, boom(4.0), 22.0, 0, 1.0)
+add(L, R, pad([D2, note(39), A2], 5.2), 22.0, 0, 0.6)             # D with a flat second: menace
+for i, tt in enumerate((23.2, 24.4, 25.4, 26.1, 26.55)):
     add(L, R, taiko(60, 1.1, 1.3), tt, 0, 0.55 + i * 0.07)
-add(L, R, riser(2.2), 25.8, 0, 0.6)
+add(L, R, riser(2.2), 24.8, 0, 0.6)
 # --- 28 s: title hit ---
-add(L, R, boom(2.0), 28.0, 0, 1.1)
-add(L, R, brass(D2 * 2, 2.0), 28.0, -0.2, 0.5); add(L, R, brass(A2 * 2, 2.0), 28.0, 0.2, 0.4); add(L, R, brass(D4, 2.0), 28.0, 0, 0.3)
-add(L, R, pad([D3, A3, note(66), D4], 2.0), 28.0, 0, 0.5)
+add(L, R, boom(3.0), 27.0, 0, 1.1)
+add(L, R, brass(D2 * 2, 3.0), 27.0, -0.2, 0.5); add(L, R, brass(A2 * 2, 3.0), 27.0, 0.2, 0.4); add(L, R, brass(D4, 3.0), 27.0, 0, 0.3)
+add(L, R, pad([D3, A3, note(66), D4], 3.0), 27.0, 0, 0.5)
 # --- hall reverb, limiter, fades ---
 def reverb(x, seconds=2.2, mix=0.26):
     n = int(seconds * SR); t = np.arange(n) / SR
