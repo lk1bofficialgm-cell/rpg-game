@@ -339,18 +339,38 @@ const BUILD = {
     lump(torso, [0, T * .9, 0], .2, [1.5, .45, 1.1], m.dark, 'mantle'); seg(torso, [.18, T * .85, .11], [-.16, .12, .13], .02, .02, m.leather, 'bandolier', 4);
     add(torso, box(.055, .055, .01), m.sigil, 'sigil', [0, T * .6, .135], [0, 0, PI / 4]);
     lump(head, [0, .13, -.05], .15, [1.05, 1.1, 1.1], m.robe, 'hood'); point(head, [0, .24, -.1], [0, .4, -1], .09, .22, m.robe, 'hood_peak');
-    // Mask remodel by Hikari (owner's request): bone skull-mask with deep eye pits, nose ridge, cheek plates, jaw bar and one glowing sigil
-    add(head, box(.15, .17, .04), m.shadow, 'hood_void', [0, .1, .09]);
-    const maskDark = mk('cultist_mask_bone_shade', 0xb8ab88, .65);
-    add(head, new THREE.CylinderGeometry(.12, .11, .16, 9, 1, false, -.62, 1.24), m.mask, 'mask', [0, .1, .016]);
-    add(head, box(.13, .026, .03), maskDark, 'mask_brow', [0, .142, .14], [-.35, 0, 0]);
-    for (const s of [-1, 1]) {
-      add(head, box(.038, .028, .012), m.shadow, 'eye_pit', [s * .033, .118, .135], [0, s * .25, -s * .22]);
-      add(head, box(.035, .06, .014), maskDark, 'mask_cheek', [s * .056, .078, .128], [0, s * .5, 0]);
+    // Mask by Hikari (v3, owner's request): one sculpted bone mask with slanted cut-out eyes, glowing eyes in the dark, war paint and a forehead rune
+    // darkness inside the hood: a soft oval, not a box
+    add(head, new THREE.SphereGeometry(.08, 10, 8), m.shadow, 'hood_void', [0, .1, .055], [0, 0, 0], [1, 1.12, .55]);
+    {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, .09);
+      sh.bezierCurveTo(.05, .09, .072, .068, .07, .03);
+      sh.bezierCurveTo(.067, -.02, .032, -.06, 0, -.088);
+      sh.bezierCurveTo(-.032, -.06, -.067, -.02, -.07, .03);
+      sh.bezierCurveTo(-.072, .068, -.05, .09, 0, .09);
+      for (const s of [-1, 1]) {
+        // almond eye, inner corner low and outer corner high = an angry stare
+        const e = new THREE.Path();
+        e.moveTo(s * .011, .02);
+        e.quadraticCurveTo(s * .03, .046, s * .056, .042);
+        e.quadraticCurveTo(s * .036, .016, s * .011, .02);
+        sh.holes.push(e);
+      }
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: .012, bevelEnabled: true, bevelThickness: .004, bevelSize: .0035, bevelSegments: 1, curveSegments: 5 });
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, p.getZ(i) - x * x * 6.5 - (y - .01) * (y - .01) * 1.2); }
+      geo.computeVertexNormals();
+      add(head, geo, m.mask, 'mask', [0, .1, .124]);
+      const paint = mk('cultist_war_paint', 0x7a1410, .8), eyeGlow = mk('cultist_eye_glow', 0xff3018, .3, 0, 0xff2008, 4);
+      for (const s of [-1, 1]) {
+        add(head, box(.05, .034, .004), m.shadow, 'eye_dark', [s * .034, .131, .121], [0, s * .22, s * .25]);
+        add(head, new THREE.IcosahedronGeometry(.0075, 0), eyeGlow, 'eye_glow', [s * .032, .132, .125]);
+        const streak = add(head, box(.007, .05, .004), paint, 'war_paint', [s * .036, .085, .14 - .036 * .036 * 6.5 - .0005], [0, s * .24, 0]);
+        streak.scale.set(1, 1, 1);
+      }
+      add(head, new THREE.TorusGeometry(.012, .0035, 4, 10), m.sigil, 'mask_rune', [0, .162, .139 - .055 * .055 * 1.2], [-.15, 0, 0]);
     }
-    add(head, new THREE.ConeGeometry(.018, .06, 3), m.mask, 'mask_nose', [0, .093, .149], [PI, 0, 0]);
-    add(head, box(.1, .02, .02), m.mask, 'mask_jaw', [0, .045, .136]);
-    add(head, new THREE.TorusGeometry(.015, .004, 4, 12), m.sigil, 'mask_sigil', [0, .168, .138]);
     const dag = grp(rig.handR, 'dagger');
     seg(dag, [0, 0, -.08], [0, 0, .04], .016, .016, m.leather, 'dagger_grip', 5); add(dag, box(.1, .025, .025), m.steel, 'dagger_guard', [0, 0, .05]); point(dag, [0, 0, .06], [0, 0, 1], .03, .3, m.steel, 'dagger_blade').scale.set(1, 1, .3);
     seg(hips, [.2, .04, .05], [.24, -.2, -.02], .025, .015, m.leather, 'sheath', 4);
