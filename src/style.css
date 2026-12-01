@@ -292,7 +292,8 @@ kbd {
 
 /* Notifications */
 #toast {
-  position: absolute; left: 50%; top: 34%; transform: translate(-50%, -8px); opacity: 0; transition: opacity 0.35s, transform 0.35s;
+  /* Top band of the screen, never over the hero (issue #6) */
+  position: absolute; left: 50%; top: 15%; transform: translate(-50%, -8px); opacity: 0; transition: opacity 0.35s, transform 0.35s;
   text-align: center; white-space: nowrap; font-family: var(--title); font-size: 20px; letter-spacing: 2px; color: #f3e6c8;
   text-shadow: 0 2px 8px #000, 0 0 2px #000; padding: 0 30px 16px; pointer-events: none;
 }
@@ -772,3 +773,8 @@ blockquote { margin: 0 0 8px; padding: 9px 14px; border-left: 2px solid var(--go
   #party { top: auto; bottom: 230px; left: max(12px, env(safe-area-inset-left)); width: 150px; font-size: 11px; }
 }
 .nametag.player span { display: block; }
+
+/* Phones: the objectives panel sits in the top band, so pop-ups go just under it (still above the hero) */
+@media (pointer: coarse) and (orientation: portrait) {
+  #toast { top: 30%; }
+}

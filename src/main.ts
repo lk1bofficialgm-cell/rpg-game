@@ -40,7 +40,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 0.88;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog('#9fd3f2', 55, 185);
@@ -58,14 +58,15 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.5, 1.15);
 composer?.addPass(bloom);
 composer?.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.38 }, uSat: { value: 1.16 } },
+  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.42 }, uSat: { value: 1.04 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; varying vec2 vUv;
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       c.rgb = mix(vec3(l), c.rgb, uSat);
-      c.rgb = (c.rgb - 0.5) * 1.05 + 0.5;
+      c.rgb = (c.rgb - 0.5) * 1.12 + 0.5;
+      c.rgb *= vec3(1.03, 1.0, 0.95); // a touch warmer
       float d = distance(vUv, vec2(0.5));
       c.rgb *= 1.0 - uVig * smoothstep(0.3, 0.85, d);
       gl_FragColor = c;
@@ -137,7 +138,7 @@ function autoGfx(realDt: number) {
   if (fpsWin.slow >= 2) { gfx--; fpsWin.slow = 0; applyGfx(); }
 }
 
-const hemi = new THREE.HemisphereLight('#d6ecff', '#4a6a3a', 1);
+const hemi = new THREE.HemisphereLight('#cfe3ff', '#3a4a2a', 1);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
@@ -3087,7 +3088,7 @@ function updateClickControl() {
 // Input wiring
 // =====================================================================
 // Top-down action-RPG camera: high and angled. Wheel zooms, right-drag still turns it.
-let camYaw = 0, camPitch = 0.95, camDist = 14, camSens = 1;
+let camYaw = 0, camPitch = 0.7, camDist = 11.5, camSens = 1; // lower and closer: the hero and the world fill the screen
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
@@ -3415,9 +3416,9 @@ function updateSky(dt: number) {
   skyMat.uniforms.sunDir.value.set(dir.x * (day > 0.3 ? 1 : -1), dir.y, dir.z);
   skyMat.uniforms.sunColor.value.set(day > 0.3 ? (dusk > 0.3 ? '#ffb070' : '#fff2d0') : '#c8d8ff').multiplyScalar(day > 0.3 ? 1 : 0.35);
   sun.target.position.set(P.x, P.y, P.z);
-  sun.intensity = 0.3 + 2.0 * day;
+  sun.intensity = 0.3 + 2.4 * day;
   sun.color.set(day > 0.5 ? (dusk > 0.3 ? '#ffc890' : '#fff1d6') : '#9db4ff');
-  hemi.intensity = 0.3 + 0.55 * day;
+  hemi.intensity = 0.25 + 0.4 * day;
   hemi.color.set(day > 0.5 ? '#d6ecff' : '#4a5a8a');
   villageLight.intensity = night * 80;
   playerLight.position.set(P.x, P.y + 3, P.z);
@@ -3469,7 +3470,13 @@ function updateCamera(dt: number) {
   const dist = dungeon ? Math.min(camDist, 13) + (bossBar.hidden ? 0 : 2) : camDist + (bossFight ? 4 : 0);
   // Dungeons keep a fairly high camera, but walls now push it in (below), so it can sit lower than before.
   const pitch = dungeon ? Math.max(camPitch, 0.7) : camPitch;
-  const tx = P.x, ty = P.y + 1.6, tz = P.z;
+  // Look a little ahead of where the hero is going, so you see what's coming
+  const pvx = dt > 0 ? (P.x - camLead.px) / dt : 0, pvz = dt > 0 ? (P.z - camLead.pz) / dt : 0;
+  camLead.px = P.x; camLead.pz = P.z;
+  const fast = Math.hypot(pvx, pvz) < 30; // ignore teleports
+  camLead.x += ((fast ? pvx : 0) * 0.22 - camLead.x) * Math.min(1, dt * 2.5);
+  camLead.z += ((fast ? pvz : 0) * 0.22 - camLead.z) * Math.min(1, dt * 2.5);
+  const tx = P.x + camLead.x, ty = P.y + 1.3, tz = P.z + camLead.z;
   const want = new THREE.Vector3(
     tx + Math.sin(camYaw) * Math.cos(pitch) * dist,
     ty + Math.sin(pitch) * dist,
@@ -3514,6 +3521,7 @@ function updateCamera(dt: number) {
   world.setSeeThrough(seeHero, camera.position);
 }
 const seeHero = new THREE.Vector3();
+const camLead = { x: 0, z: 0, px: 0, pz: 0 };
 
 
 // =====================================================================

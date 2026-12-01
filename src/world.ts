@@ -164,6 +164,36 @@ export interface World {
   minimap: HTMLCanvasElement;
 }
 
+/** A tiling grain texture for the ground (blotches + speckles), so it never looks like flat plastic. */
+function groundDetail() {
+  const N = 256, cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const x = cv.getContext('2d')!;
+  const img = x.createImageData(N, N);
+  const r = seeded(77);
+  // tileable value noise at two scales + speckles
+  const g = (sz: number) => { const a = Array.from({ length: sz * sz }, () => r()); return (u: number, v: number) => {
+    const fx = u * sz, fy = v * sz, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+    const at = (i: number, j: number) => a[((j % sz + sz) % sz) * sz + ((i % sz + sz) % sz)];
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    return (at(ix, iy) * (1 - sx) + at(ix + 1, iy) * sx) * (1 - sy) + (at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx) * sy; }; };
+  const big = g(8), mid = g(32);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = i / N, v = j / N;
+    let k = 0.88 + big(u, v) * 0.08 + mid(u, v) * 0.08;
+    if (r() < 0.04) k -= 0.12; else if (r() < 0.03) k += 0.08;
+    const o = (j * N + i) * 4, b = Math.max(0, Math.min(255, Math.round(k * 255)));
+    img.data[o] = b; img.data[o + 1] = b; img.data[o + 2] = b; img.data[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(SIZE / 6, SIZE / 6);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, number, number]> = []): World {
   const rand = seeded(1234);
   const timeU = { value: 0 };
@@ -172,47 +202,54 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
 
   // ---------- Terrain ----------
   const SEG = 150;
-  let geo: THREE.BufferGeometry = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
+  const geo: THREE.BufferGeometry = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, height(pos.getX(i), pos.getZ(i)));
-  geo = geo.toNonIndexed();
-  const p2 = geo.attributes.position;
-  const colors = new Float32Array(p2.count * 3);
-  const c = new THREE.Color();
-  const grassA = new THREE.Color('#467f37'), grassB = new THREE.Color('#78ad4f'), forest = new THREE.Color('#2f5f2b');
-  const meadow = new THREE.Color('#b9a548'), clay = new THREE.Color('#9a7a52');
-  for (let i = 0; i < p2.count; i += 3) {
-    const x = (p2.getX(i) + p2.getX(i + 1) + p2.getX(i + 2)) / 3;
-    const y = (p2.getY(i) + p2.getY(i + 1) + p2.getY(i + 2)) / 3;
-    const z = (p2.getZ(i) + p2.getZ(i + 1) + p2.getZ(i + 2)) / 3;
-    const steep = Math.max(p2.getY(i), p2.getY(i + 1), p2.getY(i + 2)) - Math.min(p2.getY(i), p2.getY(i + 1), p2.getY(i + 2));
-    const n = fbm(x * 0.08, z * 0.08);
+  geo.computeVertexNormals();
+  // Painted ground: smooth shading, colors blended per vertex from several noise layers (no big flat facets)
+  const colors = new Float32Array(pos.count * 3);
+  const c = new THREE.Color(), t = new THREE.Color();
+  const grassDark = new THREE.Color('#3f7a2e'), grassMid = new THREE.Color('#5f9e3b'), grassSun = new THREE.Color('#93c255');
+  const forest = new THREE.Color('#2e5a26'), meadow = new THREE.Color('#b3a84c'), clay = new THREE.Color('#7d6545');
+  const dirtA = new THREE.Color('#8a6a45'), dirtB = new THREE.Color('#a5835a');
+  const rockA = new THREE.Color('#6f6860'), rockB = new THREE.Color('#8b847b');
+  const sand = new THREE.Color('#c9b384'), snow = new THREE.Color('#e9ecf2');
+  const nrm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const steep = 1 - nrm.getY(i); // 0 flat .. 1 wall
+    const n = fbm(x * 0.08, z * 0.08), n2 = fbm(x * 0.35 + 17, z * 0.35 - 9);
     const arenaD = Math.hypot(x - ARENA.x, z - ARENA.z);
-    if (y > 13) c.set('#eef0f5');
-    else if (y > 3.2 || steep > 2.2) c.set(n > 0.5 ? '#8a8178' : '#766d63');
-    else if (arenaD < ARENA.r - 1) c.set(n > 0.5 ? '#9a958c' : '#8a857c');
-    else if (y < WATER_Y + 0.5) c.set('#d9c690');
-    else if (pathDist(x, z) < 1.8) c.set(n > 0.5 ? '#b48d5c' : '#a8814f');
-    else {
-      c.copy(grassA).lerp(grassB, n);
-      if (fbm(x * 0.03 + 50, z * 0.03) > 0.55) c.lerp(forest, 0.6);
-      const m = fbm(x * 0.045 + 200, z * 0.045 - 80);
-      if (m > 0.6) c.lerp(meadow, Math.min(0.55, (m - 0.6) * 3.5));
-      if (m < 0.3) c.lerp(clay, Math.min(0.35, (0.3 - m) * 2.5));
-    }
-    // Small per-face shade changes give the faceted, hand-made look
-    c.offsetHSL(0, 0, (hash(Math.floor(x * 7), Math.floor(z * 7)) - 0.5) * 0.05);
-    for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (i + k) * 3);
+    // grass: dark in hollows, sunny on rises, patchy
+    c.copy(grassDark).lerp(grassMid, n).lerp(grassSun, Math.max(0, n2 - 0.45) * 0.9);
+    const f = fbm(x * 0.03 + 50, z * 0.03);
+    if (f > 0.5) c.lerp(forest, Math.min(0.75, (f - 0.5) * 3));
+    const m = fbm(x * 0.045 + 200, z * 0.045 - 80);
+    if (m > 0.62) c.lerp(meadow, Math.min(0.35, (m - 0.62) * 3));
+    if (m < 0.28) c.lerp(clay, Math.min(0.25, (0.28 - m) * 2.5));
+    // dirt paths with soft edges
+    const pd = pathDist(x, z);
+    if (pd < 2.1) c.lerp(t.copy(dirtA).lerp(dirtB, n2), Math.min(1, (2.1 - pd) / 0.7));
+    // sand by the water
+    if (y < WATER_Y + 0.6) c.lerp(sand, Math.min(1, (WATER_Y + 0.6 - y) / 0.4));
+    // stone arena floor
+    if (arenaD < ARENA.r) c.lerp(t.copy(rockA).lerp(rockB, n2), Math.min(1, (ARENA.r - arenaD) / 2));
+    // rock on slopes and heights, snow on peaks
+    const rock = Math.max(Math.min(1, (steep - 0.18) * 4), Math.min(1, (y - 3) / 2));
+    if (rock > 0) c.lerp(t.copy(rockA).lerp(rockB, n), rock);
+    if (y > 12) c.lerp(snow, Math.min(1, (y - 12) / 2));
+    // fake ambient occlusion: darker in valleys and at the foot of slopes
+    c.multiplyScalar(0.86 + 0.14 * Math.min(1, Math.max(0, (y + 1.5) / 4)) - steep * 0.08);
+    colors.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  const terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
+  const terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, map: groundDetail(), envMapIntensity: 0.35 }));
   terrain.receiveShadow = true;
   scene.add(terrain);
 
   // ---------- Water ----------
-  const waterMat = new THREE.MeshStandardMaterial({ color: '#2a6cb0', transparent: true, opacity: 0.82, roughness: 0.06, metalness: 0.3, flatShading: true });
+  const waterMat = new THREE.MeshStandardMaterial({ color: '#155f82', transparent: true, opacity: 0.9, roughness: 0.22, metalness: 0.05, envMapIntensity: 0.22 });
   waterMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = timeU;
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -334,19 +371,20 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   scene.add(rocks);
 
   // ---------- Grass tufts & flowers ----------
-  const tuftGeo = new THREE.ConeGeometry(0.08, 0.7, 3).translate(0, 0.35, 0);
+  const tuftGeo = new THREE.ConeGeometry(0.06, 0.62, 3).translate(0, 0.31, 0);
   {
     const tp = tuftGeo.attributes.position;
     const tc = new Float32Array(tp.count * 3);
     for (let i = 0; i < tp.count; i++) { const k = 0.45 + 0.75 * Math.min(1, tp.getY(i) / 0.7); tc.set([k, k, k * 0.9], i * 3); }
     tuftGeo.setAttribute('color', new THREE.BufferAttribute(tc, 3));
   }
-  const tufts = new THREE.InstancedMesh(tuftGeo, windy(std('#ffffff', { roughness: 1, vertexColors: true }), 0.25), 7000);
+  const TUFTS = matchMedia('(pointer: coarse)').matches ? 9000 : 16000;
+  const tufts = new THREE.InstancedMesh(tuftGeo, windy(std('#ffffff', { roughness: 1, vertexColors: true }), 0.25), TUFTS);
   tufts.count = 0;
   const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.12, 0), std('#ffffff'), 900);
   flowers.count = 0;
   const flowerCols = ['#f4d03f', '#ec7063', '#f5f5f5', '#af7ac5', '#5dade2'].map((x) => new THREE.Color(x));
-  for (let i = 0; i < 40000 && tufts.count < 7000; i++) {
+  for (let i = 0; i < 90000 && tufts.count < TUFTS; i++) {
     const x = (rand() - 0.5) * 210, z = (rand() - 0.5) * 210;
     const h = height(x, z);
     if (h < WATER_Y + 0.4 || h > 2.6 || pathDist(x, z) < 1.8) continue;
@@ -356,10 +394,10 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
       put(flowers, x, h + 0.12, z, 1, 1, 1, 0, flowerCols[Math.floor(rand() * 5)]);
       continue;
     }
-    for (let k = 0; k < 3; k++) {
-      const s = 0.7 + rand() * 0.8;
-      put(tufts, x + (rand() - 0.5) * 0.6, h, z + (rand() - 0.5) * 0.6, s, s, s, rand() * 6,
-        new THREE.Color().setHSL(0.25 + rand() * 0.06, 0.55, 0.3 + rand() * 0.15));
+    for (let k = 0; k < 4; k++) {
+      const s = 0.6 + rand() * 0.9;
+      put(tufts, x + (rand() - 0.5) * 0.7, h, z + (rand() - 0.5) * 0.7, s, s * (0.8 + rand() * 0.6), s, rand() * 6,
+        new THREE.Color().setHSL(0.22 + rand() * 0.07, 0.45, 0.22 + rand() * 0.14));
     }
   }
   scene.add(tufts, flowers);
