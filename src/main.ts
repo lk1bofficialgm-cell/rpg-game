@@ -3614,6 +3614,15 @@ function updateSky(dt: number) {
 
 const camPos = new THREE.Vector3(0, 30, 120);
 function updateCamera(dt: number) {
+  if (cine.cam) {
+    // film mode (?debug only): the camera is placed from outside, frame by frame
+    const c = cine.cam;
+    camera.position.set(c.pos[0], c.pos[1], c.pos[2]);
+    camPos.copy(camera.position);
+    if (camera.fov !== c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
+    camera.lookAt(c.look[0], c.look[1], c.look[2]);
+    return;
+  }
   if (keys.has('ArrowLeft') || keys.has('ArrowRight')) tut.looked += dt * 2.2;
   if (keys.has('ArrowLeft')) camYaw += dt * 2.2;
   if (keys.has('ArrowRight')) camYaw -= dt * 2.2;
@@ -4190,6 +4199,8 @@ if (botOn) {
 // =====================================================================
 // Main loop
 // =====================================================================
+/** Film mode for making videos (?debug only): frames are stepped by hand and the camera is scripted. */
+const cine: { manual: boolean; cam: { pos: number[]; look: number[]; fov: number } | null } = { manual: false, cam: null };
 let last = performance.now();
 let saveT = 0, stepT = 0;
 function loop(now: number) {
@@ -4265,9 +4276,9 @@ function loop(now: number) {
     if (f.t > 0.9) { f.el.remove(); floats.splice(i, 1); }
   }
   skyDome.position.copy(camera.position);
-  if (mode === 'play' && !botOn) autoGfx(realDt);
+  if (mode === 'play' && !botOn && !cine.manual) autoGfx(realDt);
   if (!botOn) { if (composer) composer.render(realDt); else renderer.render(scene, camera); }
-  requestAnimationFrame(loop);
+  if (!cine.manual) requestAnimationFrame(loop);
 }
 
 if (!botOn) showTitle();
@@ -4297,6 +4308,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       },
       P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady,
+      cine, step: (ms: number) => loop(last + ms), setTier: (t: number) => setHeroTier(t, true), attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
