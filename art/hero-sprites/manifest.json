@@ -1,0 +1,119 @@
+{
+ "frame": [
+  48,
+  48
+ ],
+ "rows": [
+  "down",
+  "left",
+  "right",
+  "up"
+ ],
+ "columns": [
+  "idle0",
+  "idle1",
+  "walk0",
+  "walk1",
+  "walk2",
+  "walk3",
+  "attack0",
+  "attack1",
+  "attack2"
+ ],
+ "animations": {
+  "idle": [
+   0,
+   1
+  ],
+  "walk": [
+   2,
+   3,
+   4,
+   5
+  ],
+  "attack": [
+   6,
+   7,
+   8
+  ]
+ },
+ "fps": {
+  "idle": 2,
+  "walk": 8,
+  "attack": 12
+ },
+ "drawOrder": {
+  "down": [
+   "cape",
+   "body",
+   "outfit",
+   "shield",
+   "hair",
+   "helm",
+   "weapon"
+  ],
+  "left": [
+   "shield",
+   "cape",
+   "body",
+   "outfit",
+   "hair",
+   "helm",
+   "weapon"
+  ],
+  "right": [
+   "shield",
+   "cape",
+   "body",
+   "outfit",
+   "hair",
+   "helm",
+   "weapon"
+  ],
+  "up": [
+   "shield",
+   "weapon",
+   "body",
+   "outfit",
+   "hair",
+   "helm",
+   "cape"
+  ]
+ },
+ "layers": {
+  "hair": [
+   "black",
+   "gold",
+   "red",
+   "silver"
+  ],
+  "outfit": [
+   "leather",
+   "plate",
+   "robe",
+   "royal",
+   "tunic"
+  ],
+  "helm": [
+   "cap",
+   "crown",
+   "helm",
+   "wizard"
+  ],
+  "weapon": [
+   "axe",
+   "flame",
+   "staff",
+   "sword",
+   "wood"
+  ],
+  "shield": [
+   "steel",
+   "wood"
+  ],
+  "cape": [
+   "blue",
+   "red"
+  ]
+ }
+}
