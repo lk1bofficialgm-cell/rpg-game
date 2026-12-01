@@ -175,7 +175,14 @@ export interface AiOpts {
   /** Height from the soles to the top of the head, in game units. */
   height: number;
   /** Extra turn for the sword hand (world space, in the rest pose), so a baked-in weapon points the way the knight holds his. */
-  sword?: [number, number, number]; lift?: number }
+  sword?: [number, number, number];
+  /** Let the paint glow a little (0..1) so dark, rusty textures never sink into black; also gives crunchy texels. */
+  lift?: number;
+  /** Cache under this name instead of the file name, so one file can be loaded as several different looks. */
+  key?: string;
+  /** Runs once on the freshly loaded model in its rest pose (sized, facing forward, feet on the ground), before any animation is made. */
+  post?: (inner: THREE.Object3D, wrap: THREE.Group) => void;
+}
 
 const loader = new GLTFLoader();
 const assets = new Map<string, Promise<KnightAsset>>();
@@ -185,7 +192,8 @@ export const aiAsset = (name: string) => ready.get(name)!;
 
 /** Load an AI character and hand it back as a knight-style asset: same clips, same facing, feet on the ground. */
 export function loadAi(name: string, sources: { scene: THREE.Object3D; clips: Map<string, THREE.AnimationClip> }[], o: AiOpts): Promise<KnightAsset> {
-  let p = assets.get(name);
+  const key = o.key ?? name;
+  let p = assets.get(key);
   if (p) return p;
   p = (async () => {
     const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/ai/${name}.glb`);
@@ -223,15 +231,17 @@ export function loadAi(name: string, sources: { scene: THREE.Object3D; clips: Ma
       }
     });
     wrap.updateMatrixWorld(true);
+    if (o.post) { o.post(inner, wrap); wrap.updateMatrixWorld(true); }
     if (HELD[name]) stiffenHeld(inner, o.height, HELD[name]);
     const sword = o.sword ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...o.sword)) : undefined;
     const clips = new Map<string, THREE.AnimationClip>();
     for (const s of sources) for (const [n, c] of retarget(s.scene, [...s.clips].filter(([n]) => !clips.has(n)), wrap, sword)) clips.set(n, c);
     const asset: KnightAsset = { scene: wrap, clips };
+    ready.set(key, asset);
     ready.set(name, asset);
     return asset;
   })();
-  assets.set(name, p);
+  assets.set(key, p);
   return p;
 }
 

@@ -8,6 +8,9 @@ import { cdMob, cdProp, type CdId } from './cdmobs';
 import { loadAi, aiReady, aiAsset, loadBeast, beastReady, makeBeast, type BeastKind } from './aimodels';
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
+import { closeFists } from './herohands';
+import { paintTier } from './herotiers';
+import { grimCast } from './castlook';
 import { animeVillager, backSword } from './anime';
 import { online, tick, signIn, signUp, signOut, fetchMe, cloudSave, createParty, joinParty, leaveParty, useToken } from './online';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -198,13 +201,13 @@ const TIERS = [
   { file: 'knight-tier2', name: 'Royal Knight', note: 'Rare armor · Sword · Shield · Ember magic' },
   { file: 'knight-tier3', name: 'Obsidian Knight', note: 'Legendary armor · The valley fears you' },
 ];
-// test flag: ?hero=x swaps in the new rust-knight hero model for every tier
-const HERO_X = new URLSearchParams(location.search).get('hero') === 'x';
-if (HERO_X) grade.uniforms.uRust.value = 1; // the new hero comes with the grim low-render look
+// The rust-knight hero and the grim low-render look are the game's look now. ?look=old brings the earlier one back.
+const HERO_X = new URLSearchParams(location.search).get('look') !== 'old';
+if (HERO_X) grade.uniforms.uRust.value = 1;
 const tierAssets = new Map<number, Promise<KnightAsset>>();
 function tierAsset(t: number): Promise<KnightAsset> {
   // the anime hero (made in Higgsfield) for this armor tier; the old knight is the backup if a file is missing
-  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(HERO_X ? 'herox' : `hero${t}`, [trainAsset], HERO_X ? { height: 2.45, lift: 0.5 } : { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
+  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(HERO_X ? 'herox' : `hero${t}`, [trainAsset], HERO_X ? { height: 2.45, lift: 0.5, key: `herox-t${t}`, post: (inner) => { closeFists(inner); paintTier(inner, t); } } : { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
   return tierAssets.get(t)!;
 }
 /** The tier your saved armor gives (read straight from storage, before the rest of the save loads). */
@@ -226,7 +229,7 @@ const AI_MOBS: Record<string, number> = { cultist: 2.0, skeleton: 1.95, boss: 2.
 const aiMob = (file: string): Model => ({ ...new Knight(aiAsset(file), {}, 1).asModel(), top: AI_MOBS[file] + 0.45 });
 const beastMob = (file: string, kind: BeastKind, tintHex?: string): Model => { const b = makeBeast(file, kind, tintHex); return { root: b.root, mats: b.mats, parts: {}, beast: b }; };
 function loadAiMobs() {
-  for (const [file, h] of Object.entries(AI_MOBS)) void loadAi(file, [knightAsset], { height: h }).catch(() => {});
+  for (const [file, h] of Object.entries(AI_MOBS)) void loadAi(file, [knightAsset], { height: h, post: HERO_X ? (inner) => grimCast(inner, file) : undefined }).catch(() => {});
   void loadBeast('wolf', { length: 2.7 }).catch(() => {});
   void loadBeast('spider', { length: 3.0 }).catch(() => {});
   void loadBeast('slime', { height: 1.25 }).catch(() => {});
@@ -1790,7 +1793,7 @@ const AI_NPCS: Record<string, [string, number]> = {
   kid: ['wren', 1.45], kaito: ['kaito', 2.05], mira: ['mira', 1.95], juno: ['juno', 1.6],
 };
 for (const [id, [file, h]] of Object.entries(AI_NPCS)) {
-  void loadAi(file, [knightAsset], { height: h }).then((a) => {
+  void loadAi(file, [knightAsset], { height: h, post: HERO_X ? (inner) => grimCast(inner, file) : undefined }).then((a) => {
     const n = npcs.find((x) => x.id === id);
     if (!n) return;
     const m = new Knight(a, {}, 1).asModel();
