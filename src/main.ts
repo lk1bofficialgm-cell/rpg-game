@@ -15,6 +15,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
 import { Particles, audioStart, isMuted, musicTick, setMusic, sfx, toggleMute } from './fx';
@@ -75,6 +76,15 @@ const grade = new ShaderPass({
     }`,
 });
 composer?.addPass(grade);
+
+// Film mode only: a camera lens that keeps the subject sharp and softly blurs what is nearer or further away.
+let lens: BokehPass | null = null;
+function cineLens(focus: number, aperture: number) {
+  if (!composer) return;
+  if (!lens) { lens = new BokehPass(scene, camera, { focus, aperture, maxblur: 0.011 }); composer.insertPass(lens, 1); }
+  const u = lens.uniforms as Record<string, { value: number }>;
+  u.focus.value = focus; u.aperture.value = aperture;
+}
 
 // Gradient sky with a sun
 const skyMat = new THREE.ShaderMaterial({
@@ -874,8 +884,8 @@ function updateEnemy(e: Enemy, dt: number) {
     else if (e.state === 'strike') p.armR.rotation.x = -Math.PI * 0.95 + ease(e.t / 0.15) * 2.5;
     else p.armR.rotation.x = Math.sin(e.phase * 1.4) * 0.6 * s - 0.3;
   }
-  if (e.flash > 0) tint(e.m, '#ffffff', 2);
-  else if (e.state === 'windup') tint(e.m, '#ff2020', 0.4 + Math.sin(e.t * 30) * 0.3);
+  if (e.flash > 0) tint(e.m, '#ffffff', cine.manual ? 0.45 : 2);
+  else if (e.state === 'windup' && !cine.manual) tint(e.m, '#ff2020', 0.4 + Math.sin(e.t * 30) * 0.3); // the red warning is for players, not for films
   else tint(e.m, '#000', 0);
 
   // Health bar
@@ -3621,6 +3631,7 @@ function updateCamera(dt: number) {
     camPos.copy(camera.position);
     if (camera.fov !== c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
     camera.lookAt(c.look[0], c.look[1], c.look[2]);
+    if (c.focus) cineLens(c.focus, c.ap ?? 0.00022);
     return;
   }
   if (keys.has('ArrowLeft') || keys.has('ArrowRight')) tut.looked += dt * 2.2;
@@ -4200,7 +4211,7 @@ if (botOn) {
 // Main loop
 // =====================================================================
 /** Film mode for making videos (?debug only): frames are stepped by hand and the camera is scripted. */
-const cine: { manual: boolean; cam: { pos: number[]; look: number[]; fov: number } | null } = { manual: false, cam: null };
+const cine: { manual: boolean; cam: { pos: number[]; look: number[]; fov: number; focus?: number; ap?: number } | null } = { manual: false, cam: null };
 let last = performance.now();
 let saveT = 0, stepT = 0;
 function loop(now: number) {
@@ -4277,6 +4288,12 @@ function loop(now: number) {
   }
   skyDome.position.copy(camera.position);
   if (mode === 'play' && !botOn && !cine.manual) autoGfx(realDt);
+  if (cine.manual) {
+    // film mode: hide what only a player needs (quest markers, loot on the ground, attack warnings)
+    for (const n of npcs) n.mark.visible = false;
+    for (const d of drops) d.mesh.visible = false;
+    for (const e of enemies) if (e.tg) e.tg.mark.g.visible = false;
+  }
   if (!botOn) { if (composer) composer.render(realDt); else renderer.render(scene, camera); }
   if (!cine.manual) requestAnimationFrame(loop);
 }
@@ -4308,7 +4325,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       },
       P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady,
-      cine, step: (ms: number) => loop(last + ms), setTier: (t: number) => setHeroTier(t, true), attack, roll, fire, sparks, scene,
+      cine, step: (ms: number) => loop(last + ms), groundY, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
