@@ -2,8 +2,9 @@ import './style.css';
 import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
 import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
-import { chest, marker, slime, spider, tint, warden, wolf, type Model } from './models';
+import { chest, marker, tint, warden, type Model } from './models';
 import { malgrath } from './malgrath';
+import { direWolf, gelSlime, caveSpider } from './beasts';
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { animeVillager, backSword } from './anime';
@@ -340,11 +341,11 @@ interface EType {
   windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean;
 }
 const TYPES: Record<string, EType> = {
-  slime: { name: 'Slime', kind: 'slime', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => slime() },
-  caveSlime: { name: 'Cave Slime', kind: 'slime', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => slime('#9a5ce0') },
-  wolf: { name: 'Grey Wolf', kind: 'wolf', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: wolf },
+  slime: { name: 'Slime', kind: 'slime', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => gelSlime() },
+  caveSlime: { name: 'Cave Slime', kind: 'slime', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => gelSlime('#9a5ce0') },
+  wolf: { name: 'Grey Wolf', kind: 'wolf', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: direWolf },
   goblin: { name: 'Brigand', kind: 'knight', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => knightModel('brigand', 0.86, 'brigand') },
-  spider: { name: 'Giant Spider', kind: 'spider', hp: 52, dmg: 13, speed: 5.8, range: 1.9, windup: 0.4, cd: 1.0, xp: 22, gold: 9, r: 0.85, aggro: 13, lunge: 11, make: spider },
+  spider: { name: 'Giant Spider', kind: 'spider', hp: 52, dmg: 13, speed: 5.8, range: 1.9, windup: 0.4, cd: 1.0, xp: 22, gold: 9, r: 0.85, aggro: 13, lunge: 11, make: caveSpider },
   skeleton: { name: 'Wraith Knight', kind: 'knight', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => knightModel('cursed', 0.9, 'wraith') },
   boneKnight: {
     name: 'The Bone Knight', kind: 'knight', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,

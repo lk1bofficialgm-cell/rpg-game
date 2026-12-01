@@ -330,3 +330,5 @@ export function malgrath(height = 6): Model {
   for (const m of mats) { m.userData.baseEmissive = m.emissive.clone(); m.userData.baseIntensity = m.emissiveIntensity; }
   return { root: wrap, mats, parts: { body: root, upper, head, jaw, anchor } };
 }
+
+export { weather, merge };
