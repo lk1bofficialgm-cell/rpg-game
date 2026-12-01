@@ -109,7 +109,7 @@ export function makeDepthsDef(floor: number, seedBase = Date.now()): DungeonDef 
 export const DUNGEONS: DungeonDef[] = [
   {
     id: 'crypt', name: 'The Mossy Crypt', entrance: [-58, 50], wall: '#56604f', floor: '#5f5c52', fog: '#05080a', torch: '#ffb35c', moss: '#4f7a3a',
-    types: ['skeleton', 'caveSlime', 'spider'], mini: 'boneKnight', reward: 'shard',
+    types: ['skeleton', 'ghoul', 'caveSlime', 'spider'], mini: 'boneKnight', reward: 'shard',
     map: [
       '######################',
       '#######.....##########',
@@ -135,7 +135,7 @@ export const DUNGEONS: DungeonDef[] = [
   },
   {
     id: 'mines', name: 'The Ember Mines', entrance: [62, -30], wall: '#5e4a3e', floor: '#4f443b', fog: '#0c0604', torch: '#ff7a2a', moss: '#a3461c',
-    types: ['skeleton', 'goblin', 'spider'], mini: 'sentinel', reward: 'shard',
+    types: ['skeleton', 'imp', 'goblin', 'spider'], mini: 'sentinel', reward: 'shard',
     map: [
       '########################',
       '#.....#########.......##',
@@ -163,7 +163,7 @@ export const DUNGEONS: DungeonDef[] = [
   },
   {
     id: 'vault', name: 'The Forgotten Vault', entrance: [-70, -36], secret: true, wall: '#45455f', floor: '#4a4a62', fog: '#05051a', torch: '#7a8cff', moss: '#6a4fa3',
-    types: ['skeleton', 'skeleton', 'caveSlime'], mini: 'guardian', reward: 'sword',
+    types: ['skeleton', 'ghoul', 'imp', 'caveSlime'], mini: 'guardian', reward: 'sword',
     map: [
       '##################',
       '#######....#######',

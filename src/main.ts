@@ -4,7 +4,7 @@ import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as w
 import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
 import { chest, marker, tint, warden, type Model } from './models';
 import { malgrath } from './malgrath';
-import { direWolf, gelSlime, caveSpider } from './beasts';
+import { cdMob, cdProp, type CdId } from './cdmobs';
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { animeVillager, backSword } from './anime';
@@ -156,7 +156,7 @@ scene.add(hemi, sun, sun.target, villageLight, bossLight, fireLight);
 const outdoor = new THREE.Group();
 scene.add(outdoor);
 // open clearings where the monster fields are (matches `zones` below)
-const world = buildWorld(outdoor, [[-34, 46, 15], [34, 48, 15], [-32, -14, 14], [32, -18, 14], [0, -42, 8], [-62, -4, 12], [62, 30, 12]]);
+const world = buildWorld(outdoor, [[-34, 46, 15], [34, 48, 15], [-32, -14, 14], [32, -18, 14], [0, -42, 8], [-62, -4, 12], [62, 30, 12], [-78, 58, 15]]);
 
 // Load the Royal Knight (the player, and the base for other knights)
 const knightAsset = await loadKnight((k) => { $('loadbar').style.width = `${Math.round(k * 100)}%`; }).catch((err) => {
@@ -192,6 +192,32 @@ $('loading').classList.add('done');
 const knightModel = (palette: string, scale: number, outfit: Outfit = 'none') => new Knight(knightAsset, PALETTES[palette], scale, outfit).asModel();
 
 // The level the player is in decides what is solid and where the ground is.
+// ---------- The owner's Claude Design props: the war camp, waystones, signposts, mushrooms ----------
+function dressWorld() {
+  const put = (id: CdId | string, x: number, z: number, ry = 0, sc = 1) => {
+    if (!walkable(x, z)) return;
+    const g = cdProp(id, sc); g.position.set(x, groundY(x, z), z); g.rotation.y = ry; outdoor.add(g);
+  };
+  const cx = MALGRATH_CAMP.x + 6, cz = MALGRATH_CAMP.z + 2;
+  // camp: fire with logs to sit on, banners, supplies, a ring of palisade
+  put('campfire', cx + 4, cz + 2);
+  put('log', cx + 6, cz + 2, Math.PI / 2); put('stump', cx + 3, cz + 4.2); put('stump', cx + 2.2, cz + 0.6);
+  for (const [x, z, r] of [[-6, -7, 0.4], [7, -7, -0.4], [-2, 9, Math.PI], [11, 6, -1.6]]) put('banner', cx + x, cz + z, r);
+  for (const [x, z, r] of [[8, -3, 0.3], [8.8, -2, 1.1], [9.4, -3.6, 0]]) put(Math.random() < 0.5 ? 'crate' : 'barrel', cx + x, cz + z, r);
+  for (let i = 0; i < 9; i++) { const a = -0.9 + i * 0.42; put('palisade', cx + Math.cos(a) * 15, cz + Math.sin(a) * 15, -a + Math.PI / 2); }
+  // waystones and signposts along the road
+  for (const [x, z, r] of [[5, 60, 0], [-5, 20, 0.5], [6, -30, -0.4], [-6, -64, 0.2]]) put(r ? 'stone' : 'signpost', x, z, r);
+  put('signpost', 6, 58, -0.3);
+  // nature detail: mushrooms, bushes and rock clusters in the wilds
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0, n = 0; i < 400 && n < 46; i++) {
+    const x = (rnd() - 0.5) * 200, z = (rnd() - 0.5) * 200;
+    if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 24 || Math.abs(x - pathX(z)) < 4 || !walkable(x, z)) continue;
+    put(['mushrooms', 'bush', 'cluster', 'bush', 'mushrooms', 'boulder', 'dead'][n % 7], x, z, rnd() * 6, 0.8 + rnd() * 0.4);
+    n++;
+  }
+}
+
 const outdoorLevel: Level = {
   walkable: worldWalkable,
   groundY: worldGroundY,
@@ -337,19 +363,23 @@ function hurtFlash() { vignette.classList.remove('hit'); void vignette.offsetWid
 // Enemies
 // =====================================================================
 interface EType {
-  name: string; kind: 'slime' | 'wolf' | 'knight' | 'big' | 'spider' | 'warlord'; hp: number; dmg: number; speed: number; range: number;
-  windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean;
+  name: string; kind: 'slime' | 'wolf' | 'knight' | 'big' | 'spider' | 'warlord' | 'cd'; hp: number; dmg: number; speed: number; range: number;
+  windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean; /** shoots from range instead of hitting up close */ ranged?: 'arrow' | 'fire';
 }
 const TYPES: Record<string, EType> = {
-  slime: { name: 'Slime', kind: 'slime', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => gelSlime() },
-  caveSlime: { name: 'Cave Slime', kind: 'slime', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => gelSlime('#9a5ce0') },
-  wolf: { name: 'Grey Wolf', kind: 'wolf', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: direWolf },
-  goblin: { name: 'Brigand', kind: 'knight', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => knightModel('brigand', 0.86, 'brigand') },
-  spider: { name: 'Giant Spider', kind: 'spider', hp: 52, dmg: 13, speed: 5.8, range: 1.9, windup: 0.4, cd: 1.0, xp: 22, gold: 9, r: 0.85, aggro: 13, lunge: 11, make: caveSpider },
-  skeleton: { name: 'Wraith Knight', kind: 'knight', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => knightModel('cursed', 0.9, 'wraith') },
+  slime: { name: 'Plague Slime', kind: 'cd', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => cdMob('slime') },
+  caveSlime: { name: 'Cave Slime', kind: 'cd', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => cdMob('slime', 0.92, '#9a5ce0') },
+  wolf: { name: 'Dire Wolf', kind: 'cd', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: () => cdMob('wolf', 0.8) },
+  goblin: { name: 'Bandit Cultist', kind: 'cd', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => cdMob('cultist') },
+  spider: { name: 'Giant Spider', kind: 'cd', hp: 52, dmg: 13, speed: 5.8, range: 1.9, windup: 0.4, cd: 1.0, xp: 22, gold: 9, r: 0.85, aggro: 13, lunge: 11, make: () => cdMob('spider', 0.75) },
+  skeleton: { name: 'Skeleton Soldier', kind: 'cd', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => cdMob('skeleton') },
+  orc: { name: 'Orc Grunt', kind: 'cd', hp: 110, dmg: 18, speed: 3.2, range: 2.4, windup: 0.8, cd: 1.5, xp: 40, gold: 18, r: 0.7, aggro: 12, lunge: 2, make: () => cdMob('orc') },
+  goblinArcher: { name: 'Goblin Archer', kind: 'cd', hp: 45, dmg: 10, speed: 3.8, range: 9, windup: 0.75, cd: 1.7, xp: 26, gold: 10, r: 0.5, aggro: 15, lunge: 0, ranged: 'arrow', make: () => cdMob('goblin') },
+  ghoul: { name: 'Ghoul', kind: 'cd', hp: 70, dmg: 14, speed: 4.4, range: 2.0, windup: 0.45, cd: 1.0, xp: 30, gold: 10, r: 0.6, aggro: 12, lunge: 9, make: () => cdMob('ghoul') },
+  imp: { name: 'Imp', kind: 'cd', hp: 34, dmg: 11, speed: 4.6, range: 8, windup: 0.6, cd: 1.4, xp: 22, gold: 9, r: 0.45, aggro: 14, lunge: 0, ranged: 'fire', make: () => cdMob('imp') },
   boneKnight: {
-    name: 'The Bone Knight', kind: 'knight', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,
-    make: () => knightModel('boneKnight', 1.5, 'boneKnight'),
+    name: 'The Corrupted Knight', kind: 'cd', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,
+    make: () => cdMob('knight', 1.15),
   },
   sentinel: {
     name: 'The Stone Sentinel', kind: 'big', hp: 700, dmg: 28, speed: 2.4, range: 3.4, windup: 0.9, cd: 1.3, xp: 220, gold: 120, r: 1.5, aggro: 14, lunge: 0, boss: true,
@@ -377,6 +407,8 @@ const zones: Zone[] = [
   { x: 62, z: 30, r: 14, types: ['spider', 'wolf'], max: 5, timer: 0 },
   // Malgrath's war camp: one world boss, back 3 minutes after he falls
   { x: MALGRATH_CAMP.x, z: MALGRATH_CAMP.z, r: 4, types: ['malgrath'], max: 1, timer: 0, respawn: 180 },
+  // the warlord's horde guards his camp
+  { x: MALGRATH_CAMP.x + 12, z: MALGRATH_CAMP.z + 4, r: 9, types: ['orc', 'goblinArcher', 'orc', 'wolf'], max: 5, timer: 0 },
 ];
 type EState = 'wander' | 'chase' | 'windup' | 'strike' | 'recover' | 'hurt' | 'dead';
 interface Enemy {
@@ -675,6 +707,9 @@ function updateEnemy(e: Enemy, dt: number) {
     case 'strike': {
       if (T.lunge) { mx = e.lx; mz = e.lz; spd = Math.hypot(e.lx, e.lz) * Math.max(0, 1 - e.t / 0.3); }
       const front = (dx * Math.sin(e.face) + dz * Math.cos(e.face)) / (d || 1);
+      if (T.ranged) {
+        if (!e.hit && e.t > 0.05) { e.hit = true; shoot(e, T); }
+      } else
       if (T.kind === 'warlord' && e.tg) {
         // Area slam: hurts anyone still inside the red circle
         if (!e.hit && e.t > 0.1) {
@@ -766,6 +801,23 @@ function updateEnemy(e: Enemy, dt: number) {
     else if (e.state === 'strike') arm = -2.6 + ease(e.t / 0.12) * 3;
     p.armL.rotation.x = arm; p.armR.rotation.x = arm;
     if (e.state === 'strike' && e.t < dt * 1.5) { sfx.boom(); shake = Math.max(shake, 0.4); dust.ring(e.x + Math.sin(e.face) * 2, 0.2, e.z + Math.cos(e.face) * 2, '#9a8f80', 20, 6, 0.25, 0.5); }
+  } else if (T.kind === 'cd' && e.m.cd) {
+    // Claude Design monster: its own idle/attack animation, timed to the game's wind-up and strike
+    const IMP = 1.1, END = 2.3;
+    let u = -1;
+    if (e.state === 'windup') u = Math.min(1, e.t / T.windup) * IMP;
+    else if (e.state === 'strike') u = IMP + Math.min(1, e.t / 0.35) * 0.35;
+    else if (e.state === 'recover') u = IMP + 0.35 + Math.min(1, e.t / Math.max(0.3, T.cd)) * (END - IMP - 0.35);
+    if (u >= 0) e.m.cd.update('attack', u); else e.m.cd.update('idle', time + e.phase);
+    // walking on top: swing whatever legs this creature has
+    const s = Math.min(1, moving / 3), ph = e.phase * 1.7, rg = e.m.cd.rig;
+    if (s > 0.05 && u < 0) {
+      const sw = Math.sin(ph) * 0.65 * s;
+      if (rg.legL && rg.legR) { rg.legL.rotation.x += sw; rg.legR.rotation.x -= sw; if (rg.kneeL) rg.kneeL.rotation.x += Math.max(0, -sw) * 0.9; if (rg.kneeR) rg.kneeR.rotation.x += Math.max(0, sw) * 0.9; if (rg.armL) rg.armL.rotation.x -= sw * 0.5; if (rg.armR) rg.armR.rotation.x += sw * 0.5; }
+      for (const [n, k] of [['legFL', 1], ['legBR', 1], ['legFR', -1], ['legBL', -1]] as const) if (rg[n]) rg[n].rotation.x += sw * k;
+      for (let i = 0; i < 4; i++) for (const sd of ['L', 'R']) { const l = rg[`leg${sd}${i}`]; if (l) l.rotation.x += Math.sin(ph * 1.4 + i * 1.6 + (sd === 'L' ? 0 : Math.PI)) * 0.3 * s; }
+      if (rg.body) rg.body.position.y += Math.abs(Math.sin(ph)) * 0.04 * s;
+    }
   } else if (T.kind === 'warlord') {
     // Lumbering giant: heavy sway when walking, rears back for the slam, anchor drags behind
     const s = Math.min(1, moving / 1.5);
@@ -1356,6 +1408,42 @@ function parry(src: Enemy, fx: number, fz: number) {
   src.flash = 0.2;
 }
 let lastHurtT = -99;
+// ---------- Arrows and firebolts from ranged monsters ----------
+interface Shot { mesh: THREE.Object3D; vx: number; vz: number; vy: number; t: number; dmg: number; src: Enemy }
+const shots: Shot[] = [];
+const arrowMat = new THREE.MeshStandardMaterial({ color: '#6b4a2b', flatShading: true });
+const boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff8a2a').multiplyScalar(2.5), toneMapped: false });
+function shoot(e: Enemy, T: EType) {
+  const fire = T.ranged === 'fire';
+  const speed = fire ? 11 : 17;
+  const sy = e.y + (fire ? 1.0 : 1.1);
+  // aim a little ahead of where the hero is running
+  const tx = P.x, tz = P.z;
+  const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz) || 1;
+  let mesh: THREE.Object3D;
+  if (fire) mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 0), boltMat);
+  else { const g = new THREE.Group(); const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 4), arrowMat); shaft.rotation.x = Math.PI / 2; g.add(shaft); mesh = g; }
+  mesh.position.set(e.x + (dx / d) * 0.6, sy, e.z + (dz / d) * 0.6);
+  mesh.rotation.y = Math.atan2(dx, dz);
+  scene.add(mesh);
+  shots.push({ mesh, vx: (dx / d) * speed, vz: (dz / d) * speed, vy: ((P.y + 1.0) - sy) / (d / speed), t: 0, dmg: T.dmg, src: e });
+  sfx.swing();
+}
+function updateShots(dt: number) {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i];
+    s.t += dt;
+    s.mesh.position.x += s.vx * dt; s.mesh.position.z += s.vz * dt; s.mesh.position.y += s.vy * dt;
+    if (s.mesh instanceof THREE.Mesh) s.mesh.rotation.x += dt * 9; // firebolts tumble
+    const hit = P.state !== 'dead' && Math.hypot(P.x - s.mesh.position.x, P.z - s.mesh.position.z) < 0.75;
+    if (hit) hurtPlayer(s.dmg, s.mesh.position.x - s.vx * 0.05, s.mesh.position.z - s.vz * 0.05, 4, s.src);
+    if (hit || s.t > 1.6 || !walkable(s.mesh.position.x, s.mesh.position.z)) {
+      sparks.burst(s.mesh.position.x, s.mesh.position.y, s.mesh.position.z, s.mesh instanceof THREE.Mesh ? '#ffb347' : '#c8b08a', 8, 3, 0.06, 0.3);
+      scene.remove(s.mesh); shots.splice(i, 1);
+    }
+  }
+}
+
 function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
   if (P.iframes > 0 || P.state === 'dead' || mode !== 'play') return;
   lastHurtT = time;
@@ -4081,6 +4169,7 @@ function loop(now: number) {
       updatePlayer(dt);
       updateSkills(dt);
       for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i]) updateEnemy(enemies[i], dt);
+      updateShots(dt);
       if (dungeon) updateDungeon(dt); else { updateBoss(dt); updatePlaces(dt); }
       updateDrops(dt);
       if (mode === 'play') playTime += dt;
@@ -4139,6 +4228,7 @@ function loop(now: number) {
 }
 
 if (!botOn) showTitle();
+dressWorld();
 requestAnimationFrame(loop);
 addEventListener('beforeunload', save);
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });

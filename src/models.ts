@@ -7,6 +7,8 @@ export interface Model {
   mats: THREE.MeshStandardMaterial[];
   parts: Record<string, THREE.Object3D>;
   anim?: Knight;
+  /** Claude Design monster: its own idle/attack animation and joints */
+  cd?: { id: string; update: (mode: string, t: number) => void; rig: Record<string, THREE.Object3D> };
 }
 
 function maker() {
