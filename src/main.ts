@@ -61,17 +61,29 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.5, 1.15);
 composer?.addPass(bloom);
 composer?.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.42 }, uSat: { value: 1.04 } },
+  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.42 }, uSat: { value: 1.04 }, uRust: { value: 0 }, uRes: { value: new THREE.Vector2(1280, 720) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; uniform float uRust; uniform vec2 uRes; varying vec2 vUv;
+    float bayer(vec2 p){ vec2 q = floor(mod(p, 4.0)); float i = q.x + q.y * 4.0;
+      float v = i < 0.5 ? 0. : i < 1.5 ? 8. : i < 2.5 ? 2. : i < 3.5 ? 10. : i < 4.5 ? 12. : i < 5.5 ? 4. : i < 6.5 ? 14. : i < 7.5 ? 6. : i < 8.5 ? 3. : i < 9.5 ? 11. : i < 10.5 ? 1. : i < 11.5 ? 9. : i < 12.5 ? 15. : i < 13.5 ? 7. : i < 14.5 ? 13. : 5.;
+      return v / 16.0 - 0.5; }
     void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 uv = vUv; vec2 cell = uRes / 3.0; // the "rust" look draws the picture in chunky 3x3 pixels
+      if (uRust > 0.5) uv = (floor(vUv * cell) + 0.5) / cell;
+      vec4 c = texture2D(tDiffuse, uv);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       c.rgb = mix(vec3(l), c.rgb, uSat);
       c.rgb = (c.rgb - 0.5) * 1.12 + 0.5;
       c.rgb *= vec3(1.03, 1.0, 0.95); // a touch warmer
       float d = distance(vUv, vec2(0.5));
       c.rgb *= 1.0 - uVig * smoothstep(0.3, 0.85, d);
+      if (uRust > 0.5) { // grim, rusty, low-colour: faded, cold shadows, warm highlights, 5-bit dithered colour
+        float l2 = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+        c.rgb = mix(vec3(l2), c.rgb, 0.42);
+        c.rgb = mix(c.rgb * vec3(0.62, 0.66, 0.86), c.rgb * vec3(1.02, 0.9, 0.76), smoothstep(0.08, 0.6, l2));
+        c.rgb = pow(max(c.rgb, 0.0), vec3(1.1));
+        c.rgb = floor(c.rgb * 31.0 + 0.5 + bayer(floor(vUv * cell))) / 31.0;
+      }
       gl_FragColor = c;
     }`,
 });
@@ -109,6 +121,7 @@ if (engine === 'webgpu') await gpuSky(skyDome, skyMat);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   composer?.setSize(innerWidth, innerHeight);
+  grade.uniforms.uRes.value.set(innerWidth, innerHeight);
   bloom.resolution.set(innerWidth / 2, innerHeight / 2);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 70 : 55;
@@ -185,10 +198,13 @@ const TIERS = [
   { file: 'knight-tier2', name: 'Royal Knight', note: 'Rare armor · Sword · Shield · Ember magic' },
   { file: 'knight-tier3', name: 'Obsidian Knight', note: 'Legendary armor · The valley fears you' },
 ];
+// test flag: ?hero=x swaps in the new rust-knight hero model for every tier
+const HERO_X = new URLSearchParams(location.search).get('hero') === 'x';
+if (HERO_X) grade.uniforms.uRust.value = 1; // the new hero comes with the grim low-render look
 const tierAssets = new Map<number, Promise<KnightAsset>>();
 function tierAsset(t: number): Promise<KnightAsset> {
   // the anime hero (made in Higgsfield) for this armor tier; the old knight is the backup if a file is missing
-  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(`hero${t}`, [trainAsset], { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
+  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(HERO_X ? 'herox' : `hero${t}`, [trainAsset], HERO_X ? { height: 2.45, lift: 0.5 } : { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
   return tierAssets.get(t)!;
 }
 /** The tier your saved armor gives (read straight from storage, before the rest of the save loads). */

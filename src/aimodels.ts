@@ -175,8 +175,7 @@ export interface AiOpts {
   /** Height from the soles to the top of the head, in game units. */
   height: number;
   /** Extra turn for the sword hand (world space, in the rest pose), so a baked-in weapon points the way the knight holds his. */
-  sword?: [number, number, number];
-}
+  sword?: [number, number, number]; lift?: number }
 
 const loader = new GLTFLoader();
 const assets = new Map<string, Promise<KnightAsset>>();
@@ -218,6 +217,10 @@ export function loadAi(name: string, sources: { scene: THREE.Object3D; clips: Ma
       const mt = m.material as THREE.MeshStandardMaterial;
       mt.metalness = Math.min(mt.metalness, 0.6); // the game has little to reflect: full metal reads as black
       mt.roughness = Math.max(mt.roughness, 0.55);
+      if (o.lift) { // dark, rusty textures: let the paint glow a little so the figure never sinks into black
+        mt.metalness = 0; mt.emissiveMap = mt.map; mt.emissive.setScalar(o.lift);
+        if (mt.map) { mt.map.magFilter = THREE.NearestFilter; mt.map.needsUpdate = true; } // crunchy texels, like an old console
+      }
     });
     wrap.updateMatrixWorld(true);
     if (HELD[name]) stiffenHeld(inner, o.height, HELD[name]);
