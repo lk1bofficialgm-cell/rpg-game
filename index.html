@@ -8,7 +8,7 @@
     <title>Embervale RPG</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Marcellus+SC&family=Cinzel:wght@700;900&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
 
@@ -47,7 +47,7 @@
           <div class="bar hp" id="hp"><i></i><span id="hpt"></span></div>
           <div class="bar st" id="st"><i></i></div>
         </div>
-        <div class="portrait"><svg><use href="#i-helm"/></svg><b id="lvl">1</b></div>
+        <div class="portrait"><img class="ico" src="/ui/hud/helm.webp" alt="" draggable="false" /><b id="lvl">1</b></div>
         <div class="bars right">
           <div class="bar mp" id="mp"><i></i><span id="mpt"></span></div>
           <div class="bar st ghost"><i></i></div>
@@ -56,16 +56,16 @@
 
       <!-- Action bar (keyboard and mouse) -->
       <div id="actionbar">
-        <button class="slot" data-act="attack" title="Attack"><svg><use href="#i-sword"/></svg><kbd>J</kbd></button>
-        <button class="slot" id="blockslot" title="Block (hold)"><svg><use href="#i-shield"/></svg><kbd>Q</kbd></button>
-        <button class="slot" data-act="roll" id="slot-roll" title="Dodge"><svg><use href="#i-dash"/></svg><kbd>Spc</kbd><i class="cd"></i></button>
-        <button class="slot" data-act="fire" id="slot-fire" title="Fireball (12 MP)"><svg><use href="#i-fire"/></svg><kbd>F</kbd><i class="cd"></i></button>
-        <button class="slot" data-act="potion" id="slot-potion" title="Potion"><svg><use href="#i-potion"/></svg><kbd>R</kbd><em id="potslot">0</em></button>
-        <button class="slot skill" data-act="whirl" id="slot-whirl" title="Whirlwind (15 MP)"><svg><use href="#i-whirl"/></svg><kbd>2</kbd><i class="cd"></i></button>
-        <button class="slot skill" data-act="cry" id="slot-cry" title="War Cry: +30% damage and armor for 8s"><svg><use href="#i-cry"/></svg><kbd>3</kbd><i class="cd"></i></button>
-        <button class="slot skill" data-act="charge" id="slot-charge" title="Charge (10 MP)"><svg><use href="#i-charge"/></svg><kbd>4</kbd><i class="cd"></i></button>
-        <button class="slot" data-act="talk" id="slot-talk" title="Talk / open"><svg><use href="#i-hand"/></svg><kbd>E</kbd></button>
-        <button class="slot" id="slot-bag" title="Bag and gear (I)"><svg><use href="#i-bag"/></svg><kbd>I</kbd><b class="bagdot" hidden></b></button>
+        <button class="slot" data-act="attack" title="Attack"><img class="ico" src="/ui/hud/slash.webp" alt="" draggable="false" /><kbd>J</kbd></button>
+        <button class="slot" id="blockslot" title="Block (hold)"><img class="ico item" src="/ui/items/shield.webp" alt="" draggable="false" /><kbd>Q</kbd></button>
+        <button class="slot" data-act="roll" id="slot-roll" title="Dodge"><img class="ico" src="/ui/hud/roll.webp" alt="" draggable="false" /><kbd>Spc</kbd><i class="cd"></i></button>
+        <button class="slot" data-act="fire" id="slot-fire" title="Fireball (12 MP)"><img class="ico" src="/ui/hud/fire.webp" alt="" draggable="false" /><kbd>F</kbd><i class="cd"></i></button>
+        <button class="slot" data-act="potion" id="slot-potion" title="Potion"><img class="ico" src="/ui/hud/potion.webp" alt="" draggable="false" /><kbd>R</kbd><em id="potslot">0</em></button>
+        <button class="slot skill" data-act="whirl" id="slot-whirl" title="Whirlwind (15 MP)"><img class="ico" src="/ui/hud/whirl.webp" alt="" draggable="false" /><kbd>2</kbd><i class="cd"></i></button>
+        <button class="slot skill" data-act="cry" id="slot-cry" title="War Cry: +30% damage and armor for 8s"><img class="ico" src="/ui/hud/cry.webp" alt="" draggable="false" /><kbd>3</kbd><i class="cd"></i></button>
+        <button class="slot skill" data-act="charge" id="slot-charge" title="Charge (10 MP)"><img class="ico" src="/ui/hud/block.webp" alt="" draggable="false" /><kbd>4</kbd><i class="cd"></i></button>
+        <button class="slot" data-act="talk" id="slot-talk" title="Talk / open"><img class="ico" src="/ui/hud/talk.webp" alt="" draggable="false" /><kbd>E</kbd></button>
+        <button class="slot" id="slot-bag" title="Bag and gear (I)"><img class="ico" src="/ui/hud/bag.webp" alt="" draggable="false" /><kbd>I</kbd><b class="bagdot" hidden></b></button>
       </div>
       <div class="bar xp" id="xp"><i></i><span id="xpt"></span></div>
 
@@ -82,8 +82,8 @@
       <div id="mapframe">
         <div id="zone">Embervale Village</div>
         <canvas id="minimap" width="150" height="150"></canvas>
-        <button id="menubtn" aria-label="Open menu"><svg><use href="#i-menu"/></svg></button>
-        <button id="bagbtn" aria-label="Open your bag"><svg><use href="#i-bag"/></svg><b id="bagdot" hidden></b></button>
+        <button id="menubtn" aria-label="Open menu"><img class="ico" src="/ui/hud/menu.webp" alt="" draggable="false" /></button>
+        <button id="bagbtn" aria-label="Open your bag"><img class="ico" src="/ui/hud/bag.webp" alt="" draggable="false" /><b id="bagdot" hidden></b></button>
       </div>
       <div id="quest">
         <div class="qhead">Objectives</div>
@@ -93,7 +93,7 @@
 
       <!-- Target frame for bosses -->
       <div id="bossbar" hidden>
-        <div class="tportrait"><svg><use href="#i-skull"/></svg></div>
+        <div class="tportrait"><img class="ico" src="/ui/hud/skull.webp" alt="" draggable="false" /></div>
         <div class="tmain"><div class="name">The Stone Warden</div><div class="track"><i></i></div></div>
       </div>
       <div id="prompt" hidden></div>
@@ -104,15 +104,15 @@
         <div id="stickzone" aria-hidden="true"></div>
         <div id="stick"><div id="knob"></div></div>
         <div class="acts">
-          <button data-act="attack" class="big" aria-label="Attack"><svg><use href="#i-sword"/></svg></button>
-          <button data-act="roll" aria-label="Dodge"><svg><use href="#i-dash"/></svg></button>
-          <button data-act="fire" aria-label="Fireball"><svg><use href="#i-fire"/></svg></button>
-          <button data-act="potion" aria-label="Potion"><svg><use href="#i-potion"/></svg><em id="potbadge">0</em></button>
-          <button data-act="talk" id="talkbtn" aria-label="Talk"><svg><use href="#i-hand"/></svg></button>
-          <button data-act="whirl" class="skill" aria-label="Whirlwind"><svg><use href="#i-whirl"/></svg><i class="cd"></i></button>
-          <button data-act="cry" class="skill" aria-label="War Cry"><svg><use href="#i-cry"/></svg><i class="cd"></i></button>
-          <button data-act="charge" class="skill" aria-label="Charge"><svg><use href="#i-charge"/></svg><i class="cd"></i></button>
-          <button id="blockbtn" aria-label="Block (hold)"><svg><use href="#i-shield"/></svg></button>
+          <button data-act="attack" class="big" aria-label="Attack"><img class="ico" src="/ui/hud/slash.webp" alt="" draggable="false" /></button>
+          <button data-act="roll" aria-label="Dodge"><img class="ico" src="/ui/hud/roll.webp" alt="" draggable="false" /></button>
+          <button data-act="fire" aria-label="Fireball"><img class="ico" src="/ui/hud/fire.webp" alt="" draggable="false" /></button>
+          <button data-act="potion" aria-label="Potion"><img class="ico" src="/ui/hud/potion.webp" alt="" draggable="false" /><em id="potbadge">0</em></button>
+          <button data-act="talk" id="talkbtn" aria-label="Talk"><img class="ico" src="/ui/hud/talk.webp" alt="" draggable="false" /></button>
+          <button data-act="whirl" class="skill" aria-label="Whirlwind"><img class="ico" src="/ui/hud/whirl.webp" alt="" draggable="false" /><i class="cd"></i></button>
+          <button data-act="cry" class="skill" aria-label="War Cry"><img class="ico" src="/ui/hud/cry.webp" alt="" draggable="false" /><i class="cd"></i></button>
+          <button data-act="charge" class="skill" aria-label="Charge"><img class="ico" src="/ui/hud/block.webp" alt="" draggable="false" /><i class="cd"></i></button>
+          <button id="blockbtn" aria-label="Block (hold)"><img class="ico item" src="/ui/items/shield.webp" alt="" draggable="false" /></button>
         </div>
       </div>
     </div>

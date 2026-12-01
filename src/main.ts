@@ -5,6 +5,7 @@ import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBould
 import { chest, marker, tint, warden, type Model } from './models';
 import { malgrath } from './malgrath';
 import { cdMob, cdProp, type CdId } from './cdmobs';
+import { loadAi, aiReady, aiAsset, loadBeast, beastReady, makeBeast, type BeastKind } from './aimodels';
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { animeVillager, backSword } from './anime';
@@ -163,6 +164,8 @@ const knightAsset = await loadKnight((k) => { $('loadbar').style.width = `${Math
   $('loadtext').textContent = 'Could not load the knight model. Please refresh the page.';
   throw err;
 });
+// The training-armor knight carries the full move set (roll, charge, combo): the AI-made characters borrow its animations.
+const trainAsset = await loadKnight(() => {}, 'knight-training').catch(() => knightAsset);
 
 // Armor tiers: the hero's look follows the armor you wear.
 //   no armor / Common → Training · Magic → Steel · Rare → Royal · Legendary → Obsidian
@@ -173,8 +176,9 @@ const TIERS = [
   { file: 'knight-tier3', name: 'Obsidian Knight', note: 'Legendary armor · The valley fears you' },
 ];
 const tierAssets = new Map<number, Promise<KnightAsset>>();
-function tierAsset(t: number) {
-  if (!tierAssets.has(t)) tierAssets.set(t, loadKnight(() => {}, TIERS[t].file));
+function tierAsset(t: number): Promise<KnightAsset> {
+  // the anime hero (made in Higgsfield) for this armor tier; the old knight is the backup if a file is missing
+  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(`hero${t}`, [trainAsset], { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
   return tierAssets.get(t)!;
 }
 /** The tier your saved armor gives (read straight from storage, before the rest of the save loads). */
@@ -190,6 +194,18 @@ $('loadtext').textContent = `Summoning the ${TIERS[heroTier].name}…`;
 const heroStartAsset = await tierAsset(heroTier).catch(() => { heroTier = -1; return knightAsset; });
 $('loading').classList.add('done');
 const knightModel = (palette: string, scale: number, outfit: Outfit = 'none') => new Knight(knightAsset, PALETTES[palette], scale, outfit).asModel();
+
+// ---------- AI-made monsters (Higgsfield). They load in the background; until one is ready its old model is used. ----------
+const AI_MOBS: Record<string, number> = { cultist: 2.0, skeleton: 1.95, boss: 2.9, orc: 2.5, archer: 1.9, ghoul: 1.95, imp: 1.4 };
+const aiMob = (file: string): Model => ({ ...new Knight(aiAsset(file), {}, 1).asModel(), top: AI_MOBS[file] + 0.45 });
+const beastMob = (file: string, kind: BeastKind, tintHex?: string): Model => { const b = makeBeast(file, kind, tintHex); return { root: b.root, mats: b.mats, parts: {}, beast: b }; };
+function loadAiMobs() {
+  for (const [file, h] of Object.entries(AI_MOBS)) void loadAi(file, [knightAsset], { height: h }).catch(() => {});
+  void loadBeast('wolf', { length: 2.7 }).catch(() => {});
+  void loadBeast('spider', { length: 3.0 }).catch(() => {});
+  void loadBeast('slime', { height: 1.25 }).catch(() => {});
+}
+loadAiMobs();
 
 // The level the player is in decides what is solid and where the ground is.
 // ---------- The owner's Claude Design props: the war camp, waystones, signposts, mushrooms ----------
@@ -320,7 +336,8 @@ spinRing.position.y = 1.2;
 hero.root.add(spinRing);
 
 function setSwordGlow() {
-  const blade = heroK.byName.get('blade')!;
+  const blade = heroK.byName.get('blade');
+  if (!blade) return; // the anime hero carries his own sword
   const w = gear.weapon;
   // legendary and rare weapons glow in their rarity color; otherwise the forge tier's glow
   const g = w && w.rarity >= 2 ? RARITY[w.rarity].color : SWORDS[P.sword].glow;
@@ -367,19 +384,19 @@ interface EType {
   windup: number; cd: number; xp: number; gold: number; r: number; aggro: number; lunge: number; make: () => Model; boss?: boolean; /** shoots from range instead of hitting up close */ ranged?: 'arrow' | 'fire';
 }
 const TYPES: Record<string, EType> = {
-  slime: { name: 'Plague Slime', kind: 'cd', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => cdMob('slime') },
-  caveSlime: { name: 'Cave Slime', kind: 'cd', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => cdMob('slime', 0.92, '#9a5ce0') },
-  wolf: { name: 'Dire Wolf', kind: 'cd', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: () => cdMob('wolf', 0.8) },
-  goblin: { name: 'Bandit Cultist', kind: 'cd', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => cdMob('cultist') },
-  spider: { name: 'Giant Spider', kind: 'cd', hp: 52, dmg: 13, speed: 5.8, range: 1.9, windup: 0.4, cd: 1.0, xp: 22, gold: 9, r: 0.85, aggro: 13, lunge: 11, make: () => cdMob('spider', 0.75) },
-  skeleton: { name: 'Skeleton Soldier', kind: 'cd', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => cdMob('skeleton') },
-  orc: { name: 'Orc Grunt', kind: 'cd', hp: 110, dmg: 18, speed: 3.2, range: 2.4, windup: 0.8, cd: 1.5, xp: 40, gold: 18, r: 0.7, aggro: 12, lunge: 2, make: () => cdMob('orc') },
-  goblinArcher: { name: 'Goblin Archer', kind: 'cd', hp: 45, dmg: 10, speed: 3.8, range: 9, windup: 0.75, cd: 1.7, xp: 26, gold: 10, r: 0.5, aggro: 15, lunge: 0, ranged: 'arrow', make: () => cdMob('goblin') },
-  ghoul: { name: 'Ghoul', kind: 'cd', hp: 70, dmg: 14, speed: 4.4, range: 2.0, windup: 0.45, cd: 1.0, xp: 30, gold: 10, r: 0.6, aggro: 12, lunge: 9, make: () => cdMob('ghoul') },
-  imp: { name: 'Imp', kind: 'cd', hp: 34, dmg: 11, speed: 4.6, range: 8, windup: 0.6, cd: 1.4, xp: 22, gold: 9, r: 0.45, aggro: 14, lunge: 0, ranged: 'fire', make: () => cdMob('imp') },
+  slime: { name: 'Plague Slime', kind: 'cd', hp: 30, dmg: 8, speed: 2.6, range: 1.5, windup: 0.6, cd: 1.3, xp: 12, gold: 4, r: 0.65, aggro: 10, lunge: 8, make: () => beastReady('slime') ? beastMob('slime', 'slime') : cdMob('slime') },
+  caveSlime: { name: 'Cave Slime', kind: 'cd', hp: 42, dmg: 11, speed: 2.9, range: 1.5, windup: 0.55, cd: 1.2, xp: 16, gold: 6, r: 0.65, aggro: 9, lunge: 9, make: () => beastReady('slime') ? beastMob('slime', 'slime', '#b98cff') : cdMob('slime', 0.92, '#9a5ce0') },
+  wolf: { name: 'Dire Wolf', kind: 'cd', hp: 44, dmg: 11, speed: 5.4, range: 2.0, windup: 0.45, cd: 1.1, xp: 18, gold: 7, r: 0.6, aggro: 14, lunge: 12, make: () => beastReady('wolf') ? beastMob('wolf', 'wolf') : cdMob('wolf', 0.8) },
+  goblin: { name: 'Bandit Cultist', kind: 'cd', hp: 66, dmg: 16, speed: 3.6, range: 2.3, windup: 0.7, cd: 1.4, xp: 28, gold: 14, r: 0.6, aggro: 12, lunge: 2, make: () => aiReady('cultist') ? aiMob('cultist') : cdMob('cultist') },
+  spider: { name: 'Giant Spider', kind: 'cd', hp: 52, dmg: 13, speed: 5.8, range: 1.9, windup: 0.4, cd: 1.0, xp: 22, gold: 9, r: 0.85, aggro: 13, lunge: 11, make: () => beastReady('spider') ? beastMob('spider', 'spider') : cdMob('spider', 0.75) },
+  skeleton: { name: 'Skeleton Soldier', kind: 'cd', hp: 58, dmg: 14, speed: 3.6, range: 2.3, windup: 0.6, cd: 1.2, xp: 24, gold: 10, r: 0.6, aggro: 10, lunge: 3, make: () => aiReady('skeleton') ? aiMob('skeleton') : cdMob('skeleton') },
+  orc: { name: 'Orc Grunt', kind: 'cd', hp: 110, dmg: 18, speed: 3.2, range: 2.4, windup: 0.8, cd: 1.5, xp: 40, gold: 18, r: 0.7, aggro: 12, lunge: 2, make: () => aiReady('orc') ? aiMob('orc') : cdMob('orc') },
+  goblinArcher: { name: 'Goblin Archer', kind: 'cd', hp: 45, dmg: 10, speed: 3.8, range: 9, windup: 0.75, cd: 1.7, xp: 26, gold: 10, r: 0.5, aggro: 15, lunge: 0, ranged: 'arrow', make: () => aiReady('archer') ? aiMob('archer') : cdMob('goblin') },
+  ghoul: { name: 'Ghoul', kind: 'cd', hp: 70, dmg: 14, speed: 4.4, range: 2.0, windup: 0.45, cd: 1.0, xp: 30, gold: 10, r: 0.6, aggro: 12, lunge: 9, make: () => aiReady('ghoul') ? aiMob('ghoul') : cdMob('ghoul') },
+  imp: { name: 'Imp', kind: 'cd', hp: 34, dmg: 11, speed: 4.6, range: 8, windup: 0.6, cd: 1.4, xp: 22, gold: 9, r: 0.45, aggro: 14, lunge: 0, ranged: 'fire', make: () => aiReady('imp') ? aiMob('imp') : cdMob('imp') },
   boneKnight: {
     name: 'The Corrupted Knight', kind: 'cd', hp: 480, dmg: 24, speed: 3.3, range: 3.0, windup: 0.75, cd: 1.1, xp: 160, gold: 80, r: 1.0, aggro: 13, lunge: 7, boss: true,
-    make: () => cdMob('knight', 1.15),
+    make: () => aiReady('boss') ? aiMob('boss') : cdMob('knight', 1.15),
   },
   sentinel: {
     name: 'The Stone Sentinel', kind: 'big', hp: 700, dmg: 28, speed: 2.4, range: 3.4, windup: 0.9, cd: 1.3, xp: 220, gold: 120, r: 1.5, aggro: 14, lunge: 0, boss: true,
@@ -766,7 +783,23 @@ function updateEnemy(e: Enemy, dt: number) {
   const root = e.m.root, p = e.m.parts;
   root.position.set(e.x, e.y, e.z);
   root.rotation.y = e.face;
-  if (T.kind === 'slime') {
+  if (e.m.anim) {
+    const k = e.m.anim;
+    const busy = e.state === 'windup' || e.state === 'strike' || (e.state === 'recover' && e.t < 0.45);
+    if (!busy) {
+      if (e.state === 'hurt') k.play('Block', { speed: 2.5, fade: 0.06 });
+      else if (moving > 3) k.play('Run', { speed: clamp(moving / 6, 0.7, 1.5), fade: 0.2 });
+      else if (moving > 0.3) k.play('Walk', { speed: clamp(moving / 2.4, 0.6, 1.6), fade: 0.2 });
+      else k.play('Idle', { fade: 0.3 });
+    }
+    k.update(dt);
+  } else if (e.m.beast) {
+    // skeleton-free creature: its legs, wings and jelly are bent on the graphics card
+    const u = e.m.beast.uni, go = Math.min(1, moving / 3);
+    u.uT.value += dt * (0.55 + go * 0.75);
+    u.uMove.value += (go - u.uMove.value) * Math.min(1, dt * 8);
+    u.uAtk.value = e.state === 'windup' ? -0.5 * Math.min(1, e.t / T.windup) : e.state === 'strike' ? Math.sin(Math.min(1, e.t / 0.3) * Math.PI) : u.uAtk.value * Math.max(0, 1 - dt * 10);
+  } else if (T.kind === 'slime') {
     const hop = moving > 0.5 ? Math.abs(Math.sin(e.phase)) * 0.5 : Math.abs(Math.sin(e.phase * 0.5)) * 0.08;
     let sy = 1 + Math.sin(e.phase * 2) * 0.06;
     if (e.state === 'windup') sy = 1 - Math.min(0.35, e.t / T.windup * 0.35);
@@ -832,16 +865,6 @@ function updateEnemy(e: Enemy, dt: number) {
     jaw.rotation.x = 0.18 + (e.state === 'windup' ? 0.35 * Math.min(1, e.t / 0.4) : 0);
     if (e.state === 'windup' && e.t < dt * 1.5) sfx.roar();
     if (e.state === 'strike' && e.t < dt * 1.5 && e.tg) { sfx.boom(); shake = Math.max(shake, 0.7); dust.ring(e.tg.x, groundY(e.tg.x, e.tg.z) + 0.2, e.tg.z, '#9a8f80', 28, 8, 0.3, 0.6); sparks.burst(e.tg.x, groundY(e.tg.x, e.tg.z) + 0.3, e.tg.z, '#ffb347', 14, 6, 0.08, 0.4); }
-  } else if (T.kind === 'knight' && e.m.anim) {
-    const k = e.m.anim;
-    const busy = e.state === 'windup' || e.state === 'strike' || (e.state === 'recover' && e.t < 0.45);
-    if (!busy) {
-      if (e.state === 'hurt') k.play('Block', { speed: 2.5, fade: 0.06 });
-      else if (moving > 3) k.play('Run', { speed: clamp(moving / 6, 0.7, 1.5), fade: 0.2 });
-      else if (moving > 0.3) k.play('Walk', { speed: clamp(moving / 2.4, 0.6, 1.6), fade: 0.2 });
-      else k.play('Idle', { fade: 0.3 });
-    }
-    k.update(dt);
   } else {
     const s = Math.min(1, moving / 2);
     p.legL.rotation.x = Math.sin(e.phase * 1.4) * 0.8 * s;
@@ -868,7 +891,7 @@ function updateEnemy(e: Enemy, dt: number) {
   }
   const show = (e.hp < T.hp || e.state !== 'wander' || !!e.mods) && d < 30;
   if (show) {
-    const [sx, sy, vis] = project(e.x, e.y + (T.kind === 'slime' ? 1.6 : T.kind === 'knight' ? 2.7 * e.base : 2.3), e.z);
+    const [sx, sy, vis] = project(e.x, e.y + (T.kind === 'slime' ? 1.6 : e.m.top ? e.m.top * e.base : T.kind === 'knight' ? 2.7 * e.base : 2.3), e.z);
     e.bar.style.display = vis ? 'block' : 'none';
     e.bar.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
     (e.bar.firstChild as HTMLElement).style.width = `${(Math.max(0, e.hp) / T.hp) * 100}%`;
@@ -1733,6 +1756,26 @@ addNPC('juno', 'Juno', animeVillager('Juno', {
     ['Mira lets me look through her star glass sometimes.', 'Last night I saw a shooting star land in the Depths!'],
   ][Math.floor(Math.random() * 2)],
 }), true);
+
+// The villagers' anime models (made in Higgsfield) arrive in the background and take over from the stand-ins.
+const AI_NPCS: Record<string, [string, number]> = {
+  elder: ['elder', 1.75], healer: ['lysa', 1.85], shop: ['pip', 1.8], smith: ['bram', 2.15], guard: ['guard', 2.0],
+  kid: ['wren', 1.45], kaito: ['kaito', 2.05], mira: ['mira', 1.95], juno: ['juno', 1.6],
+};
+for (const [id, [file, h]] of Object.entries(AI_NPCS)) {
+  void loadAi(file, [knightAsset], { height: h }).then((a) => {
+    const n = npcs.find((x) => x.id === id);
+    if (!n) return;
+    const m = new Knight(a, {}, 1).asModel();
+    m.root.position.copy(n.m.root.position);
+    m.root.rotation.y = n.m.root.rotation.y;
+    m.root.visible = n.m.root.visible;
+    scene.remove(n.m.root);
+    scene.add(m.root);
+    n.m = m;
+    m.anim.play('Idle');
+  }).catch(() => {});
+}
 
 // Chests
 interface Chest { id: string; m: Model; x: number; z: number; opened: boolean; gold: number; potions: number; where: string }
@@ -4253,6 +4296,7 @@ if (new URLSearchParams(location.search).has('debug')) {
         return { engine, litPct: Math.round((lit / (320 * 200)) * 100), center: at(0.5, 0.5), sky: at(0.5, 0.97), low: at(0.5, 0.1), pixels: Array.from(buf) };
       },
       P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
+      spawnAt, aiReady, beastReady,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },

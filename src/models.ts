@@ -8,6 +8,10 @@ export interface Model {
   parts: Record<string, THREE.Object3D>;
   anim?: Knight;
   /** Claude Design monster: its own idle/attack animation and joints */
+  /** height of the health bar above the feet (AI-made characters) */
+  top?: number;
+  /** skeleton-free AI creature, animated in its shader */
+  beast?: import('./aimodels').Beast;
   cd?: { id: string; update: (mode: string, t: number) => void; rig: Record<string, THREE.Object3D> };
 }
 

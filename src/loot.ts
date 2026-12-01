@@ -6,7 +6,8 @@ export const SLOT_NAMES: Record<Slot, string> = {
   weapon: 'Weapon', helm: 'Helm', armor: 'Armor', gloves: 'Gloves', boots: 'Boots', ring: 'Ring', amulet: 'Amulet',
 };
 export const SLOT_ICON: Record<Slot, string> = {
-  weapon: '🗡️', helm: '⛑️', armor: '🛡️', gloves: '🧤', boots: '🥾', ring: '💍', amulet: '📿',
+  // painted item art (made in Higgsfield); used as HTML inside the bag, gear and shop cells
+  ...(Object.fromEntries((['weapon', 'helm', 'armor', 'gloves', 'boots', 'ring', 'amulet'] as const).map((k) => [k, `<img class="iart" src="${import.meta.env.BASE_URL}ui/items/${k}.webp" alt="" draggable="false" />`])) as Record<Slot, string>),
 };
 
 /** 0 common · 1 magic · 2 rare · 3 legendary */
