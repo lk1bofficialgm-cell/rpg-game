@@ -912,7 +912,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
 
     // puddles: small dark mirrors in the ruts of the roads and the village square
     const puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: '#333b42', roughness: 0.14, metalness: 0.1, envMapIntensity: 1.1, polygonOffset: true, polygonOffsetFactor: -2 }), 60);
+      new THREE.MeshStandardMaterial({ color: '#283037', roughness: 0.14, metalness: 0.1, envMapIntensity: 1.1, polygonOffset: true, polygonOffsetFactor: -2 }), 60);
     puddles.receiveShadow = true; puddles.count = 0;
     for (let i = 0; i < 600 && puddles.count < 60; i++) {
       const village = i % 3 === 0;

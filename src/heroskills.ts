@@ -348,7 +348,7 @@ export class HeroKit<E extends Foe> {
       onHit: () => {
         const fx = Math.sin(P.face), fz = Math.cos(P.face);
         const wide = c.G().powers.has('ironGrip');
-        const r = fin ? this.area(P.x, P.z, wide ? 4.6 : 3.2, 1.7, 11) : this.area(P.x, P.z, 2.6, 1, 7, { cone: 0.2, secrets: 0 });
+        const r = fin ? this.area(P.x, P.z, wide ? 4.6 : 3.2, 1.9, 11) : this.area(P.x, P.z, 2.6, 1, 7, { cone: 0.2, secrets: 0 });
         if (!fin && c.hitSecrets(P.x + fx * 2.2, P.z + fz * 2.2, 1.4, false)) r.any = true;
         if (r.first && c.G().powers.has('emberfall') && Math.random() < 0.2) c.emberBurst(r.first.x, r.first.z);
         if (fin) { // the finisher throws up a ring of grit whether it lands or not

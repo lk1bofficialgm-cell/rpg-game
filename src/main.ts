@@ -20,7 +20,7 @@ import { HeroKit } from './heroskills';
 import { initVfx, updateVfx, clearVfx, vfxHooks, vfxStats, hitSpark, shards as fxShards } from './vfx';
 import { openClassPicker } from './classpick';
 import { actionOf, caps, controlsEditorHTML, controlsListHTML, firstKey, isDown, isListening, keyShort, keysOf, mouseCap, onKeysChanged, wireControlsEditor, cancelListening, type Action, type Names } from './controls';
-import { paintTier, HERO_TIERS, tierCanvases } from './herotiers';
+import { paintTier, tierAccent, HERO_TIERS, tierCanvases } from './herotiers';
 import { grimCast, grimWarden } from './castlook';
 import { enemyLook, updateHeroLook } from './herolook';
 import { animeVillager, backSword } from './anime';
@@ -283,7 +283,7 @@ function classAsset(cls: HeroClass, t: number): Promise<KnightAsset> {
     else if (cls === 'warrior') p = loadAi(C.model, [trainAsset], { height: C.height, lift: 0.5, key: `herox-t${t}`, post: (inner) => { closeFists(inner); paintTier(inner, t); }, moves: (inner) => heroMoves('warrior', inner) });
     else {
       // these two arrive with closed fists: measure them for grip sockets; armour tiers make their painted accents glow stronger
-      const opts = (file: string) => ({ height: C.height, lift: 0.5, key: `${file}-${cls}-t${t}`, post: (inner: THREE.Object3D) => { addGrips(inner); accentTier(inner, C.accent, t); }, moves: (inner: THREE.Object3D) => heroMoves(cls, inner) });
+      const opts = (file: string) => ({ height: C.height, lift: 0.5, key: `${file}-${cls}-t${t}`, post: (inner: THREE.Object3D) => { addGrips(inner); tierAccent(inner, C.accent, t); accentTier(inner, C.accent, t); }, moves: (inner: THREE.Object3D) => heroMoves(cls, inner) });
       p = loadAi(C.model, [trainAsset], opts(C.model));
       if (cls === 'reaper') {
         p = p.then((a) => { reaperBody = true; return a; });
@@ -3999,7 +3999,7 @@ function updateSky(dt: number) {
     if (HERO_X) hemi.groundColor.set('#2a2622');
     villageLight.intensity = 0;
     playerLight.position.set(P.x, P.y + 3.2, P.z);
-    playerLight.intensity = HERO_X ? 30 : 26;
+    playerLight.intensity = HERO_X ? 22 : 26;
     playerLight.distance = HERO_X ? 24 : 18;
     const near = d.torches.slice().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
     torchLights.forEach((l, i) => {

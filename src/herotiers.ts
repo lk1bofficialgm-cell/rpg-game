@@ -36,6 +36,8 @@ interface Look {
   cloth: Uint8Array; // scarf / tabard ramp
   rust: number;      // how much of the original orange rust shows through (0..1)
   ember: boolean;    // glowing cracks and edges
+  /** worn-pale trim on the broad plate edges (only where the paint is bright over an area, never on single texels) */
+  trim?: [number, number, number];
 }
 const LOOKS: Record<number, Look> = {
   // 1: oiled dark iron. Cold grey-blue steel, only a breath of rust left, the scarf gone dull.
@@ -45,21 +47,22 @@ const LOOKS: Record<number, Look> = {
     rust: 0.3, ember: false,
   },
   // 2: blackened steel, every edge picked out in bone white, the cloth a deep wet crimson.
+  //    (the bone used to come from the top of the ramp, which turned every bright fleck of paint into a pale speck)
   2: {
-    plate: ramp([[0, 3, 3, 5], [0.3, 15, 15, 21], [0.55, 32, 31, 40], [0.7, 52, 49, 58], [0.82, 104, 95, 84], [0.92, 164, 151, 128], [1, 206, 194, 168]]),
-    cloth: ramp([[0, 20, 2, 6], [0.3, 110, 6, 18], [0.6, 186, 20, 30], [1, 232, 78, 66]]),
-    rust: 0, ember: false,
+    plate: ramp([[0, 4, 4, 6], [0.3, 16, 16, 22], [0.55, 33, 32, 41], [0.78, 55, 52, 60], [1, 84, 79, 82]]),
+    cloth: ramp([[0, 18, 3, 6], [0.3, 92, 8, 16], [0.6, 150, 22, 28], [1, 196, 70, 58]]),
+    rust: 0, ember: false, trim: [150, 138, 114],
   },
   // 3: ember-forged. Soot-black plate; the cracks and edges still glow from the forge.
   3: {
-    plate: ramp([[0, 2, 2, 2], [0.25, 12, 10, 10], [0.5, 27, 22, 20], [0.75, 52, 40, 33], [1, 92, 70, 54]]),
+    plate: ramp([[0, 5, 5, 5], [0.25, 15, 13, 12], [0.5, 31, 27, 24], [0.75, 56, 46, 38], [1, 96, 78, 62]]),
     cloth: ramp([[0, 8, 3, 3], [0.4, 46, 12, 8], [0.75, 96, 28, 12], [1, 150, 52, 20]]),
     rust: 0, ember: true,
   },
 };
 const EMBER = ramp([[0, 40, 6, 2], [0.3, 150, 30, 5], [0.55, 240, 92, 14], [0.8, 255, 170, 56], [1, 255, 232, 150]]);
 /** How much brighter than plain paint the hottest ember texels shine (the emissive strength of the tier-3 material). */
-const EMBER_BOOST = 2.2;
+const EMBER_BOOST = 1.9;
 
 // ---- small 3D noise (in body space, so patterns run straight across texture seams) -------------------------
 function hash(ix: number, iy: number, iz: number): number {
@@ -194,6 +197,15 @@ export function paintTier(inner: THREE.Object3D, tier: number): void {
       }
     }
     const { src, head, pos } = ra, N = w * h;
+    // luminance averaged over a few texels (two box passes): broad bright plate edges stay bright, lone flecks fade out
+    let blur: Float32Array | null = null;
+    if (look.trim) {
+      const a = new Float32Array(N), b = new Float32Array(N), R = 3;
+      for (let i = 0; i < N; i++) a[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) / 255;
+      for (let y = 0; y < h; y++) { let acc = 0; for (let x = -R; x < w; x++) { if (x + R < w) acc += a[y * w + x + R]; if (x - R - 1 >= 0) acc -= a[y * w + x - R - 1]; if (x >= 0) b[y * w + x] = acc / (2 * R + 1); } }
+      for (let x = 0; x < w; x++) { let acc = 0; for (let y = -R; y < h; y++) { if (y + R < h) acc += b[(y + R) * w + x]; if (y - R - 1 >= 0) acc -= b[(y - R - 1) * w + x]; if (y >= 0) a[y * w + x] = acc / (2 * R + 1); } }
+      blur = a;
+    }
     for (let i = 0; i < N; i++) {
       const o = i * 4, j = src[i] < 0 ? i : src[i];
       const r = px[o], g = px[o + 1], b = px[o + 2];
@@ -204,6 +216,10 @@ export function paintTier(inner: THREE.Object3D, tier: number): void {
       const tp = Math.round(255 * Math.min(1, Math.max(0, (lum - 0.08) / 0.5))) * 3;
       const tc = Math.round(255 * Math.min(1, Math.max(0, (lum - 0.06) / 0.3))) * 3;
       let pr = look.plate[tp], pg = look.plate[tp + 1], pb = look.plate[tp + 2];
+      if (look.trim && blur) {
+        const t = sstep(0.5, 0.66, blur[i]) * sstep(0.45, 0.65, lum) * 0.8;
+        pr += (look.trim[0] * (0.7 + 0.3 * lum) - pr) * t; pg += (look.trim[1] * (0.7 + 0.3 * lum) - pg) * t; pb += (look.trim[2] * (0.7 + 0.3 * lum) - pb) * t;
+      }
       if (look.rust > 0) { // let the strongest orange rust stains show through
         const k = look.rust * sstep(0.5, 0.72, (r - b) / Math.max(r, 1)) * sstep(0.2, 0.4, lum);
         pr += (r * 0.85 - pr) * k; pg += (g * 0.8 - pg) * k; pb += (b * 0.8 - pb) * k;
@@ -211,21 +227,23 @@ export function paintTier(inner: THREE.Object3D, tier: number): void {
       let e = 0;
       if (look.ember) {
         const x = pos[j * 3], y = pos[j * 3 + 1], z = pos[j * 3 + 2];
-        // where the armour runs hot: big soft patches, more of them low down where the plate drags through the coals
-        const heat = sstep(0.4, 0.66, vnoise(x * 3.4 + 7.1, y * 3.4 + 1.3, z * 3.4 + 4.7) * 0.75 + vnoise(x * 8 + 2.2, y * 8 + 9.1, z * 8) * 0.25 + 0.04 * (1 - sstep(0.15, 0.55, y)));
+        // blackened plate with thin cracks still burning (concept sheet, third figure): no molten patches, no lava skin.
+        // Only some cracks are lit (crack mask), the hottest of them a little wider; no halo spreading over the plate.
+        const heat = sstep(0.55, 0.75, vnoise(x * 3.4 + 7.1, y * 3.4 + 1.3, z * 3.4 + 4.7) * 0.75 + vnoise(x * 8 + 2.2, y * 8 + 9.1, z * 8) * 0.25);
         const wx = x + (vnoise(x * 30, y * 30, z * 30) - 0.5) * 0.02, wz = z + (vnoise(x * 30 + 50, y * 30, z * 30) - 0.5) * 0.02;
         const d = cracks(wx * 11, y * 11 + 3.3, wz * 11);
-        const line = 1 - sstep(0.02, 0.05 + 0.1 * heat, d);
-        const halo = (1 - sstep(0, 0.5, d)) * heat;
-        const edge = sstep(0.42, 0.75, (lum - 0.08) / 0.5) * (0.3 + 0.7 * sstep(0.08, 0.3, y)); // the painted plate edges catch the heat too
-        e = Math.min(1, Math.max(line * (0.3 + 0.7 * heat), halo * 0.45) + edge * (0.12 + 0.5 * heat));
+        const lit = sstep(0.4, 0.56, vnoise(x * 6 + 3.3, y * 6 + 8.8, z * 6 + 1.1));
+        const line = (1 - sstep(0.01, 0.024 + 0.018 * heat, d)) * lit;
+        const halo = (1 - sstep(0, 0.1, d)) * heat * lit;
+        const edge = sstep(0.5, 0.8, (lum - 0.08) / 0.5) * 0.08 * heat; // a faint warmth on the hottest plate edges only
+        e = Math.min(0.9, line * (0.55 + 0.45 * heat) + halo * 0.25 + edge);
       }
       const cr = look.cloth[tc], cg = look.cloth[tc + 1], cb = look.cloth[tc + 2];
       // armour everywhere but the head; scarf-red texels become cloth wherever they are
       let nr = pr + (r - pr) * prot, ng = pg + (g - pg) * prot, nb = pb + (b - pb) * prot;
       nr += (cr - nr) * cloth; ng += (cg - ng) * cloth; nb += (cb - nb) * cloth;
       if (glow && half) {
-        e *= (1 - prot) * (1 - cloth * 0.65) * (0.4 + 0.6 * sstep(0.05, 0.24, pos[j * 3 + 1])); // boots stay dim: they bloom into the ground otherwise
+        e *= (1 - prot) * (1 - cloth * 0.65) * sstep(0.12, 0.3, pos[j * 3 + 1]); // boots and shins stay cold: they bloom into the ground otherwise
         const te = Math.round(255 * e) * 3, a = Math.min(1, e * 1.5);
         const er = EMBER[te], eg = EMBER[te + 1], eb = EMBER[te + 2];
         nr += (er - nr) * a * 0.9; ng += (eg - ng) * a * 0.9; nb += (eb - nb) * a * 0.9;
@@ -261,5 +279,70 @@ export function paintTier(inner: THREE.Object3D, tier: number): void {
     tierCanvases.set(tier, made);
   } catch (err) {
     console.warn('hero tier paint failed', err); // the hero simply keeps the look he was made with
+  }
+}
+
+// ---- mage and scythe fighter: a cheap, honest look per armour tier --------------------------------------------
+// Their bodies are not repainted like the warrior's plate (no atlas raster): only two kinds of texel change, found by
+// colour alone. Dark low-colour cloth (the robe) takes a tier tint; pale low-colour trim (sash, wraps, bone) takes a
+// tier tint too. The painted accents then glow stronger per tier (grips.ts accentTier), so better armour shows
+// three ways: robe colour, trim colour, rune glow.
+type Tint = { robe: [number, number, number]; trim: [number, number, number] };
+const ACCENT_TIERS: Record<'ember' | 'teal', Tint[]> = {
+  // Ash Mage: ash-grey wool → wine-dark pyre robes → soot-black with bronze trim
+  ember: [
+    { robe: [1, 1, 1], trim: [1, 1, 1] },
+    { robe: [1.08, 1.06, 1.1], trim: [0.92, 0.9, 0.88] },
+    { robe: [1.3, 0.82, 0.8], trim: [0.98, 0.9, 0.78] },
+    { robe: [0.72, 0.66, 0.64], trim: [0.95, 0.72, 0.45] },
+  ],
+  // Gravewarden: grave-dirt wool → cold slate → deep sea-green with bone → black with pale verdigris trim
+  teal: [
+    { robe: [1, 1, 1], trim: [1, 1, 1] },
+    { robe: [0.95, 1.02, 1.12], trim: [0.9, 0.94, 0.98] },
+    { robe: [0.78, 1.05, 1.0], trim: [1.04, 1.0, 0.92] },
+    { robe: [0.66, 0.72, 0.74], trim: [0.7, 0.95, 0.9] },
+  ],
+};
+/** Tint the robe and trim of the mage / scythe fighter for this armour tier (0 changes nothing). Run before accentTier. */
+export function tierAccent(inner: THREE.Object3D, accent: 'none' | 'ember' | 'teal', tier: number): void {
+  if (accent === 'none' || tier <= 0) return;
+  const T = ACCENT_TIERS[accent][Math.min(3, tier)];
+  const done = new Map<THREE.Texture, THREE.Texture>();
+  try {
+    inner.traverse((ob) => {
+      const m = ob as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mt = m.material as THREE.MeshStandardMaterial, map = mt.map;
+      const img = map?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+      if (!map || !img || !img.width) return;
+      let t = done.get(map);
+      if (!t) {
+        const w = Math.min(1024, img.width), h = Math.min(1024, img.height);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        if (!g) return;
+        g.drawImage(img, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h), px = d.data;
+        for (let i = 0; i < px.length; i += 4) {
+          const r = px[i], gr = px[i + 1], b = px[i + 2];
+          const mx = Math.max(r, gr, b), mn = Math.min(r, gr, b), sat = mx > 0 ? (mx - mn) / mx : 0, lum = (0.299 * r + 0.587 * gr + 0.114 * b) / 255;
+          const grey = 1 - sstep(0.22, 0.4, sat);
+          const robe = grey * (1 - sstep(0.3, 0.45, lum)), trim = grey * sstep(0.42, 0.6, lum);
+          for (let k = 0; k < 3; k++) px[i + k] = Math.min(255, px[i + k] * (1 + (T.robe[k] - 1) * robe + (T.trim[k] - 1) * trim));
+        }
+        g.putImageData(d, 0, 0);
+        t = new THREE.CanvasTexture(cv);
+        t.flipY = map.flipY; t.colorSpace = map.colorSpace; t.wrapS = map.wrapS; t.wrapT = map.wrapT;
+        t.magFilter = map.magFilter; t.minFilter = map.minFilter; t.channel = map.channel; t.name = `${map.name || 'hero'}-tier${tier}`;
+        done.set(map, t);
+      }
+      const glowWasPaint = mt.emissiveMap === map;
+      mt.map = t;
+      if (glowWasPaint) mt.emissiveMap = t;
+      mt.needsUpdate = true;
+    });
+  } catch (err) {
+    console.warn('hero tier accent failed', err);
   }
 }

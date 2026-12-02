@@ -338,6 +338,32 @@ const BEND: Record<BeastKind, string> = {
 };
 
 const GRIM = new URLSearchParams(location.search).get('look') !== 'old';
+const oozes = new Map<THREE.Texture, THREE.Texture>();
+/** The slime's bright green paint redrawn as tar and bile: brightness kept, hue replaced (dark brown-black to dull ochre). */
+function oozeMap(map: THREE.Texture | null): THREE.Texture | null {
+  if (!map) return null;
+  const had = oozes.get(map);
+  if (had) return had;
+  const img = map.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+  if (!img || !img.width) return null;
+  const w = Math.min(512, img.width), h = Math.min(512, img.height);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h), px = d.data;
+  const lo = [14, 12, 9], mid = [58, 46, 28], hi = [138, 112, 60];
+  for (let i = 0; i < px.length; i += 4) {
+    const l = Math.min(1, (0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]) / 255 * 1.15);
+    for (let k = 0; k < 3; k++) px[i + k] = l < 0.55 ? lo[k] + (mid[k] - lo[k]) * (l / 0.55) : mid[k] + (hi[k] - mid[k]) * ((l - 0.55) / 0.45);
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.flipY = map.flipY; t.colorSpace = map.colorSpace; t.wrapS = map.wrapS; t.wrapT = map.wrapT;
+  t.magFilter = THREE.NearestFilter; t.minFilter = map.minFilter; t.channel = map.channel;
+  oozes.set(map, t);
+  return t;
+}
 /** A fresh, independently animated copy of a loaded beast. */
 export function makeBeast(name: string, kind: BeastKind, tintHex?: string): Beast {
   const a = beasts.get(name)!;
@@ -359,7 +385,11 @@ export function makeBeast(name: string, kind: BeastKind, tintHex?: string): Beas
         mt.metalness = 0; mt.metalnessMap = null; mt.roughnessMap = null; mt.normalMap = null;
         mt.roughness = kind === 'slime' ? 0.55 : 0.92;
         if (mt.map) { mt.map.magFilter = THREE.NearestFilter; mt.map.needsUpdate = true; mt.emissiveMap = mt.map; mt.emissive.setScalar(0.38); mt.emissiveIntensity = 1; }
-        if (kind === 'slime') { const bile = new THREE.Color('#f09a3c'); mt.color.multiply(bile); mt.emissive.copy(bile).multiplyScalar(0.22); mt.opacity = 0.94; }
+        if (kind === 'slime') { // no candy green: a dark tar ooze with a sick ochre sheen, its paint re-ramped by brightness
+          const ooze = oozeMap(mt.map);
+          if (ooze) { mt.map = ooze; mt.emissiveMap = ooze; }
+          mt.emissive.setScalar(0.3); mt.opacity = 0.96;
+        }
         else mt.color.multiply(new THREE.Color(kind === 'wolf' ? '#b8aca0' : '#b09a90'));
       }
       mt.userData.baseEmissive = mt.emissive.clone();

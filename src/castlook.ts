@@ -76,13 +76,15 @@ const LOOKS: Record<string, Look> = {
   // villagers
   elder: { shape: { head: 0.86, legs: 1.06, limbs: 0.94 }, paint: VILLAGER },
   lysa: { shape: { head: 0.8, legs: 1.1, limbs: 0.94 }, paint: { ...VILLAGER, white: 0.45, dark: 0.82 } },
-  pip: { shape: { head: 0.76, legs: 1.25, chest: 0.86, hips: 0.86, limbs: 0.9 }, paint: { ...VILLAGER, white: 0.48, dark: 0.8, skin: [0.7, 0.8] } },
+  // pip, wren, juno, mira and the guard were the four-and-one the cast pass left too cute: pushed further (smaller heads,
+  // longer legs, thinner limbs), their candy colours drained and grime laid on thicker
+  pip: { shape: { head: 0.68, legs: 1.38, chest: 0.8, hips: 0.8, limbs: 0.86, arms: 1.08, hands: 0.85, feet: 0.85 }, paint: { ...VILLAGER, white: 0.4, dark: 0.72, sat: 0.7, grime: 0.95, skin: [0.6, 0.72] } },
   bram: { shape: { head: 0.92, legs: 1.08 }, paint: VILLAGER },
-  guard: { shape: { head: 0.78, legs: 1.1, limbs: 0.94 }, paint: { ...VILLAGER, rust: 0.8, hue: { 7: [215, 0.3, 0.4], 8: [222, 0.34, 0.36] } } },
-  wren: { shape: { head: 0.78, legs: 1.12, torso: 1.1 }, paint: { ...VILLAGER, white: 0.55, dark: 0.85 } },
+  guard: { shape: { head: 0.72, legs: 1.14, limbs: 0.92, shoulders: 1.06 }, paint: { ...VILLAGER, dark: 0.8, sat: 0.75, rust: 1, grime: 0.85, hue: { 2: [34, 0.42, 0.55], 7: [212, 0.2, 0.34], 8: [220, 0.22, 0.3] } } },
+  wren: { shape: { head: 0.68, legs: 1.26, torso: 1.14, limbs: 0.88, hands: 0.85 }, paint: { ...VILLAGER, white: 0.45, dark: 0.74, sat: 0.75, grime: 0.95, skin: [0.65, 0.8] } },
   kaito: { shape: { head: 0.95 }, paint: { ...VILLAGER, dark: 1.15, lift: 0.5, grime: 0.45, skin: [0.7, 0.72], white: 0.6 } },
-  mira: { shape: { head: 0.88, limbs: 0.95 }, paint: VILLAGER },
-  juno: { shape: { head: 0.8, legs: 1.1, limbs: 0.94 }, paint: { ...VILLAGER, white: 0.45, dark: 0.82, skin: [0.75, 0.8], hue: { 1: [16, 0.62, 0.6] } } },
+  mira: { shape: { head: 0.8, legs: 1.08, limbs: 0.92 }, paint: { ...VILLAGER, dark: 0.76, sat: 0.7, grime: 0.8, hue: { 7: [222, 0.3, 0.42], 8: [228, 0.32, 0.38], 9: [258, 0.26, 0.4] } } },
+  juno: { shape: { head: 0.72, legs: 1.16, limbs: 0.9 }, paint: { ...VILLAGER, white: 0.36, dark: 0.74, sat: 0.72, grime: 0.9, skin: [0.65, 0.76], hue: { 0: [2, 0.55, 0.55], 1: [16, 0.5, 0.5] } } },
   // monsters
   cultist: { shape: { head: 0.92 }, paint: MONSTER },
   skeleton: { shape: { head: 0.94 }, paint: MONSTER },

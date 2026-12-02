@@ -1,5 +1,6 @@
 // Dungeons (closed, torch-lit levels) and the secret places in the open world.
 import * as THREE from 'three';
+import { GRIM } from './world';
 
 export interface Level {
   walkable(x: number, z: number): boolean;
@@ -282,7 +283,8 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
   const col = new THREE.Color();
   // Floors: four worn stone slabs per tile, over a dark grout base
   const base = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 0.2, TILE), std('#141210'), floorTiles.length);
-  const floor = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE / 2 - 0.09, 0.3, TILE / 2 - 0.09), std('#ffffff', { roughness: 0.8 }), floorTiles.length * 4);
+  // grim look: wet stone (a low roughness catches the torchlight as a sheen)
+  const floor = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE / 2 - 0.09, 0.3, TILE / 2 - 0.09), std('#ffffff', { roughness: GRIM ? 0.5 : 0.8, envMapIntensity: GRIM ? 0.8 : 1 }), floorTiles.length * 4);
   floor.receiveShadow = base.receiveShadow = true;
   const Q = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3(1, 1, 1), E = new THREE.Euler();
   floorTiles.forEach(([c, r], i) => {
@@ -294,7 +296,8 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
       M.compose(V.set(x + ((k % 2) - 0.5) * (TILE / 2), -0.16 + rnd() * 0.05, z + (Math.floor(k / 2) - 0.5) * (TILE / 2)), Q, SC);
       floor.setMatrixAt(i * 4 + k, M);
       col.set(def.floor).offsetHSL(0, (rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.08);
-      if (rnd() < 0.12) col.lerp(new THREE.Color(def.moss), 0.35);
+      if (rnd() < 0.12) col.lerp(new THREE.Color(def.moss), GRIM ? 0.2 : 0.35);
+      if (GRIM) col.offsetHSL(0, -0.1, -0.03); // cold grey stone; the torches bring the colour
       floor.setColorAt(i * 4 + k, col);
     }
   });
@@ -307,7 +310,7 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
     const [x, z] = toW(c, r);
     M.makeTranslation(x, WALL_H / 2, z);
     walls.setMatrixAt(i, M);
-    col.set(def.wall).offsetHSL(0, 0, (rnd() - 0.5) * 0.08);
+    col.set(def.wall).offsetHSL(0, GRIM ? -0.08 : 0, (rnd() - 0.5) * 0.08);
     walls.setColorAt(i, col);
   });
   group.add(floor, walls);
@@ -356,7 +359,7 @@ export function buildDungeon(def: DungeonDef, parent: THREE.Object3D, ox: number
   bricks.forEach((b, i) => {
     M.compose(V.set(b.x, b.y + (rnd() - 0.5) * 0.04, b.z), Q.identity(), SC.set(b.along ? 0.14 : b.w, 0.92, b.along ? b.w : 0.14));
     brickMesh.setMatrixAt(i, M);
-    col.set(def.wall).offsetHSL(0, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.1 + 0.03);
+    col.set(def.wall).offsetHSL(0, (rnd() - 0.5) * 0.05 - (GRIM ? 0.08 : 0), (rnd() - 0.5) * 0.1 + 0.03);
     brickMesh.setColorAt(i, col);
   });
   SC.set(1, 1, 1);
@@ -501,14 +504,14 @@ export function caveEntrance(torch: string) {
 /** The great stone gate that seals Warden Pass. */
 export function sealGate() {
   const g = new THREE.Group();
-  const stone = std('#5f5d66');
+  const stone = std(GRIM ? '#403f45' : '#5f5d66');
   const rune = new THREE.MeshStandardMaterial({ color: '#3a3a44', emissive: '#ff7a1a', emissiveIntensity: 1.5, flatShading: true });
   const doors: THREE.Object3D[] = [];
   for (const s of [-1, 1]) {
     add(g, new THREE.BoxGeometry(2.4, 9, 2.4), stone, s * 10.5, 4.5, 0);
     const d = new THREE.Group();
     d.position.x = s * 4.6;
-    add(d, new THREE.BoxGeometry(9.2, 7.5, 1), std('#6e6c76'), 0, 3.75, 0);
+    add(d, new THREE.BoxGeometry(9.2, 7.5, 1), std(GRIM ? '#4a4850' : '#6e6c76'), 0, 3.75, 0);
     for (let i = 0; i < 3; i++) add(d, new THREE.BoxGeometry(0.4, 0.4, 1.1), rune, s * -2 + i * s * -1.2 + s * 2, 2 + i * 1.6, 0);
     g.add(d);
     doors.push(d);

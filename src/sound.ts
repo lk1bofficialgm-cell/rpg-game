@@ -677,6 +677,9 @@ const SKILLS: Record<Cls, Partial<Record<string, Partial<Record<Phase, Fn>>>>> =
 // Public sfx
 // ---------------------------------------------------------------------------------------------------------------
 /** play now on the live context (skips when there is none, or when too many voices ring already) */
+/** the last sounds asked for (debug hook reads it) */
+const played: string[] = [];
+function note(s: string) { played.push(s); if (played.length > 300) played.shift(); }
 function fire(fn: (t: number) => void, prio = 1) {
   if (!O) return;
   if (O.live && voices > MAX_VOICES * (prio >= 2 ? 1.3 : 1)) return;
@@ -694,7 +697,7 @@ export function matOf(name: string, mods?: string[] | null): Material {
 export const sfx = {
   // old names (main.ts's earlier warrior, enemies, places) — now grim
   swing: () => fire(swing),
-  hit: (mat: Material = 'flesh', crit = false) => fire((t) => hitMat(t, mat, crit), 2),
+  hit: (mat: Material = 'flesh', crit = false) => { note(`hit.${mat}${crit ? '.crit' : ''}`); fire((t) => hitMat(t, mat, crit), 2); },
   crit: () => fire((t) => hitMat(t, 'flesh', true), 2),
   hurt: () => fire(hurt, 2),
   roll: () => fire(roll),
@@ -723,6 +726,7 @@ export const sfx = {
   /** a class skill's sound at one phase (see SKILLS); unknown combinations stay silent */
   skill: (cls: string, slot: string, phase: Phase, arg?: number) => {
     const f = isCls(cls) ? SKILLS[cls][slot]?.[phase] : undefined;
+    note(`${cls}.${slot}.${phase}${arg !== undefined ? ':' + arg : ''}${f ? '' : ' (none)'}`);
     if (f) fire((t) => f(t, arg), 2);
   },
 };
@@ -776,6 +780,7 @@ function route(gen: Gen) {
     if (gen === 'hit') return;
   }
   // anything unforeseen: the grim generic
+  note(`generic.${gen} (${cls}/${clip})`);
   (sfx as Record<Gen, () => void>)[gen]();
 }
 /** handed to the class kit in place of sfx (same shape as its Sfx type) */
@@ -941,5 +946,6 @@ if (typeof location !== 'undefined' && /[?&]debug\b/.test(location.search)) {
     names: () => Object.keys(BOOK), render, renderMusic,
     state: () => ({ ctx: ac ? ac.state : 'none', voices, muted, mode: musicMode, volume }),
     route: () => ({ ...K }),
+    log: () => played.splice(0),
   };
 }
