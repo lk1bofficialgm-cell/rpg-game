@@ -128,6 +128,9 @@ namespace Embervale
         }
         public static bool gearReady() { return meta != null; }
 
+        /** PORT: round an attribute's numbers to 32-bit floats in place, as storing them in a Float32Array does. */
+        static void f32(THREE.BufferAttribute a) { for (int i = 0; i < a.array.Length; i++) a.array[i] = (float)a.array[i]; }
+
         /**
          * The solid shape: outline extruded along Z, grip point at the origin, length along +Y.
          * Triangles are sorted into three groups: 0 front face, 1 back face, 2 rim (bevel and wall).
@@ -143,7 +146,9 @@ namespace Embervale
             var shape = new THREE.Shape(m.outline.Select(pt).ToList());
             foreach (var h in m.holes) shape.holes.Add(new THREE.Path(h.Select(pt).ToList()));
             var ex = new THREE.ExtrudeGeometry(shape, new THREE.ExtrudeOptions { depth = s.depth, bevelEnabled = true, bevelThickness = s.bevel, bevelSize = s.bevel, bevelOffset = -s.bevel, bevelSegments = 1, curveSegments = 1 });
+            f32(ex.getAttribute("position")); // PORT: on the web these are 32-bit floats (Float32Array), before and after the shift; rounding here keeps every number below the same
             ex.translate(0, 0, -s.depth / 2);
+            f32(ex.getAttribute("position"));
             var src = ex.index != null ? ex.toNonIndexed() : ex;
             var P = src.getAttribute("position");
             int tri = P.count / 3;
