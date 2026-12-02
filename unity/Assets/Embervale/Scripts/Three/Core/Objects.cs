@@ -247,7 +247,7 @@ public static partial class THREE
         public int count;
         public InstancedMesh(BufferGeometry geometry, Material material, int count) : base(geometry, material)
         {
-            type = "InstancedMesh"; this.count = count;
+            type = "Mesh"; this.count = count; // three.js r180 leaves type as "Mesh"
             instanceMatrix = new InstancedBufferAttribute(new double[count * 16], 16);
             var id = new Matrix4();
             for (int i = 0; i < count; i++) setMatrixAt(i, id);

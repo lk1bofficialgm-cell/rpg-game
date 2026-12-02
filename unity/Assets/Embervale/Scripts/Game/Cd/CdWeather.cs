@@ -72,9 +72,11 @@ namespace Embervale
                 var g = mesh.geometry.index != null ? mesh.geometry.toNonIndexed() : mesh.geometry;
                 var pos = g.attributes.position; int n = pos.count;
                 g.computeBoundingBox(); var sz = g.boundingBox.getSize(v); double amp = Math.min(.012, Math.max(sz.x, sz.y, sz.z) * .035) * dent * (fab ? .5 : 1);
+                // PORT: three.js keeps positions in a Float32Array, this THREE layer in doubles. The dent hash below rounds x * 400, and designed sizes
+                // such as a 0.05625 radius land exactly on a half (22.5): Math.fround gives the float32 value three.js reads, so the same hash cell is hit.
                 if (amp > 0) for (int i = 0; i < n; i++)
                 {
-                    double x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), qx = Math.round(x * 400), qy = Math.round(y * 400), qz = Math.round(z * 400);
+                    double x = Math.fround(pos.getX(i)), y = Math.fround(pos.getY(i)), z = Math.fround(pos.getZ(i)), qx = Math.round(x * 400), qy = Math.round(y * 400), qz = Math.round(z * 400);
                     pos.setXYZ(i, x + (hs(qx, qy, qz, seed) - .5) * 2 * amp, y + (hs(qx, qy, qz, seed + 1) - .5) * 2 * amp, z + (hs(qx, qy, qz, seed + 2) - .5) * 2 * amp);
                 }
                 g.computeVertexNormals();

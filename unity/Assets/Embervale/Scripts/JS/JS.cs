@@ -45,7 +45,19 @@ namespace Embervale
         public static double max(params double[] v) { double m = double.NegativeInfinity; foreach (var x in v) if (x > m) m = x; return m; }
         public static double min(IEnumerable<double> v) { double m = double.PositiveInfinity; foreach (var x in v) if (x < m) m = x; return m; }
         public static double max(IEnumerable<double> v) { double m = double.NegativeInfinity; foreach (var x in v) if (x > m) m = x; return m; }
-        public static double hypot(double a, double b) { return System.Math.Sqrt(a * a + b * b); }
+        /// <summary>Like V8's Math.hypot: scale by the largest value, Kahan summation, so results match the browser to the last bit.</summary>
+        public static double hypot(double a, double b)
+        {
+            a = System.Math.Abs(a); b = System.Math.Abs(b);
+            double max = a > b ? a : b;
+            if (double.IsPositiveInfinity(max)) return max;
+            if (double.IsNaN(a) || double.IsNaN(b)) return double.NaN;
+            if (max == 0) return 0;
+            double sum = 0, comp = 0;
+            { double n = a / max; double summand = n * n - comp; double pre = sum + summand; comp = (pre - sum) - summand; sum = pre; }
+            { double n = b / max; double summand = n * n - comp; double pre = sum + summand; comp = (pre - sum) - summand; sum = pre; }
+            return System.Math.Sqrt(sum) * max;
+        }
         public static double hypot(double a, double b, double c) { return System.Math.Sqrt(a * a + b * b + c * c); }
         public static int imul(int a, int b) { return unchecked(a * b); }
         public static double fround(double a) { return (float)a; }
@@ -67,9 +79,39 @@ namespace Embervale
         /// <summary>JS number to text: whole numbers print without ".0".</summary>
         public static string str(double v)
         {
+            // ECMAScript Number::toString: shortest round-trip digits, plain notation from 1e-6 up to 1e21, "1e-7" / "1.5e+21" outside
             if (double.IsNaN(v)) return "NaN";
+            if (double.IsPositiveInfinity(v)) return "Infinity";
+            if (double.IsNegativeInfinity(v)) return "-Infinity";
+            if (v == 0) return "0";
             if (v == System.Math.Floor(v) && System.Math.Abs(v) < 1e15) return ((long)v).ToString(CultureInfo.InvariantCulture);
-            return v.ToString("R", CultureInfo.InvariantCulture);
+            // shortest digits that round-trip
+            string shortest = System.Math.Abs(v).ToString("R", CultureInfo.InvariantCulture);
+            string digits; int exp;
+            int ei = shortest.IndexOfAny(new[] { 'E', 'e' });
+            string mant = ei >= 0 ? shortest.Substring(0, ei) : shortest;
+            int e10 = ei >= 0 ? int.Parse(shortest.Substring(ei + 1), CultureInfo.InvariantCulture) : 0;
+            int dot = mant.IndexOf('.');
+            string intPart = dot >= 0 ? mant.Substring(0, dot) : mant, frac = dot >= 0 ? mant.Substring(dot + 1) : "";
+            digits = (intPart + frac).TrimStart('0');
+            int lead = (intPart + frac).Length - (intPart + frac).TrimStart('0').Length;
+            exp = intPart.Length + e10 - lead; // value = 0.digits * 10^exp
+            digits = digits.TrimEnd('0');
+            if (digits.Length == 0) return "0";
+            int k = digits.Length, n = exp;
+            var sb = new StringBuilder();
+            if (v < 0) sb.Append('-');
+            if (k <= n && n <= 21) { sb.Append(digits).Append('0', n - k); }
+            else if (0 < n && n <= 21) { sb.Append(digits, 0, n).Append('.').Append(digits, n, k - n); }
+            else if (-6 < n && n <= 0) { sb.Append("0.").Append('0', -n).Append(digits); }
+            else
+            {
+                int e = n - 1;
+                sb.Append(digits[0]);
+                if (k > 1) sb.Append('.').Append(digits, 1, k - 1);
+                sb.Append('e').Append(e >= 0 ? "+" : "-").Append(System.Math.Abs(e).ToString(CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
         }
         public static string toFixed(double v, int digits) { return v.ToString("F" + digits, CultureInfo.InvariantCulture); }
         public static double parseFloat(string s)
