@@ -1,5 +1,11 @@
 // The 3D world: terrain, water, trees, rocks, grass, the village and the arena.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/** The grim, rusty look is the game's look now. ?look=old brings back the earlier bright world. */
+export const GRIM = new URLSearchParams(location.search).get('look') !== 'old';
+/** Pick the colour for the look that is on: grim first, the earlier bright one second. */
+const pick = <T>(grim: T, old: T): T => (GRIM ? grim : old);
 
 export const SIZE = 240;
 export const WATER_Y = -0.5;
@@ -178,12 +184,20 @@ function groundDetail() {
     const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
     return (at(ix, iy) * (1 - sx) + at(ix + 1, iy) * sx) * (1 - sy) + (at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx) * sy; }; };
   const big = g(8), mid = g(32);
+  // grim look: rougher, blotchier earth (mud and dead grass), with a faint warm/cold drift between the blotches
+  const blot = GRIM ? g(16) : null, fine = GRIM ? g(64) : null;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const u = i / N, v = j / N;
     let k = 0.88 + big(u, v) * 0.08 + mid(u, v) * 0.08;
-    if (r() < 0.04) k -= 0.12; else if (r() < 0.03) k += 0.08;
-    const o = (j * N + i) * 4, b = Math.max(0, Math.min(255, Math.round(k * 255)));
-    img.data[o] = b; img.data[o + 1] = b; img.data[o + 2] = b; img.data[o + 3] = 255;
+    let tr = 1, tb = 1;
+    if (blot && fine) {
+      const bl = blot(u, v);
+      k = 0.68 + big(u, v) * 0.14 + bl * 0.2 + mid(u, v) * 0.1 + fine(u, v) * 0.08;
+      tr = 1.03 - bl * 0.06; tb = 0.92 + bl * 0.12;
+      if (r() < 0.05) k -= 0.2; else if (r() < 0.025) k += 0.14;
+    } else if (r() < 0.04) k -= 0.12; else if (r() < 0.03) k += 0.08;
+    const o = (j * N + i) * 4, b = k * 255, cl = (q: number) => Math.max(0, Math.min(255, Math.round(q)));
+    img.data[o] = cl(b * tr); img.data[o + 1] = cl(b); img.data[o + 2] = cl(b * tb); img.data[o + 3] = 255;
   }
   x.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(cv);
@@ -192,6 +206,45 @@ function groundDetail() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+/** A bare, crooked dead tree: a bent trunk with forked branches, merged into one low-poly mesh with the bark shades baked in. */
+function deadTreeGeo(seed: number) {
+  const r = seeded(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
+  const q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+  type P3 = [number, number, number];
+  const seg = (p0: P3, p1: P3, r0: number, r1: number, shade: number, sides: number) => {
+    a.fromArray(p0); b.fromArray(p1); d.subVectors(b, a);
+    const g = new THREE.CylinderGeometry(r1, r0, d.length(), sides, 1, true).toNonIndexed();
+    q.setFromUnitVectors(up, d.normalize());
+    g.applyMatrix4(m.compose(a.add(b).multiplyScalar(0.5), q, one));
+    const n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i += 3) { // one shade per facet
+      const k = shade * (0.8 + r() * 0.4);
+      for (let j = 0; j < 3; j++) col.set([k, k * 0.96, k * 0.9], (i + j) * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute('uv');
+    parts.push(g);
+  };
+  const H = 2.7 + r() * 1.1, lean = () => (r() - 0.5) * 0.55;
+  const t0: P3 = [0, -0.25, 0], t1: P3 = [lean() * 0.5, H * 0.42, lean() * 0.5];
+  const t2: P3 = [t1[0] + lean(), H * 0.76, t1[2] + lean()], t3: P3 = [t2[0] + lean(), H, t2[2] + lean()];
+  seg(t0, t1, 0.34, 0.23, 0.78, 6); seg(t1, t2, 0.23, 0.16, 0.9, 5); seg(t2, t3, 0.16, 0.1, 1, 5);
+  const nb = 4 + Math.floor(r() * 3), a0 = r() * 6;
+  for (let i = 0; i < nb; i++) {
+    const from = i < 2 ? t3 : i < 4 ? t2 : t1;
+    const ang = a0 + i * 2.4 + r() * 0.8, out = 0.9 + r() * 0.9, rise = 0.5 + r() * 1.0;
+    const e: P3 = [from[0] + Math.cos(ang) * out, from[1] + rise, from[2] + Math.sin(ang) * out];
+    seg(from, e, 0.11, 0.07, 1.05, 4);
+    for (let k = 0; k < 2; k++) {
+      const a2 = ang + (k ? 0.75 : -0.65) + (r() - 0.5) * 0.4, o2 = 0.5 + r() * 0.7;
+      seg(e, [e[0] + Math.cos(a2) * o2, e[1] + 0.35 + r() * 0.8, e[2] + Math.sin(a2) * o2], 0.065, 0.035, 1.18, 4);
+    }
+  }
+  return mergeGeometries(parts, false)!;
 }
 
 export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, number, number]> = []): World {
@@ -210,11 +263,14 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   // Painted ground: smooth shading, colors blended per vertex from several noise layers (no big flat facets)
   const colors = new Float32Array(pos.count * 3);
   const c = new THREE.Color(), t = new THREE.Color();
-  const grassDark = new THREE.Color('#3f7a2e'), grassMid = new THREE.Color('#5f9e3b'), grassSun = new THREE.Color('#93c255');
-  const forest = new THREE.Color('#2e5a26'), meadow = new THREE.Color('#b3a84c'), clay = new THREE.Color('#7d6545');
-  const dirtA = new THREE.Color('#8a6a45'), dirtB = new THREE.Color('#a5835a');
-  const rockA = new THREE.Color('#6f6860'), rockB = new THREE.Color('#8b847b');
-  const sand = new THREE.Color('#c9b384'), snow = new THREE.Color('#e9ecf2');
+  // Grim look: dead yellow-grey grass, mud, ash and dark wet rock. (Second colour of each pair: the earlier bright world.)
+  const K = (grim: string, old: string) => new THREE.Color(pick(grim, old));
+  const grassDark = K('#4d4a36', '#3f7a2e'), grassMid = K('#716b49', '#5f9e3b'), grassSun = K('#928659', '#93c255');
+  const forest = K('#33372b', '#2e5a26'), meadow = K('#9c8d5f', '#b3a84c'), clay = K('#55473a', '#7d6545');
+  const dirtA = K('#6f5e4b', '#8a6a45'), dirtB = K('#8a7860', '#a5835a');
+  const rockA = K('#3e4045', '#6f6860'), rockB = K('#595b60', '#8b847b');
+  const sand = K('#4a443a', '#c9b384'), snow = K('#a9adb4', '#e9ecf2');
+  const ash = new THREE.Color('#6d6a66'), mud = new THREE.Color('#584b3c');
   const nrm = geo.attributes.normal;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
@@ -228,6 +284,13 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     const m = fbm(x * 0.045 + 200, z * 0.045 - 80);
     if (m > 0.62) c.lerp(meadow, Math.min(0.35, (m - 0.62) * 3));
     if (m < 0.28) c.lerp(clay, Math.min(0.25, (0.28 - m) * 2.5));
+    if (GRIM) {
+      // drifts of grey ash, and trampled mud in the village square
+      const a = fbm(x * 0.06 + 300, z * 0.06 + 40);
+      if (a > 0.6) c.lerp(ash, Math.min(0.55, (a - 0.6) * 4));
+      const vd = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
+      if (vd < 24) c.lerp(mud, (0.3 + n2 * 0.4) * (1 - smooth(14, 24, vd)));
+    }
     // dirt paths with soft edges
     const pd = pathDist(x, z);
     if (pd < 2.1) c.lerp(t.copy(dirtA).lerp(dirtB, n2), Math.min(1, (2.1 - pd) / 0.7));
@@ -249,7 +312,8 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   scene.add(terrain);
 
   // ---------- Water ----------
-  const waterMat = new THREE.MeshStandardMaterial({ color: '#155f82', transparent: true, opacity: 0.9, roughness: 0.22, metalness: 0.05, envMapIntensity: 0.22 });
+  const waterMat = new THREE.MeshStandardMaterial({ color: pick('#14242b', '#155f82'), transparent: true, opacity: 0.9, roughness: pick(0.3, 0.22), metalness: 0.05, envMapIntensity: pick(0.3, 0.22) });
+  const waterOpacity = pick(0.9, 0.76);
   waterMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = timeU;
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -296,12 +360,15 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.2, 6).translate(0, 0.6, 0);
   const pineGeo = new THREE.ConeGeometry(1, 2.2, 7).translate(0, 1.1, 0);
   const roundGeo = new THREE.IcosahedronGeometry(1, 0).translate(0, 0.6, 0);
-  const trunks = new THREE.InstancedMesh(trunkGeo, windy(std('#6b4a2b'), 0), MAXT);
+  const trunks = new THREE.InstancedMesh(trunkGeo, windy(std(pick('#33291f', '#6b4a2b')), 0), MAXT);
   const pineLo = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.04), MAXT);
   const pineHi = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.06), MAXT);
-  const rounds = new THREE.InstancedMesh(roundGeo, windy(std('#ffffff'), 0.08), MAXT * 3);
+  const rounds = new THREE.InstancedMesh(roundGeo, windy(std('#ffffff'), 0.08), GRIM ? 1 : MAXT * 3);
   const pineTop = new THREE.InstancedMesh(pineGeo, windy(std('#ffffff'), 0.08), MAXT);
-  for (const m of [trunks, pineLo, pineHi, rounds, pineTop]) { m.castShadow = true; m.receiveShadow = true; m.count = 0; }
+  // Grim look: the leafy round trees are bare, dead ones (three crooked shapes)
+  const deadMat = windy(std('#ffffff', { vertexColors: true, roughness: 0.95 }), 0.012);
+  const deads = GRIM ? [11, 23, 37].map((sd) => new THREE.InstancedMesh(deadTreeGeo(sd), deadMat, MAXT)) : [];
+  for (const m of [trunks, pineLo, pineHi, rounds, pineTop, ...deads]) { m.castShadow = true; m.receiveShadow = true; m.count = 0; }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), E = new THREE.Euler();
   const put = (im: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry: number, col?: THREE.Color) => {
     Q.setFromEuler(E.set(0, ry, 0));
@@ -321,35 +388,59 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     for (const [cx, cz, cr] of clearings) if (Math.hypot(x - cx, z - cz) < cr && (((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) + 1) % 1 > 0.12) return false;
     return true;
   };
-  for (let i = 0; i < 6000 && trunks.count < MAXT; i++) {
+  // Both looks roll the same dice in the same order (`rand`), so every tree, rock and tuft stands in the same place
+  // whichever look is on; the grim look takes its own colours and shapes from a second set of dice (`lr`).
+  const lr = seeded(4321);
+  let nTrees = 0;
+  for (let i = 0; i < 6000 && nTrees < MAXT; i++) {
     const x = (rand() - 0.5) * 220, z = (rand() - 0.5) * 220;
     const dense = fbm(x * 0.03 + 50, z * 0.03) > 0.55;
     if (rand() > (dense ? 0.9 : 0.12) || !treeOK(x, z)) continue;
     const y = height(x, z) - 0.1;
     const s = 0.8 + rand() * 0.7;
     const ry = rand() * Math.PI * 2;
-    put(trunks, x, y, z, s, s, s, ry);
+    nTrees++;
     const tint = new THREE.Color().setHSL(0.27 + rand() * 0.08, 0.5, 0.25 + rand() * 0.1);
-    if (rand() < 0.55) {
-      put(pineLo, x, y + 1.0 * s, z, 1.4 * s, 1.3 * s, 1.4 * s, ry, tint);
-      put(pineHi, x, y + 2.3 * s, z, 1.05 * s, 1.0 * s, 1.05 * s, ry + 0.5, tint.clone().offsetHSL(0, 0, 0.04));
-      put(pineTop, x, y + 3.4 * s, z, 0.7 * s, 0.85 * s, 0.7 * s, ry + 1, tint.clone().offsetHSL(0, 0, 0.08));
-    } else {
+    const isPine = rand() < 0.55;
+    let t2 = tint;
+    if (!isPine) {
       // Round trees come in seasons: green, autumn gold and red, and pink blossom near the village
       const r = rand();
       const nearVillage = Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 55;
-      const t2 = nearVillage && r < 0.25 ? new THREE.Color('#f0a2c4').offsetHSL(0, 0, (rand() - 0.5) * 0.08)
+      t2 = nearVillage && r < 0.25 ? new THREE.Color('#f0a2c4').offsetHSL(0, 0, (rand() - 0.5) * 0.08)
         : r < 0.16 ? new THREE.Color('#d9822b').offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.1)
         : r < 0.26 ? new THREE.Color('#e3b43a').offsetHSL(0, 0, (rand() - 0.5) * 0.08)
         : r < 0.33 ? new THREE.Color('#b8432f').offsetHSL(0, 0, (rand() - 0.5) * 0.08)
         : tint.clone().offsetHSL(-0.04, 0.1, 0.08);
+    }
+    if (GRIM && isPine) {
+      // gaunt, dark needle pines on a tall bare trunk; a few are dying and rust-brown
+      const dying = lr() < 0.14;
+      const needle = dying ? new THREE.Color().setHSL(0.06 + lr() * 0.03, 0.3, 0.13 + lr() * 0.04) : new THREE.Color().setHSL(0.36 + lr() * 0.1, 0.2, 0.115 + lr() * 0.055);
+      const w = 0.82 + lr() * 0.2;
+      put(trunks, x, y, z, s * 0.9, s * 2.3, s * 0.9, ry);
+      if (!dying || lr() < 0.5) put(pineLo, x, y + 1.6 * s, z, 1.2 * s * w, 1.25 * s, 1.2 * s * w, ry, needle);
+      put(pineHi, x, y + 2.8 * s, z, 0.9 * s * w, 1.1 * s, 0.9 * s * w, ry + 0.5, needle.clone().offsetHSL(0, 0, 0.025));
+      put(pineTop, x, y + 3.9 * s, z, 0.58 * s * w, 1.0 * s, 0.58 * s * w, ry + 1, needle.clone().offsetHSL(0, 0, 0.05));
+    } else if (GRIM) {
+      // bare dead trees: grey, cracked bark
+      const bark = new THREE.Color().setHSL(0.07 + lr() * 0.04, 0.1 + lr() * 0.08, 0.2 + lr() * 0.12);
+      const k = s * (0.95 + lr() * 0.35);
+      put(deads[Math.floor(lr() * deads.length)], x, y, z, k, k * (0.9 + lr() * 0.3), k, ry, bark);
+    } else if (isPine) {
+      put(trunks, x, y, z, s, s, s, ry);
+      put(pineLo, x, y + 1.0 * s, z, 1.4 * s, 1.3 * s, 1.4 * s, ry, tint);
+      put(pineHi, x, y + 2.3 * s, z, 1.05 * s, 1.0 * s, 1.05 * s, ry + 0.5, tint.clone().offsetHSL(0, 0, 0.04));
+      put(pineTop, x, y + 3.4 * s, z, 0.7 * s, 0.85 * s, 0.7 * s, ry + 1, tint.clone().offsetHSL(0, 0, 0.08));
+    } else {
+      put(trunks, x, y, z, s, s, s, ry);
       put(rounds, x, y + 1.7 * s, z, 1.35 * s, 1.15 * s, 1.35 * s, ry, t2);
       put(rounds, x + 0.7 * s, y + 1.35 * s, z + 0.3 * s, 0.9 * s, 0.8 * s, 0.9 * s, ry + 1, t2.clone().offsetHSL(0, 0, -0.04));
       put(rounds, x - 0.5 * s, y + 2.25 * s, z - 0.4 * s, 0.85 * s, 0.75 * s, 0.85 * s, ry + 2, t2.clone().offsetHSL(0.02, 0, 0.05));
     }
     if (height(x, z) < 2.9) addCircle(x, z, 0.5 * s);
   }
-  scene.add(trunks, pineLo, pineHi, rounds, pineTop);
+  scene.add(trunks, pineLo, pineHi, rounds, pineTop, ...deads);
 
   // ---------- Rocks ----------
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), std('#ffffff'), 260);
@@ -364,7 +455,8 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     Q.setFromEuler(E.set(rand() * 3, rand() * 3, rand() * 3));
     M.compose(V.set(x, h, z), Q, S.set(s * (1 + rand() * 0.5), s * 0.8, s));
     rocks.setMatrixAt(rocks.count, M);
-    rocks.setColorAt(rocks.count, new THREE.Color().setHSL(0.08, 0.06, 0.42 + rand() * 0.15));
+    const rk = rand(); // dark, wet rock in the grim look
+    rocks.setColorAt(rocks.count, GRIM ? new THREE.Color().setHSL(0.6, 0.05, 0.2 + rk * 0.12) : new THREE.Color().setHSL(0.08, 0.06, 0.42 + rk * 0.15));
     rocks.count++;
     if (h < 2.9 && s > 0.5) addCircle(x, z, s * 0.9);
   }
@@ -378,18 +470,29 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     for (let i = 0; i < tp.count; i++) { const k = 0.45 + 0.75 * Math.min(1, tp.getY(i) / 0.7); tc.set([k, k, k * 0.9], i * 3); }
     tuftGeo.setAttribute('color', new THREE.BufferAttribute(tc, 3));
   }
-  const TUFTS = matchMedia('(pointer: coarse)').matches ? 9000 : 16000;
+  const TUFTS = Math.round((matchMedia('(pointer: coarse)').matches ? 9000 : 16000) * pick(0.6, 1));
   const tufts = new THREE.InstancedMesh(tuftGeo, windy(std('#ffffff', { roughness: 1, vertexColors: true }), 0.25), TUFTS);
   tufts.count = 0;
   const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.12, 0), std('#ffffff'), 900);
   flowers.count = 0;
-  const flowerCols = ['#f4d03f', '#ec7063', '#f5f5f5', '#af7ac5', '#5dade2'].map((x) => new THREE.Color(x));
+  const flowerCols = pick(['#b9b19b', '#8f8a78', '#c7bfa8', '#7f7a5c', '#a49a7c'], ['#f4d03f', '#ec7063', '#f5f5f5', '#af7ac5', '#5dade2']).map((x) => new THREE.Color(x));
   for (let i = 0; i < 90000 && tufts.count < TUFTS; i++) {
     const x = (rand() - 0.5) * 210, z = (rand() - 0.5) * 210;
     const h = height(x, z);
     if (h < WATER_Y + 0.4 || h > 2.6 || pathDist(x, z) < 1.8) continue;
     if (Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r) continue;
     const vd = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
+    if (GRIM) {
+      // sparse and weedy: dry stalks in patches (most pale as straw, some dead and dark), a few bone-pale weeds in the village
+      if (fbm(x * 0.11 + 7, z * 0.11 + 3) < 0.43) continue;
+      if (vd < 20 && flowers.count < 900 && lr() < 0.07) { put(flowers, x, h + 0.07, z, 0.7, 0.6, 0.7, 0, flowerCols[Math.floor(lr() * 5)]); continue; }
+      for (let k = 0; k < 3; k++) {
+        const s = 0.6 + lr() * 1.0, pale = lr() < 0.7;
+        put(tufts, x + (lr() - 0.5) * 0.8, h, z + (lr() - 0.5) * 0.8, s, s * (0.8 + lr() * 0.8), s, lr() * 6,
+          new THREE.Color().setHSL(0.1 + lr() * 0.06, 0.18 + lr() * 0.12, pale ? 0.34 + lr() * 0.16 : 0.14 + lr() * 0.08));
+      }
+      continue;
+    }
     if (vd < 20 && flowers.count < 900 && rand() < 0.3) {
       put(flowers, x, h + 0.12, z, 1, 1, 1, 0, flowerCols[Math.floor(rand() * 5)]);
       continue;
@@ -403,7 +506,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   scene.add(tufts, flowers);
 
   // ---------- Bridge ----------
-  const wood = std('#8b5e34'), darkWood = std('#5e3d20');
+  const wood = std(pick('#4f4236', '#8b5e34')), darkWood = std(pick('#2b221b', '#5e3d20'));
   mesh(new THREE.BoxGeometry(BRIDGE.x1 - BRIDGE.x0 + 0.4, 0.3, BRIDGE.z1 - BRIDGE.z0), wood, 0, BRIDGE.y - 0.15, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
   for (let z = BRIDGE.z0 + 0.5; z < BRIDGE.z1; z += 2.4) {
     for (const x of [BRIDGE.x0 - 0.1, BRIDGE.x1 + 0.1]) {
@@ -414,8 +517,90 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   for (const x of [BRIDGE.x0 - 0.1, BRIDGE.x1 + 0.1]) mesh(new THREE.BoxGeometry(0.12, 0.12, BRIDGE.z1 - BRIDGE.z0), wood, x, BRIDGE.y + 0.95, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
 
   // ---------- Village ----------
-  const windowMat = new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ffb347', emissiveIntensity: 0.1, flatShading: true });
-  const lampMat = new THREE.MeshStandardMaterial({ color: '#fff1c1', emissive: '#ffcc66', emissiveIntensity: 0.2 });
+  const windowMat = new THREE.MeshStandardMaterial({ color: pick('#ffc878', '#ffd27a'), emissive: pick('#ff9a3a', '#ffb347'), emissiveIntensity: 0.1, flatShading: true });
+  const lampMat = new THREE.MeshStandardMaterial({ color: pick('#ffd9a0', '#fff1c1'), emissive: pick('#ff9c3c', '#ffcc66'), emissiveIntensity: 0.2 });
+  /** Gathers shapes per material and bakes each material's pieces into one mesh, so a detailed building costs only a few draw calls. */
+  const batch = () => {
+    const lists = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const tm = new THREE.Matrix4(), tq = new THREE.Quaternion(), te = new THREE.Euler(), tv = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      g.deleteAttribute('uv');
+      g.applyMatrix4(tm.compose(tv.set(x, y, z), tq.setFromEuler(te.set(rx, ry, rz)), one));
+      if (!lists.has(mat)) lists.set(mat, []);
+      lists.get(mat)!.push(g);
+    };
+    return {
+      add,
+      box: (w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z, rx, ry, rz),
+      build(parent: THREE.Object3D) {
+        for (const [mat, list] of lists) { const m = new THREE.Mesh(mergeGeometries(list, false)!, mat); m.castShadow = true; m.receiveShadow = true; parent.add(m); }
+      },
+    };
+  };
+  // Weathered materials shared by everything in the grim village
+  const G = {
+    stone: std('#45433f'), stoneDark: std('#34322f'), beam: std('#241c16'), plank: std('#4a3b2e'), plankDark: std('#33281f'),
+    soot: std('#1e1c1b'), iron: std('#2b2a2b', { metalness: 0.45, roughness: 0.6 }), rust: std('#5b3523', { metalness: 0.3, roughness: 0.8 }),
+    slate: std('#33363c'), canvas: std('#7b715e'), oxblood: std('#5b211c'),
+  };
+  /** A triangular gable block: the triangle faces front and back (z), w wide, h tall, d deep. */
+  const gableGeo = (w: number, h: number, d: number) => {
+    const x = w / 2, z = d / 2;
+    const p = [-x, 0, z, x, 0, z, 0, h, z, x, 0, -z, -x, 0, -z, 0, h, -z,
+      x, 0, z, x, 0, -z, 0, h, -z, x, 0, z, 0, h, -z, 0, h, z, -x, 0, -z, -x, 0, z, 0, h, z, -x, 0, -z, 0, h, z, 0, h, -z];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  /** Grim look: a crooked timber-framed hovel with a steep slate roof. The only warm colour is the light in its windows. */
+  const grimHouse = (x: number, z: number, faceSouth: boolean, wall: string, roof: string, boarded = false) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0.2, z);
+    g.rotation.y = faceSouth ? 0 : Math.PI;
+    const b = batch(), wallM = std(wall), roofM = std(roof), F = 2.04; // F: just proud of the front wall
+    b.box(5.5, 0.8, 4.5, G.stone, 0, 0.4, 0);
+    b.box(5, 2.9, 4, wallM, 0, 2.2, 0);
+    b.add(gableGeo(5, 3.2, 4), wallM, 0, 3.65, 0);
+    // timber frame: corner posts, plates, door posts, braces, and the gable's king post and collar
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(0.32, 2.9, 0.32, G.beam, sx * 2.44, 2.2, sz * 1.94);
+    for (const sz of [-1, 1]) { b.box(5.2, 0.26, 0.12, G.beam, 0, 3.6, sz * F); b.box(5.2, 0.2, 0.12, G.beam, 0, 0.88, sz * F); b.box(0.2, 2.4, 0.1, G.beam, 0, 5.2, sz * F); b.box(2.5, 0.2, 0.1, G.beam, 0, 5.15, sz * F); }
+    for (const sx of [-1, 1]) {
+      b.box(0.12, 0.24, 4.1, G.beam, sx * 2.54, 3.6, 0); b.box(0.12, 0.2, 4.1, G.beam, sx * 2.54, 2.15, 0);
+      b.box(0.2, 2.7, 0.12, G.beam, sx * 0.78, 2.25, F);
+      b.box(0.16, 1.7, 0.1, G.beam, sx * 1.75, 1.5, F, 0, 0, sx * 0.72);
+      b.box(0.16, 1.7, 0.1, G.beam, sx * 0.95, 4.4, F, 0, 0, sx * 0.826);
+      // the steep roof: two thick slate slabs that overhang the walls, and a darker lower course
+      b.box(4.95, 0.22, 4.9, roofM, sx * 1.5, 5.02, 0, 0, 0, sx * -0.907);
+      b.box(1.3, 0.1, 5.0, G.soot, sx * 2.72, 3.6, 0, 0, 0, sx * -0.907);
+    }
+    b.box(0.3, 0.3, 5.1, G.beam, 0, 6.98, 0);
+    // chimney, a little crooked, with a sooty cap
+    b.box(0.75, 2.7, 0.75, G.stoneDark, 1.35, 5.7, -0.7, 0, 0.3, 0.04);
+    b.box(0.9, 0.22, 0.9, G.soot, 1.4, 7.1, -0.7, 0, 0.3, 0.04);
+    // door with iron bands, under a heavy lintel
+    b.box(1.15, 2.0, 0.14, G.plankDark, 0, 1.8, 2.0);
+    b.box(1.6, 0.26, 0.16, G.beam, 0, 2.93, F);
+    for (const y of [1.3, 2.25]) b.box(1.15, 0.09, 0.17, G.iron, 0, y, 2.0);
+    b.box(0.12, 0.12, 0.2, G.rust, 0.38, 1.75, 2.02);
+    // windows: lit panes behind leaded bars, a sill, and one shutter hanging loose
+    const pane = boarded ? G.soot : windowMat;
+    for (const sx of [-1, 1]) {
+      b.box(0.85, 0.8, 0.1, pane, sx * 1.62, 2.4, 2.0);
+      b.box(0.07, 0.8, 0.14, G.beam, sx * 1.62, 2.4, 2.0); b.box(0.85, 0.07, 0.14, G.beam, sx * 1.62, 2.4, 2.0);
+      b.box(1.1, 0.12, 0.2, G.beam, sx * 1.62, 1.95, F);
+      b.box(0.28, 0.86, 0.07, G.plank, sx * 1.03, 2.37, F, 0, 0, sx * 0.07);
+      if (boarded) { b.box(1.2, 0.16, 0.08, G.plank, sx * 1.62, 2.55, F + 0.04, 0, 0, 0.2); b.box(1.2, 0.16, 0.08, G.plank, sx * 1.62, 2.25, F + 0.04, 0, 0, -0.14); }
+      b.box(0.1, 0.7, 0.8, pane, sx * 2.5, 2.4, 0.2);
+      b.box(0.14, 0.7, 0.07, G.beam, sx * 2.5, 2.4, 0.2); b.box(0.14, 0.07, 0.8, G.beam, sx * 2.5, 2.4, 0.2);
+    }
+    if (!boarded) b.box(0.5, 0.55, 0.1, windowMat, 0, 4.25, 2.0);
+    b.box(0.07, 0.55, 0.14, G.beam, 0, 4.25, 2.0);
+    b.build(g);
+    scene.add(g);
+    addBox(x, z, 5.4, 4.4);
+  };
   const house = (x: number, z: number, faceSouth: boolean, wall: string, roof: string) => {
     const g = new THREE.Group();
     g.position.set(x, 0.2, z);
@@ -437,65 +622,102 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     scene.add(g);
     addBox(x, z, 5.4, 4.4);
   };
-  house(-12, 66, true, '#e8d6ae', '#b0413e');
-  house(12, 66, true, '#dcc9a0', '#3e6fb0');
-  house(-12, 90, false, '#e2d2b0', '#4f8a3e');
-  house(12, 90, false, '#e8d6ae', '#8e44ad');
+  if (GRIM) {
+    grimHouse(-12, 66, true, '#7a6f5e', '#33363c');
+    grimHouse(12, 66, true, '#6c6456', '#2f2e30');
+    grimHouse(-12, 90, false, '#746754', '#3a3431');
+    grimHouse(12, 90, false, '#665f54', '#30353a');
+  } else {
+    house(-12, 66, true, '#e8d6ae', '#b0413e');
+    house(12, 66, true, '#dcc9a0', '#3e6fb0');
+    house(-12, 90, false, '#e2d2b0', '#4f8a3e');
+    house(12, 90, false, '#e8d6ae', '#8e44ad');
+  }
 
   // Well
   const well = new THREE.Group();
   well.position.set(VILLAGE.x, 0.2, VILLAGE.z);
-  mesh(new THREE.CylinderGeometry(1.3, 1.4, 0.9, 10, 1, true), std('#8d8a83', { side: THREE.DoubleSide }), 0, 0.45, 0, well);
-  mesh(new THREE.CircleGeometry(1.2, 10).rotateX(-Math.PI / 2), std('#2f6fb0'), 0, 0.5, 0, well);
-  for (const sx of [-1.1, 1.1]) mesh(new THREE.BoxGeometry(0.15, 2.2, 0.15), std('#6b4a2b'), sx, 1.5, 0, well);
-  const wr = mesh(new THREE.ConeGeometry(1.8, 0.9, 4), std('#b0413e'), 0, 2.9, 0, well);
+  mesh(new THREE.CylinderGeometry(1.3, 1.4, 0.9, 10, 1, true), std(pick('#45433f', '#8d8a83'), { side: THREE.DoubleSide }), 0, 0.45, 0, well);
+  mesh(new THREE.CircleGeometry(1.2, 10).rotateX(-Math.PI / 2), std(pick('#0f1a20', '#2f6fb0'), GRIM ? { roughness: 0.3 } : {}), 0, 0.5, 0, well);
+  for (const sx of [-1.1, 1.1]) mesh(new THREE.BoxGeometry(0.15, 2.2, 0.15), pick(G.beam, std('#6b4a2b')), sx, 1.5, 0, well);
+  const wr = mesh(new THREE.ConeGeometry(1.8, 0.9, 4), pick(G.slate, std('#b0413e')), 0, 2.9, 0, well);
   wr.rotation.y = Math.PI / 4;
+  if (GRIM) {
+    // windlass, rope and bucket
+    mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.2, 6).rotateZ(Math.PI / 2), G.plank, 0, 2.2, 0, well);
+    mesh(new THREE.BoxGeometry(0.04, 1.0, 0.04), G.canvas, 0.2, 1.7, 0, well);
+    mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.3, 7), G.plankDark, 0.2, 1.1, 0, well);
+  }
   scene.add(well);
   addCircle(VILLAGE.x, VILLAGE.z, 1.5);
 
   // Lanterns
   const lamps: Array<[number, number]> = [[-6, 71], [6, 71], [-6, 85], [6, 85], [3, 60], [-3, 96]];
   for (const [lx, lz] of lamps) {
-    mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.6, 6), std('#3a2a1a'), lx, 1.5, lz, scene);
+    mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.6, 6), pick(G.iron, std('#3a2a1a')), lx, 1.5, lz, scene);
     mesh(new THREE.BoxGeometry(0.4, 0.45, 0.4), lampMat, lx, 2.95, lz, scene);
+    if (GRIM) {
+      // an iron cage and cap around the flame, so it reads as a lantern and not a glowing cube
+      const cage = batch();
+      cage.add(new THREE.ConeGeometry(0.42, 0.34, 4).rotateY(Math.PI / 4), G.iron, lx, 3.36, lz);
+      cage.box(0.56, 0.07, 0.56, G.iron, lx, 2.7, lz);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) cage.box(0.06, 0.5, 0.06, G.iron, lx + sx * 0.22, 2.95, lz + sz * 0.22);
+      cage.build(scene);
+    }
     addCircle(lx, lz, 0.25);
   }
 
   // Shop stall
   const stall = new THREE.Group();
   stall.position.set(-6.5, 0.2, 82);
+  if (GRIM) {
+    // a patched canvas awning (dirty linen and faded oxblood, ragged at the front) over a rough plank counter
+    const sb = batch();
+    sb.box(3.4, 0.9, 1, G.plank, 0, 0.45, 0); sb.box(3.6, 0.12, 1.15, G.plankDark, 0, 0.96, 0);
+    for (const sx of [-1.6, 1.6]) { sb.box(0.15, 2.7, 0.15, G.beam, sx, 1.35, 0.8); sb.box(0.12, 2.2, 0.12, G.beam, sx, 1.1, -0.45); }
+    [2.0, 1.75, 2.05, 1.6, 1.9].forEach((len, i) => sb.box(0.7, 0.09, len, i % 2 ? G.canvas : G.oxblood, -1.4 + i * 0.7, 2.5 + (i % 2) * 0.02, 0.15 + len / 2 - 0.55, 0.32, 0, 0));
+    for (let i = 0; i < 4; i++) sb.add(new THREE.IcosahedronGeometry(0.15, 0), i % 2 ? G.rust : G.oxblood, -1 + i * 0.6, 1.14, 0.05);
+    sb.box(0.5, 0.3, 0.4, G.canvas, 1.2, 1.17, -0.1, 0, 0.3, 0);
+    sb.build(stall);
+  } else {
   mesh(new THREE.BoxGeometry(3.4, 1, 1), std('#8b5e34'), 0, 0.5, 0, stall);
   for (const sx of [-1.6, 1.6]) mesh(new THREE.BoxGeometry(0.15, 2.6, 0.15), std('#5e3d20'), sx, 1.3, 0.8, stall);
   for (let i = 0; i < 5; i++) mesh(new THREE.BoxGeometry(0.7, 0.12, 2.0), std(i % 2 ? '#f5f5f5' : '#d64541'), -1.4 + i * 0.7, 2.65, 0.6, stall);
   for (let i = 0; i < 4; i++) mesh(new THREE.IcosahedronGeometry(0.16, 0), std('#e74c3c', { emissive: '#801010', emissiveIntensity: 0.4 }), -1 + i * 0.6, 1.15, 0, stall);
+  }
   scene.add(stall);
   addBox(-6.5, 82, 3.6, 1.2);
 
   // Forge
   const forge = new THREE.Group();
   forge.position.set(7, 0.2, 83.5);
-  mesh(new THREE.BoxGeometry(1.8, 1.4, 1.6), std('#6e6a66'), 1.4, 0.7, 0, forge);
+  mesh(new THREE.BoxGeometry(1.8, 1.4, 1.6), pick(G.stoneDark, std('#6e6a66')), 1.4, 0.7, 0, forge);
   mesh(new THREE.BoxGeometry(1.2, 0.3, 1.0), new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff5a00', emissiveIntensity: 1.2 }), 1.4, 1.45, 0, forge);
-  mesh(new THREE.BoxGeometry(0.4, 0.5, 0.4), std('#3a3a3a'), -0.6, 0.25, 0, forge);
-  mesh(new THREE.BoxGeometry(1.0, 0.3, 0.45), std('#4a4a4f', { metalness: 0.6, roughness: 0.4 }), -0.6, 0.65, 0, forge);
+  mesh(new THREE.BoxGeometry(0.4, 0.5, 0.4), pick(G.plankDark, std('#3a3a3a')), -0.6, 0.25, 0, forge);
+  mesh(new THREE.BoxGeometry(1.0, 0.3, 0.45), std(pick('#35353a', '#4a4a4f'), { metalness: 0.6, roughness: pick(0.55, 0.4) }), -0.6, 0.65, 0, forge);
+  if (GRIM) { // a sooty stone flue behind the coals
+    mesh(new THREE.BoxGeometry(1.8, 1.5, 0.5), G.stoneDark, 1.4, 2.0, -0.55, forge);
+    mesh(new THREE.BoxGeometry(1.0, 1.3, 0.5), G.soot, 1.4, 3.3, -0.55, forge);
+  }
   scene.add(forge);
   addBox(7.4, 83.5, 3.6, 1.8);
 
   // Banners that wave in the wind
-  const bannerMat = new THREE.MeshStandardMaterial({ color: '#a3212a', side: THREE.DoubleSide, flatShading: true, roughness: 0.8 });
+  const bannerMat = new THREE.MeshStandardMaterial({ color: pick('#5e1f1b', '#a3212a'), side: THREE.DoubleSide, flatShading: true, roughness: pick(0.95, 0.8) });
   bannerMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = timeU;
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       float k = (1.2 - position.y) * 0.5;
       transformed.z += sin(uTime * 3.0 + position.y * 3.0 + position.x * 2.0) * 0.12 * k;`);
   };
-  const goldTrim = std('#e5b13a', { metalness: 0.6, roughness: 0.35 });
+  const goldTrim = GRIM ? std('#7a6740', { metalness: 0.35, roughness: 0.7 }) : std('#e5b13a', { metalness: 0.6, roughness: 0.35 });
+  const poleMat = std(pick('#2b221b', '#4a3220'));
   for (const [bx, bz, ry] of [[-5, 59, 0], [5, 59, 0], [-15, 78, Math.PI / 2], [15, 78, Math.PI / 2], [-5, 97, 0], [5, 97, 0]] as Array<[number, number, number]>) {
     const g = new THREE.Group();
     g.position.set(bx, height(bx, bz), bz);
     g.rotation.y = ry;
-    mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.6, 6), std('#4a3220'), 0, 2.3, 0, g);
-    mesh(new THREE.BoxGeometry(1.4, 0.08, 0.08), std('#4a3220'), 0, 4.3, 0, g);
+    mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.6, 6), poleMat, 0, 2.3, 0, g);
+    mesh(new THREE.BoxGeometry(1.4, 0.08, 0.08), poleMat, 0, 4.3, 0, g);
     const cloth = mesh(new THREE.PlaneGeometry(1.2, 2.4, 4, 8), bannerMat, 0, 3.05, 0.02, g);
     cloth.castShadow = false;
     mesh(new THREE.BoxGeometry(0.5, 0.5, 0.04), goldTrim, 0, 3.4, 0.06, g).rotation.z = Math.PI / 4;
@@ -504,7 +726,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     addCircle(bx, bz, 0.25);
   }
   // Barrels, crates and hay bales
-  const barrelMat = std('#7a5230'), ringMat = std('#3a3a40', { metalness: 0.6 }), crateMat = std('#a07a48'), hayMat = std('#d8b85a', { roughness: 1 });
+  const barrelMat = std(pick('#4a392a', '#7a5230')), ringMat = std(pick('#29292b', '#3a3a40'), { metalness: 0.6 }), crateMat = std(pick('#5b4935', '#a07a48')), hayMat = std(pick('#84754a', '#d8b85a'), { roughness: 1 });
   const props: Array<[string, number, number]> = [
     ['barrel', -9.5, 69.5], ['barrel', -8.7, 70.3], ['crate', -15, 70], ['crate', -15, 71.2], ['hay', 15.5, 70.5],
     ['barrel', 9.6, 86.5], ['crate', 15.2, 87], ['hay', -15.5, 86.5], ['barrel', -4.6, 83.6], ['crate', -8.8, 83.4],
@@ -527,7 +749,8 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     }
   }
   // Fences around the edge of the village (with gaps for the roads)
-  const fenceMat = std('#8b6a44');
+  const fenceMat = std(pick('#43392f', '#8b6a44'));
+  const fb = batch(); // grim look: the whole fence is one mesh, and it is falling apart
   for (let a = 0; a < Math.PI * 2; a += 0.14) {
     const gapN = Math.abs(a - Math.PI * 1.5) < 0.25, gapS = Math.abs(a - Math.PI * 0.5) < 0.25;
     if (gapN || gapS) continue;
@@ -535,28 +758,39 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     const fx = VILLAGE.x + Math.cos(a) * r, fz = VILLAGE.z + Math.sin(a) * r;
     const fy = height(fx, fz);
     if (fy < 0) continue;
+    if (GRIM) {
+      const d1 = lr(), d2 = lr(), d3 = lr();
+      if (d1 < 0.1) continue; // a stretch has rotted away
+      fb.box(0.16, 1.2 - d2 * 0.25, 0.16, fenceMat, fx, fy + 0.5, fz, (d2 - 0.5) * 0.3, -a, (d3 - 0.5) * 0.3);
+      if (d1 > 0.22) fb.box(0.08, 0.1, r * 0.145, fenceMat, fx, fy + 0.8, fz, (d3 - 0.5) * 0.12, -a, 0);
+      if (d1 < 0.85) fb.box(0.08, 0.1, r * 0.145, fenceMat, fx, fy + 0.45, fz, (d2 - 0.5) * 0.1, -a, 0);
+      else fb.box(0.08, 0.1, r * 0.13, fenceMat, fx, fy + 0.2, fz, 0.32, -a, 0); // a rail hanging by one end
+      continue;
+    }
     mesh(new THREE.BoxGeometry(0.14, 1.1, 0.14), fenceMat, fx, fy + 0.55, fz, scene);
     const rail = mesh(new THREE.BoxGeometry(0.08, 0.1, r * 0.145), fenceMat, fx, fy + 0.8, fz, scene);
     rail.rotation.y = -a;
     const rail2 = mesh(new THREE.BoxGeometry(0.08, 0.1, r * 0.145), fenceMat, fx, fy + 0.45, fz, scene);
     rail2.rotation.y = -a;
   }
+  if (GRIM) fb.build(scene);
 
   // Signpost north of the village
   const sign = new THREE.Group();
   sign.position.set(2.5, height(2.5, 58), 58);
-  mesh(new THREE.BoxGeometry(0.15, 2, 0.15), std('#5e3d20'), 0, 1, 0, sign);
-  mesh(new THREE.BoxGeometry(1.4, 0.4, 0.08), std('#a0703c'), 0.4, 1.7, 0, sign);
+  mesh(new THREE.BoxGeometry(0.15, 2, 0.15), std(pick('#2b221b', '#5e3d20')), 0, 1, 0, sign);
+  mesh(new THREE.BoxGeometry(1.4, 0.4, 0.08), std(pick('#4f4033', '#a0703c')), 0.4, 1.7, 0, sign);
   scene.add(sign);
 
   // ---------- Arena standing stones ----------
-  const runeMat = new THREE.MeshStandardMaterial({ color: '#5a5a66', emissive: '#ff7a1a', emissiveIntensity: 0.4, flatShading: true });
+  const runeMat = new THREE.MeshStandardMaterial({ color: pick('#3a3a40', '#5a5a66'), emissive: pick('#ff5a14', '#ff7a1a'), emissiveIntensity: pick(0.9, 0.4), flatShading: true });
+  const pillarMat = std(pick('#3d3c42', '#6e6a70'));
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     if (Math.abs(Math.sin(a)) < 0.01 && Math.cos(a) < 0) continue;
     if (Math.abs(a - Math.PI / 2) < 0.4) continue; // entrance (south side)
     const x = ARENA.x + Math.cos(a) * (ARENA.r - 1.5), z = ARENA.z + Math.sin(a) * (ARENA.r - 1.5);
-    const p = mesh(new THREE.BoxGeometry(1.2, 4 + (i % 3), 1), std('#6e6a70'), x, 0.4 + 2, z, scene);
+    const p = mesh(new THREE.BoxGeometry(1.2, 4 + (i % 3), 1), pillarMat, x, 0.4 + 2, z, scene);
     p.rotation.y = -a;
     mesh(new THREE.BoxGeometry(0.3, 0.8, 0.05), runeMat, x - Math.cos(a) * 0.52, 2.8, z - Math.sin(a) * 0.52, scene).rotation.y = -a + Math.PI / 2;
     addCircle(x, z, 0.8);
@@ -567,14 +801,16 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
 
   // ---------- Clouds ----------
   const clouds = new THREE.Group();
-  const cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, transparent: true, opacity: 0.9 });
+  const cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, transparent: true, opacity: pick(0.8, 0.9) });
+  const cloudDay = new THREE.Color(pick('#565b63', '#ffffff')); // grim look: a low, heavy overcast
   for (let i = 0; i < 18; i++) {
     const cg = new THREE.Group();
     for (let k = 0; k < 4; k++) {
       const s = 2 + rand() * 3;
       const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 0), cloudMat);
       m.position.set(k * 3 - 4, rand() * 1.5, rand() * 3);
-      m.scale.y = 0.55;
+      m.scale.y = pick(0.3, 0.55);
+      if (GRIM) m.scale.x = m.scale.z = 1.7;
       cg.add(m);
     }
     cg.position.set((rand() - 0.5) * 260, 38 + rand() * 12, (rand() - 0.5) * 260);
@@ -604,7 +840,15 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     const x = (i / 120 - 0.5) * SIZE, z = (j / 120 - 0.5) * SIZE;
     const h = height(x, z);
     let col: [number, number, number];
-    if (h < WATER_Y) col = [60, 130, 210];
+    if (GRIM) {
+      // an old parchment map: ink-dark water, bone paths, dull moss ground
+      if (h < WATER_Y) col = [38, 58, 70];
+      else if (h > 3) col = h > 13 ? [150, 152, 156] : [74, 71, 68];
+      else if (Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r) col = [112, 106, 98];
+      else if (pathDist(x, z) < 2) col = [176, 158, 124];
+      else if (fbm(x * 0.03 + 50, z * 0.03) > 0.55) col = [62, 66, 50];
+      else col = [98, 94, 66];
+    } else if (h < WATER_Y) col = [60, 130, 210];
     else if (h > 3) col = h > 13 ? [235, 235, 240] : [120, 112, 104];
     else if (Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r) col = [150, 145, 135];
     else if (pathDist(x, z) < 2) col = [190, 150, 100];
@@ -623,7 +867,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
         cg.position.x += 0.02 * (1 + (i % 3) * 0.3);
         if (cg.position.x > 140) cg.position.x = -140;
       });
-      waterMat.opacity = 0.76 + Math.sin(t * 0.8) * 0.03;
+      waterMat.opacity = waterOpacity + Math.sin(t * 0.8) * 0.03;
     },
     /** Where the hero and camera are, so trees in between turn see-through. */
     setSeeThrough(hero: THREE.Vector3, cam: THREE.Vector3) {
@@ -631,10 +875,11 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
       seeC.value.copy(cam);
     },
     setNight(n: number) {
-      windowMat.emissiveIntensity = 0.1 + n * 1.6;
-      lampMat.emissiveIntensity = 0.2 + n * 2.5;
-      starMat.opacity = n;
-      cloudMat.color.setScalar(1 - n * 0.65);
+      // grim look: windows and lanterns burn all day in the gloom (the only warm colour in the village)
+      windowMat.emissiveIntensity = pick(0.75, 0.1) + n * pick(1.5, 1.6);
+      lampMat.emissiveIntensity = pick(1.1, 0.2) + n * pick(2.2, 2.5);
+      starMat.opacity = n * pick(0.4, 1);
+      cloudMat.color.copy(cloudDay).multiplyScalar(1 - n * pick(0.75, 0.65));
     },
   };
 }

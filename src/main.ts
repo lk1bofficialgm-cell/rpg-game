@@ -9,7 +9,7 @@ import { loadAi, aiReady, aiAsset, loadBeast, beastReady, makeBeast, type BeastK
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { closeFists } from './herohands';
-import { paintTier } from './herotiers';
+import { paintTier, HERO_TIERS, tierCanvases } from './herotiers';
 import { grimCast } from './castlook';
 import { animeVillager, backSword } from './anime';
 import { online, tick, signIn, signUp, signOut, fetchMe, cloudSave, createParty, joinParty, leaveParty, useToken } from './online';
@@ -194,7 +194,8 @@ const knightAsset = await loadKnight((k) => { $('loadbar').style.width = `${Math
 const trainAsset = await loadKnight(() => {}, 'knight-training').catch(() => knightAsset);
 
 // Armor tiers: the hero's look follows the armor you wear.
-//   no armor / Common → Training · Magic → Steel · Rare → Royal · Legendary → Obsidian
+//   no armor / Common → Rust-Clad Scavenger · Magic → Iron-Bound · Rare → Oathkeeper · Legendary → Ember-Forged
+//   (the names below are the earlier knight's, kept for ?look=old; the rust look takes its names from HERO_TIERS)
 const TIERS = [
   { file: 'knight-training', name: 'Training Knight', note: 'Find better armor to rise in rank' },
   { file: 'knight-tier1', name: 'Steel Knight', note: 'Magic armor · Sword · Shield' },
@@ -204,6 +205,7 @@ const TIERS = [
 // The rust-knight hero and the grim low-render look are the game's look now. ?look=old brings the earlier one back.
 const HERO_X = new URLSearchParams(location.search).get('look') !== 'old';
 if (HERO_X) grade.uniforms.uRust.value = 1;
+if (HERO_X) TIERS.forEach((t, i) => { t.name = HERO_TIERS[i].name; t.note = HERO_TIERS[i].note; });
 const tierAssets = new Map<number, Promise<KnightAsset>>();
 function tierAsset(t: number): Promise<KnightAsset> {
   // the anime hero (made in Higgsfield) for this armor tier; the old knight is the backup if a file is missing
@@ -326,10 +328,11 @@ async function setHeroTier(t: number, announce: boolean) {
   heroTier = t;
   setSwordGlow();
   if (announce) {
-    toast(`New armor|${TIERS[t].name}`, 'level');
+    toast(HERO_X ? `${t > 0 ? 'Armor donned' : 'Back to scavenged plate'}|${TIERS[t].name}` : `New armor|${TIERS[t].name}`, 'level');
     sfx.level();
-    sparks.ring(P.x, P.y + 0.3, P.z, '#ffd23f', 40, 6, 0.15, 0.8);
-    sparks.burst(P.x, P.y + 1.2, P.z, '#fff3b0', 30, 4, 0.1, 1, -2, 4);
+    // the rust look announces it with forge sparks and ash, not gold glitter
+    sparks.ring(P.x, P.y + 0.3, P.z, HERO_X ? (t === 3 ? '#ff6a1a' : '#b9a58a') : '#ffd23f', 40, 6, 0.15, 0.8);
+    sparks.burst(P.x, P.y + 1.2, P.z, HERO_X ? (t === 3 ? '#ffb347' : '#8d8478') : '#fff3b0', 30, 4, 0.1, 1, -2, 4);
   }
 }
 const tierFromGear = () => (gear.armor ? gear.armor.rarity : 0);
@@ -4345,7 +4348,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       },
       P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady,
-      cine, step: (ms: number) => loop(last + ms), groundY, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), attack, roll, fire, sparks, scene,
+      cine, step: (ms: number) => loop(last + ms), groundY, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), tierCanvases,attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
