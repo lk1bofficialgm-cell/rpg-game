@@ -176,42 +176,41 @@ namespace Embervale
         }
 
         /** Push a circle at p (radius r) out of trees, rocks and buildings. */
-        // PORT: the web function takes any object with x and z and moves it. C# has no such loose type, so the
-        // position goes in and out through two refs: collide(ref P.x, ref P.z, r). A Vector3 overload follows.
-        public static void collide(ref double px, ref double pz, double r)
+        // PORT: `p: { x: number; z: number }` is the interface IXZ (declared in Places.cs), which the player, the
+        // enemies and plain XZ points implement.
+        public static void collide(IXZ p, double r)
         {
-            double cx = Math.floor(px / CELL), cz = Math.floor(pz / CELL);
+            double cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
             for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
             {
                 List<Circle> list;
                 if (!grid.TryGetValue(cellKey(cx + i, cz + j), out list)) continue;
                 foreach (var c in list)
                 {
-                    double dx = px - c.x, dz = pz - c.z;
+                    double dx = p.x - c.x, dz = p.z - c.z;
                     double d = Math.hypot(dx, dz), min = r + c.r;
-                    if (d < min && d > 0.0001) { px = c.x + (dx / d) * min; pz = c.z + (dz / d) * min; }
+                    if (d < min && d > 0.0001) { p.x = c.x + (dx / d) * min; p.z = c.z + (dz / d) * min; }
                 }
             }
             foreach (var b in boxes)
             {
-                double qx = Math.max(b.x0, Math.min(px, b.x1)), qz = Math.max(b.z0, Math.min(pz, b.z1));
-                double dx = px - qx, dz = pz - qz;
+                double qx = Math.max(b.x0, Math.min(p.x, b.x1)), qz = Math.max(b.z0, Math.min(p.z, b.z1));
+                double dx = p.x - qx, dz = p.z - qz;
                 double d = Math.hypot(dx, dz);
                 if (d < r)
                 {
-                    if (d > 0.0001) { px = qx + (dx / d) * r; pz = qz + (dz / d) * r; }
+                    if (d > 0.0001) { p.x = qx + (dx / d) * r; p.z = qz + (dz / d) * r; }
                     else
                     {
-                        var opts = new List<double[]> { new double[] { px - b.x0, -1, 0 }, new double[] { b.x1 - px, 1, 0 }, new double[] { pz - b.z0, 0, -1 }, new double[] { b.z1 - pz, 0, 1 } };
-                        opts = opts.OrderBy((a) => a[0]).ToList();
+                        var opts = new List<double[]> { new double[] { p.x - b.x0, -1, 0 }, new double[] { b.x1 - p.x, 1, 0 }, new double[] { p.z - b.z0, 0, -1 }, new double[] { b.z1 - p.z, 0, 1 } };
+                        opts = opts.OrderBy((a) => a[0]).ToList(); // stable, like the JS sort
                         double sx = opts[0][1], sz = opts[0][2];
-                        if (sx != 0) px = sx < 0 ? b.x0 - r : b.x1 + r;
-                        if (sz != 0) pz = sz < 0 ? b.z0 - r : b.z1 + r;
+                        if (sx != 0) p.x = sx < 0 ? b.x0 - r : b.x1 + r;
+                        if (sz != 0) p.z = sz < 0 ? b.z0 - r : b.z1 + r;
                     }
                 }
             }
         }
-        public static void collide(THREE.Vector3 p, double r) { collide(ref p.x, ref p.z, r); }
 
         // ---------- Building helpers ----------
         static THREE.MeshStandardMaterial std(THREE.ColorRepresentation color, THREE.MaterialParameters extra = null)
