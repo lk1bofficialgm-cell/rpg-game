@@ -9,7 +9,8 @@
 //     FLOAT, with exactly the numbers three.js reads from the packed file (BufferAttribute.getX → MathUtils.denormalize,
 //     rounded to float32). JOINTS_n and indices keep their unsigned integer type;
 //   - normalized animation outputs become FLOAT with three.js's own formula (value * (1 / 32767) ...);
-//   - WebP textures become PNG (same pixels, same size, alpha kept), textures get a plain "source";
+//   - WebP textures become JPEG (quality 90, baseline) when the picture has no real alpha, PNG (lossless) when some
+//     pixel is see-through; the size in pixels is kept; textures get a plain "source";
 //   - every accessor gets its own tightly packed buffer view (no interleaving), one buffer, no extensions required.
 // Nodes, names, hierarchy, skins, animations (keys and interpolation), materials, accessor order and vertex order are
 // untouched: nothing is welded, pruned, reordered, resampled or flattened.
@@ -150,6 +151,15 @@ function accessorRoles(json) {
   return roles;
 }
 
+const JPEG_QUALITY = 90;
+/** true when the picture has an alpha channel and at least one pixel is not fully opaque. */
+async function hasRealAlpha(bytes) {
+  const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+  if (info.channels !== 4 && info.channels !== 2) return false;
+  for (let i = info.channels - 1; i < data.length; i += info.channels) if (data[i] !== 255) return true;
+  return false;
+}
+
 async function convert(inFile, outFile) {
   const name = path.basename(inFile);
   const { json, bin } = readGlb(inFile);
@@ -201,10 +211,17 @@ async function convert(inFile, outFile) {
   for (const im of json.images ?? []) {
     if (im.bufferView === undefined) throw new Error(`${name}: image "${im.name}" is not embedded`);
     let bytes = views[im.bufferView];
-    if (im.mimeType === 'image/webp') {
-      bytes = await sharp(Buffer.from(bytes)).png({ compressionLevel: 9 }).toBuffer();
-      im.mimeType = 'image/png';
-    } else if (im.mimeType !== 'image/png' && im.mimeType !== 'image/jpeg') throw new Error(`${name}: image type ${im.mimeType}`);
+    if (im.mimeType === 'image/webp' || im.mimeType === 'image/png') {
+      // JPEG where nothing is see-through (small), PNG where alpha is really used. Same size in pixels.
+      const src = Buffer.from(bytes);
+      if (await hasRealAlpha(src)) {
+        if (im.mimeType !== 'image/png') bytes = await sharp(src).png({ compressionLevel: 9 }).toBuffer();
+        im.mimeType = 'image/png';
+      } else {
+        bytes = await sharp(src).removeAlpha().jpeg({ quality: JPEG_QUALITY }).toBuffer();
+        im.mimeType = 'image/jpeg';
+      }
+    } else if (im.mimeType !== 'image/jpeg') throw new Error(`${name}: image type ${im.mimeType}`);
     im.bufferView = addView(bytes);
   }
   for (const t of json.textures ?? []) {
@@ -296,16 +313,29 @@ async function verifyFile(inFile, outFile) {
   });
   (ja.images ?? []).forEach((im, i) => { if (jb.images[i].name !== im.name) fail(`image ${i} name`); });
 
-  // 3. pictures: same pixels, size and channels
+  // 3. pictures: same size; PNG (only where alpha is used) has the same pixels, JPEG (no alpha) is close to them
   const va = decodeBufferViews(ja, a.bin, 'in'), vb = decodeBufferViews(jb, b.bin, 'out');
-  let pngBytes = 0;
+  let pngBytes = 0, minPsnr = Infinity; const kinds = {};
   for (let i = 0; i < (ja.images ?? []).length; i++) {
-    const x = await sharp(Buffer.from(va[ja.images[i].bufferView])).raw().toBuffer({ resolveWithObject: true });
-    const y = await sharp(Buffer.from(vb[jb.images[i].bufferView])).raw().toBuffer({ resolveWithObject: true });
-    pngBytes += vb[jb.images[i].bufferView].byteLength;
-    if (x.info.width !== y.info.width || x.info.height !== y.info.height || x.info.channels !== y.info.channels) fail(`image ${i}: size or channels changed`);
-    else if (!x.data.equals(y.data)) fail(`image ${i}: pixels changed`);
+    const srcBytes = Buffer.from(va[ja.images[i].bufferView]), outBytes = Buffer.from(vb[jb.images[i].bufferView]);
+    const x = await sharp(srcBytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const y = await sharp(outBytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const meta = await sharp(outBytes).metadata();
+    pngBytes += outBytes.length;
+    const mime = jb.images[i].mimeType, alpha = await hasRealAlpha(srcBytes);
+    kinds[mime] = (kinds[mime] ?? 0) + 1;
+    if (meta.format !== (mime === 'image/png' ? 'png' : 'jpeg')) fail(`image ${i}: mimeType ${mime} but the bytes are ${meta.format}`);
+    if (ja.images[i].mimeType !== 'image/jpeg' && mime !== (alpha ? 'image/png' : 'image/jpeg')) fail(`image ${i}: ${alpha ? 'has' : 'no'} alpha but is ${mime}`);
+    if (mime === 'image/jpeg' && meta.isProgressive) fail(`image ${i}: progressive JPEG`);
+    if (x.info.width !== y.info.width || x.info.height !== y.info.height) { fail(`image ${i}: size changed`); continue; }
+    if (mime === 'image/png' || ja.images[i].mimeType === 'image/jpeg') { if (!x.data.equals(y.data)) fail(`image ${i}: pixels changed`); continue; }
+    let se = 0;
+    for (let k = 0; k < x.data.length; k++) { const e = x.data[k] - y.data[k]; se += e * e; }
+    const psnr = se === 0 ? Infinity : 10 * Math.log10((255 * 255) / (se / (x.data.length * 0.75)));
+    if (psnr < minPsnr) minPsnr = psnr;
+    if (psnr < 34) fail(`image ${i}: JPEG is too far from the source (PSNR ${psnr.toFixed(1)} dB)`);
   }
+  if ((ja.images ?? []).length) notes.push(`${Object.entries(kinds).map(([k, n]) => `${n} ${k.slice(6)}`).join(' + ')}${minPsnr < Infinity ? `, worst PSNR ${minPsnr.toFixed(1)} dB` : ''}`);
 
   // 4. three.js reads the same scene from both files
   await loadThree();
@@ -360,8 +390,8 @@ async function verifyFile(inFile, outFile) {
         if (!!tx !== !!ty) { fail(`${x.name}: material.${k} presence`); continue; }
         if (!tx) continue;
         for (const f of ['name', 'flipY', 'colorSpace', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'generateMipmaps']) if (tx[f] !== ty[f]) fail(`${x.name}: ${k}.${f}`);
-        if (tx.image.width !== ty.image.width || tx.image.height !== ty.image.height || !tx.image.data.equals(ty.image.data)) fail(`${x.name}: ${k} pixels`);
-        if (ty.userData.mimeType !== 'image/png') fail(`${x.name}: ${k} is ${ty.userData.mimeType}`);
+        if (tx.image.width !== ty.image.width || tx.image.height !== ty.image.height) fail(`${x.name}: ${k} size`);
+        if (ty.userData.mimeType !== 'image/png' && ty.userData.mimeType !== 'image/jpeg') fail(`${x.name}: ${k} is ${ty.userData.mimeType}`);
       }
       if (x.isSkinnedMesh) {
         const sx = x.skeleton, sy = y.skeleton;
@@ -438,6 +468,6 @@ if (!flags.has('--no-verify')) {
     const dst = f.endsWith('.png') ? path.join(OUT, 'Gear', f + '.bytes') : f === 'gear.json' ? path.join(OUT, 'Gear', f) : null;
     if (dst && !(fs.existsSync(dst) && fs.readFileSync(dst).equals(fs.readFileSync(path.join(gear, f))))) { console.log(`FAIL gear/${f}: copy differs`); failed++; }
   }
-  console.log(`${jobs.length - failed}/${jobs.length} models verified; converted models: ${(total / 1048576).toFixed(1)} MB (from ${(totalIn / 1048576).toFixed(1)} MB), of which PNG textures ${(totalPng / 1048576).toFixed(1)} MB`);
+  console.log(`${jobs.length - failed}/${jobs.length} models verified; converted models: ${(total / 1048576).toFixed(1)} MB (from ${(totalIn / 1048576).toFixed(1)} MB), of which textures ${(totalPng / 1048576).toFixed(1)} MB`);
 }
 process.exit(failed ? 1 : 0);
