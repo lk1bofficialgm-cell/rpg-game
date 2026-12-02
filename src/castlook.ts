@@ -75,14 +75,14 @@ const MONSTER: Paint = { dark: 0.85, sat: 0.9, grime: 0.5, rust: 0.6, lift: 0.42
 const LOOKS: Record<string, Look> = {
   // villagers
   elder: { shape: { head: 0.86, legs: 1.06, limbs: 0.94 }, paint: VILLAGER },
-  lysa: { shape: { head: 0.84, legs: 1.08, limbs: 0.94 }, paint: VILLAGER },
-  pip: { shape: { head: 0.8, legs: 1.2, chest: 0.9, hips: 0.9, limbs: 0.9 }, paint: VILLAGER },
+  lysa: { shape: { head: 0.8, legs: 1.1, limbs: 0.94 }, paint: { ...VILLAGER, white: 0.45, dark: 0.82 } },
+  pip: { shape: { head: 0.76, legs: 1.25, chest: 0.86, hips: 0.86, limbs: 0.9 }, paint: { ...VILLAGER, white: 0.48, dark: 0.8, skin: [0.7, 0.8] } },
   bram: { shape: { head: 0.92, legs: 1.08 }, paint: VILLAGER },
-  guard: { shape: { head: 0.84, legs: 1.08, limbs: 0.94 }, paint: VILLAGER },
-  wren: { shape: { head: 0.8, legs: 1.12, torso: 1.1 }, paint: VILLAGER },
-  kaito: { shape: { head: 0.95 }, paint: VILLAGER },
+  guard: { shape: { head: 0.78, legs: 1.1, limbs: 0.94 }, paint: { ...VILLAGER, rust: 0.8, hue: { 7: [215, 0.3, 0.4], 8: [222, 0.34, 0.36] } } },
+  wren: { shape: { head: 0.78, legs: 1.12, torso: 1.1 }, paint: { ...VILLAGER, white: 0.55, dark: 0.85 } },
+  kaito: { shape: { head: 0.95 }, paint: { ...VILLAGER, dark: 1.15, lift: 0.5, grime: 0.45, skin: [0.7, 0.72], white: 0.6 } },
   mira: { shape: { head: 0.88, limbs: 0.95 }, paint: VILLAGER },
-  juno: { shape: { head: 0.82, legs: 1.08, limbs: 0.94 }, paint: VILLAGER },
+  juno: { shape: { head: 0.8, legs: 1.1, limbs: 0.94 }, paint: { ...VILLAGER, white: 0.45, dark: 0.82, skin: [0.75, 0.8], hue: { 1: [16, 0.62, 0.6] } } },
   // monsters
   cultist: { shape: { head: 0.92 }, paint: MONSTER },
   skeleton: { shape: { head: 0.94 }, paint: MONSTER },

@@ -265,12 +265,12 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   const c = new THREE.Color(), t = new THREE.Color();
   // Grim look: dead yellow-grey grass, mud, ash and dark wet rock. (Second colour of each pair: the earlier bright world.)
   const K = (grim: string, old: string) => new THREE.Color(pick(grim, old));
-  const grassDark = K('#4d4a36', '#3f7a2e'), grassMid = K('#716b49', '#5f9e3b'), grassSun = K('#928659', '#93c255');
-  const forest = K('#33372b', '#2e5a26'), meadow = K('#9c8d5f', '#b3a84c'), clay = K('#55473a', '#7d6545');
-  const dirtA = K('#6f5e4b', '#8a6a45'), dirtB = K('#8a7860', '#a5835a');
+  const grassDark = K('#494c3d', '#3f7a2e'), grassMid = K('#60624c', '#5f9e3b'), grassSun = K('#7c7959', '#93c255');
+  const forest = K('#363c32', '#2e5a26'), meadow = K('#827a57', '#b3a84c'), clay = K('#4b4138', '#7d6545');
+  const dirtA = K('#6c5847', '#8a6a45'), dirtB = K('#857059', '#a5835a');
   const rockA = K('#3e4045', '#6f6860'), rockB = K('#595b60', '#8b847b');
   const sand = K('#4a443a', '#c9b384'), snow = K('#a9adb4', '#e9ecf2');
-  const ash = new THREE.Color('#6d6a66'), mud = new THREE.Color('#584b3c');
+  const ash = new THREE.Color('#74777b'), mud = new THREE.Color('#4e423a');
   const nrm = geo.attributes.normal;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
@@ -416,15 +416,15 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     if (GRIM && isPine) {
       // gaunt, dark needle pines on a tall bare trunk; a few are dying and rust-brown
       const dying = lr() < 0.14;
-      const needle = dying ? new THREE.Color().setHSL(0.06 + lr() * 0.03, 0.3, 0.13 + lr() * 0.04) : new THREE.Color().setHSL(0.36 + lr() * 0.1, 0.2, 0.115 + lr() * 0.055);
+      const needle = dying ? new THREE.Color().setHSL(0.06 + lr() * 0.03, 0.35, 0.06 + lr() * 0.025) : new THREE.Color().setHSL(0.38 + lr() * 0.1, 0.25, 0.03 + lr() * 0.022);
       const w = 0.82 + lr() * 0.2;
       put(trunks, x, y, z, s * 0.9, s * 2.3, s * 0.9, ry);
       if (!dying || lr() < 0.5) put(pineLo, x, y + 1.6 * s, z, 1.2 * s * w, 1.25 * s, 1.2 * s * w, ry, needle);
-      put(pineHi, x, y + 2.8 * s, z, 0.9 * s * w, 1.1 * s, 0.9 * s * w, ry + 0.5, needle.clone().offsetHSL(0, 0, 0.025));
-      put(pineTop, x, y + 3.9 * s, z, 0.58 * s * w, 1.0 * s, 0.58 * s * w, ry + 1, needle.clone().offsetHSL(0, 0, 0.05));
+      put(pineHi, x, y + 2.8 * s, z, 0.9 * s * w, 1.1 * s, 0.9 * s * w, ry + 0.5, needle.clone().offsetHSL(0, 0, 0.008));
+      put(pineTop, x, y + 3.9 * s, z, 0.58 * s * w, 1.0 * s, 0.58 * s * w, ry + 1, needle.clone().offsetHSL(0, 0, 0.016));
     } else if (GRIM) {
       // bare dead trees: grey, cracked bark
-      const bark = new THREE.Color().setHSL(0.07 + lr() * 0.04, 0.1 + lr() * 0.08, 0.2 + lr() * 0.12);
+      const bark = new THREE.Color().setHSL(0.07 + lr() * 0.04, 0.1 + lr() * 0.08, 0.13 + lr() * 0.1);
       const k = s * (0.95 + lr() * 0.35);
       put(deads[Math.floor(lr() * deads.length)], x, y, z, k, k * (0.9 + lr() * 0.3), k, ry, bark);
     } else if (isPine) {
@@ -456,7 +456,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     M.compose(V.set(x, h, z), Q, S.set(s * (1 + rand() * 0.5), s * 0.8, s));
     rocks.setMatrixAt(rocks.count, M);
     const rk = rand(); // dark, wet rock in the grim look
-    rocks.setColorAt(rocks.count, GRIM ? new THREE.Color().setHSL(0.6, 0.05, 0.2 + rk * 0.12) : new THREE.Color().setHSL(0.08, 0.06, 0.42 + rk * 0.15));
+    rocks.setColorAt(rocks.count, GRIM ? new THREE.Color().setHSL(0.6, 0.08, 0.07 + rk * 0.07) : new THREE.Color().setHSL(0.08, 0.06, 0.42 + rk * 0.15));
     rocks.count++;
     if (h < 2.9 && s > 0.5) addCircle(x, z, s * 0.9);
   }
@@ -489,7 +489,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
       for (let k = 0; k < 3; k++) {
         const s = 0.6 + lr() * 1.0, pale = lr() < 0.7;
         put(tufts, x + (lr() - 0.5) * 0.8, h, z + (lr() - 0.5) * 0.8, s, s * (0.8 + lr() * 0.8), s, lr() * 6,
-          new THREE.Color().setHSL(0.1 + lr() * 0.06, 0.18 + lr() * 0.12, pale ? 0.34 + lr() * 0.16 : 0.14 + lr() * 0.08));
+          new THREE.Color().setHSL(0.1 + lr() * 0.06, 0.18 + lr() * 0.12, pale ? 0.22 + lr() * 0.14 : 0.07 + lr() * 0.05));
       }
       continue;
     }

@@ -4,115 +4,96 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#120c16" />
+    <meta name="theme-color" content="#0a0908" />
     <title>Embervale RPG</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Marcellus+SC&family=Cinzel:wght@700;900&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Handjet:wght@600..900&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
   </head>
   <body>
 
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-      <defs>
-        <symbol id="i-sword" viewBox="0 0 32 32"><path d="M26 3l3 3-14 14-3-3z" fill="currentColor"/><path d="M8 16l8 8-2 2-2-2-4 4-2-2 4-4-2-2z" fill="currentColor"/></symbol>
-        <symbol id="i-shield" viewBox="0 0 32 32"><path d="M16 3l11 4v8c0 7-5 12-11 14C10 27 5 22 5 15V7z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 9v15M10 15h12" stroke="currentColor" stroke-width="2.5"/></symbol>
-        <symbol id="i-dash" viewBox="0 0 32 32"><path d="M4 10h14M2 16h18M6 22h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M20 8l9 8-9 8z" fill="currentColor"/></symbol>
-        <symbol id="i-fire" viewBox="0 0 32 32"><path d="M16 3c2 6 9 8 9 16a9 9 0 0 1-18 0c0-5 3-7 4-11 1 3 2 4 4 5 0-4 0-7 1-10z" fill="currentColor"/><path d="M16 17c2 2 4 3 4 6a4 4 0 0 1-8 0c0-2 2-3 4-6z" fill="#2a0e08" opacity=".55"/></symbol>
-        <symbol id="i-potion" viewBox="0 0 32 32"><path d="M12 3h8v3h-1v5l7 9a7 7 0 0 1-5 9H11a7 7 0 0 1-5-9l7-9V6h-1z" fill="currentColor"/><path d="M9 20h14a5 5 0 0 1-3 7h-8a5 5 0 0 1-3-7z" fill="#ff5a6a"/></symbol>
-        <symbol id="i-hand" viewBox="0 0 32 32"><path d="M6 6h20v14H14l-6 6v-6H6z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="11" cy="13" r="1.8" fill="currentColor"/><circle cx="16" cy="13" r="1.8" fill="currentColor"/><circle cx="21" cy="13" r="1.8" fill="currentColor"/></symbol>
-        <symbol id="i-helm" viewBox="0 0 32 32"><path d="M16 3c-7 0-11 5-11 12v10l4 3h14l4-3V15C27 8 23 3 16 3z" fill="currentColor"/><path d="M8 15h16v3H18v4h-4v-4H8z" fill="#120c16"/><path d="M16 1c3 1 5 3 5 6-2-2-4-2-5-1z" fill="#c0262e"/></symbol>
-        <symbol id="i-whirl" viewBox="0 0 32 32"><path d="M16 5a11 11 0 1 1-10.4 7.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M16 10a6 6 0 1 1-5.7 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M3 8l3 5 5-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></symbol>
-        <symbol id="i-cry" viewBox="0 0 32 32"><path d="M8 12h5l7-6v20l-7-6H8z" fill="currentColor"/><path d="M23 11c2 2 2 8 0 10M26 8c4 4 4 12 0 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
-        <symbol id="i-charge" viewBox="0 0 32 32"><path d="M4 28L19 13" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M17 9l6-6 6 6-6 6z" fill="currentColor"/><path d="M7 20l-4-1M10 23l-1 4M5 16l-3-3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-        <symbol id="i-menu" viewBox="0 0 32 32"><path d="M6 9h20M6 16h20M6 23h20" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
-        <symbol id="i-bag" viewBox="0 0 32 32"><path d="M11 9V7a5 5 0 0 1 10 0v2" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M6 10h20l-1.6 16.5A3 3 0 0 1 21.4 29H10.6a3 3 0 0 1-3-2.5z" fill="currentColor"/><path d="M12 15h8" stroke="#120c16" stroke-width="2.4" stroke-linecap="round"/></symbol>
-        <symbol id="i-skull" viewBox="0 0 32 32"><path d="M16 4C9 4 5 9 5 15c0 4 2 6 4 7v5h14v-5c2-1 4-3 4-7 0-6-4-11-11-11z" fill="currentColor"/><circle cx="11.5" cy="15" r="3" fill="#120c16"/><circle cx="20.5" cy="15" r="3" fill="#120c16"/><path d="M14 24h4" stroke="#120c16" stroke-width="2"/></symbol>
-      </defs>
-    </svg>
     <canvas id="c"></canvas>
     <div id="loading">
       <div class="lcard">
-        <div class="emblem small"><i class="gem"></i><div class="etext">EMBERVALE</div></div>
+        <div class="emblem small"><div class="etext">EMBERVALE</div></div>
         <div class="lbar"><div class="llabel">Loading</div><div class="ltrack"><i id="loadbar"></i></div></div>
-        <div id="loadtext">Summoning the Royal Knight…</div>
+        <div id="loadtext">Waking the hero…</div>
       </div>
     </div>
     <div id="vignette"></div>
     <div id="floaters"></div>
 
     <div id="hud" hidden>
-      <!-- Player frame: portrait, health, magic, stamina -->
-      <div id="unit">
-        <div class="bars">
-          <div class="bar hp" id="hp"><i></i><span id="hpt"></span></div>
-          <div class="bar st" id="st"><i></i></div>
+      <!-- Left column: status plate, elixirs, objective, tip, party. Everything you read sits here. -->
+      <div id="lcol">
+        <div id="unit" class="slab">
+          <div class="lv"><span>Lv</span><b id="lvl">1</b></div>
+          <div class="vitals">
+            <div class="vital"><abbr title="Health">HP</abbr><div class="bar hp" id="hp"><i></i></div><span id="hpt"></span></div>
+            <div class="vital"><abbr title="Magic">MP</abbr><div class="bar mp" id="mp"><i></i></div><span id="mpt"></span></div>
+            <div class="vital"><abbr title="Stamina">ST</abbr><div class="bar st" id="st"><i></i></div></div>
+          </div>
+          <div class="purse">
+            <span class="item" title="Gold"><span data-ico="gold"></span><b id="gold">0</b></span>
+            <span class="item" title="Potions"><span data-ico="potion"></span><b id="pots">0</b></span>
+            <span class="item" id="keybox" title="Keys" hidden><span data-ico="key"></span><b id="keys">0</b></span>
+            <span class="item" id="shardbox" title="Ember shards" hidden><span data-ico="shard"></span><b id="shards">0/2</b></span>
+          </div>
         </div>
-        <div class="portrait"><img class="ico" src="/ui/hud/helm.webp" alt="" draggable="false" /><b id="lvl">1</b></div>
-        <div class="bars right">
-          <div class="bar mp" id="mp"><i></i><span id="mpt"></span></div>
-          <div class="bar st ghost"><i></i></div>
+        <div id="buffs" aria-label="Active elixirs"></div>
+        <div id="quest">
+          <div class="qhead tag">Objective</div>
+          <div class="qbody"><div id="qtext"></div></div>
         </div>
+        <div id="tutorial" hidden></div>
+        <div id="party" hidden></div>
       </div>
 
       <!-- Action bar (keyboard and mouse) -->
       <div id="actionbar">
-        <button class="slot" data-act="attack" title="Attack"><img class="ico" src="/ui/hud/slash.webp" alt="" draggable="false" /><kbd>J</kbd></button>
-        <button class="slot" id="blockslot" title="Block (hold)"><img class="ico item" src="/ui/items/shield.webp" alt="" draggable="false" /><kbd>Q</kbd></button>
-        <button class="slot" data-act="roll" id="slot-roll" title="Dodge"><img class="ico" src="/ui/hud/roll.webp" alt="" draggable="false" /><kbd>Spc</kbd><i class="cd"></i></button>
-        <button class="slot" data-act="fire" id="slot-fire" title="Fireball (12 MP)"><img class="ico" src="/ui/hud/fire.webp" alt="" draggable="false" /><kbd>F</kbd><i class="cd"></i></button>
-        <button class="slot" data-act="potion" id="slot-potion" title="Potion"><img class="ico" src="/ui/hud/potion.webp" alt="" draggable="false" /><kbd>R</kbd><em id="potslot">0</em></button>
-        <button class="slot skill" data-act="whirl" id="slot-whirl" title="Whirlwind (15 MP)"><img class="ico" src="/ui/hud/whirl.webp" alt="" draggable="false" /><kbd>2</kbd><i class="cd"></i></button>
-        <button class="slot skill" data-act="cry" id="slot-cry" title="War Cry: +30% damage and armor for 8s"><img class="ico" src="/ui/hud/cry.webp" alt="" draggable="false" /><kbd>3</kbd><i class="cd"></i></button>
-        <button class="slot skill" data-act="charge" id="slot-charge" title="Charge (10 MP)"><img class="ico" src="/ui/hud/block.webp" alt="" draggable="false" /><kbd>4</kbd><i class="cd"></i></button>
-        <button class="slot" data-act="talk" id="slot-talk" title="Talk / open"><img class="ico" src="/ui/hud/talk.webp" alt="" draggable="false" /><kbd>E</kbd></button>
-        <button class="slot" id="slot-bag" title="Bag and gear (I)"><img class="ico" src="/ui/hud/bag.webp" alt="" draggable="false" /><kbd>I</kbd><b class="bagdot" hidden></b></button>
+        <button class="slot" data-act="attack" title="Attack"><span data-ico="attack"></span><kbd>J</kbd></button>
+        <button class="slot" id="blockslot" title="Block (hold)"><span data-ico="block"></span><kbd>Q</kbd></button>
+        <button class="slot" data-act="roll" id="slot-roll" title="Dodge"><span data-ico="roll"></span><kbd>Spc</kbd><i class="cd"></i></button>
+        <button class="slot gap" data-act="fire" id="slot-fire" title="Fireball (12 MP)"><span data-ico="fire"></span><kbd>F</kbd><i class="cd"></i></button>
+        <button class="slot" data-act="potion" id="slot-potion" title="Drink a potion"><span data-ico="potion"></span><kbd>R</kbd><em id="potslot">0</em></button>
+        <button class="slot skill gap" data-act="whirl" id="slot-whirl" title="Whirlwind (15 MP)"><span data-ico="whirl"></span><kbd>2</kbd><i class="cd"></i></button>
+        <button class="slot skill" data-act="cry" id="slot-cry" title="War cry: +30% damage and armor for 8s"><span data-ico="cry"></span><kbd>3</kbd><i class="cd"></i></button>
+        <button class="slot skill" data-act="charge" id="slot-charge" title="Charge (10 MP)"><span data-ico="charge"></span><kbd>4</kbd><i class="cd"></i></button>
+        <button class="slot gap" data-act="talk" id="slot-talk" title="Talk or open"><span data-ico="talk"></span><kbd>E</kbd></button>
+        <button class="slot" id="slot-bag" title="Open your bag (I)"><span data-ico="bag"></span><kbd>I</kbd><b class="bagdot" hidden></b></button>
       </div>
-      <div class="bar xp" id="xp"><i></i><span id="xpt"></span></div>
+      <div id="xpwrap"><abbr title="Experience">XP</abbr><div class="bar xp" id="xp"><i></i></div><span id="xpt"></span></div>
 
-      <div id="buffs" aria-label="Active elixirs"></div>
-      <div id="party" hidden></div>
-      <div class="purse">
-        <span class="item"><i class="ic coin"></i><b id="gold">0</b></span>
-        <span class="item"><i class="ic flask"></i><b id="pots">0</b></span>
-        <span class="item" id="keybox" hidden><i class="ic key"></i><b id="keys">0</b></span>
-        <span class="item" id="shardbox" hidden><i class="ic shard"></i><b id="shards">0/2</b></span>
-      </div>
-
-      <!-- Minimap and objectives -->
-      <div id="mapframe">
+      <!-- Minimap -->
+      <div id="mapframe" class="slab">
         <div id="zone">Embervale Village</div>
         <canvas id="minimap" width="150" height="150"></canvas>
-        <button id="menubtn" aria-label="Open menu"><img class="ico" src="/ui/hud/menu.webp" alt="" draggable="false" /></button>
-        <button id="bagbtn" aria-label="Open your bag"><img class="ico" src="/ui/hud/bag.webp" alt="" draggable="false" /><b id="bagdot" hidden></b></button>
-      </div>
-      <div id="quest">
-        <div class="qhead">Objectives</div>
-        <div class="qbody"><i class="qmark"></i><div id="qtext"></div></div>
+        <button id="menubtn" aria-label="Open menu"><span data-ico="menu"></span></button>
+        <button id="bagbtn" aria-label="Open your bag"><span data-ico="bag"></span><b id="bagdot" hidden></b></button>
       </div>
       <div id="qarrow" hidden><div class="tip"></div><span id="qdist"></span></div>
 
-      <!-- Target frame for bosses -->
+      <!-- Boss health -->
       <div id="bossbar" hidden>
-        <div class="tportrait"><img class="ico" src="/ui/hud/skull.webp" alt="" draggable="false" /></div>
+        <span class="tportrait" data-ico="skull"></span>
         <div class="tmain"><div class="name">The Stone Warden</div><div class="track"><i></i></div></div>
       </div>
       <div id="prompt" hidden></div>
-      <div id="tutorial" hidden></div>
       <div id="toast"></div>
 
       <div id="touch">
         <div id="stickzone" aria-hidden="true"></div>
         <div id="stick"><div id="knob"></div></div>
         <div class="acts">
-          <button data-act="attack" class="big" aria-label="Attack"><img class="ico" src="/ui/hud/slash.webp" alt="" draggable="false" /></button>
-          <button data-act="roll" aria-label="Dodge"><img class="ico" src="/ui/hud/roll.webp" alt="" draggable="false" /></button>
-          <button data-act="fire" aria-label="Fireball"><img class="ico" src="/ui/hud/fire.webp" alt="" draggable="false" /></button>
-          <button data-act="potion" aria-label="Potion"><img class="ico" src="/ui/hud/potion.webp" alt="" draggable="false" /><em id="potbadge">0</em></button>
-          <button data-act="talk" id="talkbtn" aria-label="Talk"><img class="ico" src="/ui/hud/talk.webp" alt="" draggable="false" /></button>
-          <button data-act="whirl" class="skill" aria-label="Whirlwind"><img class="ico" src="/ui/hud/whirl.webp" alt="" draggable="false" /><i class="cd"></i></button>
-          <button data-act="cry" class="skill" aria-label="War Cry"><img class="ico" src="/ui/hud/cry.webp" alt="" draggable="false" /><i class="cd"></i></button>
-          <button data-act="charge" class="skill" aria-label="Charge"><img class="ico" src="/ui/hud/block.webp" alt="" draggable="false" /><i class="cd"></i></button>
-          <button id="blockbtn" aria-label="Block (hold)"><img class="ico item" src="/ui/items/shield.webp" alt="" draggable="false" /></button>
+          <button data-act="attack" class="big" aria-label="Attack"><span data-ico="attack"></span></button>
+          <button data-act="roll" aria-label="Dodge"><span data-ico="roll"></span></button>
+          <button data-act="fire" aria-label="Fireball"><span data-ico="fire"></span></button>
+          <button data-act="potion" aria-label="Drink a potion"><span data-ico="potion"></span><em id="potbadge">0</em></button>
+          <button data-act="talk" id="talkbtn" aria-label="Talk"><span data-ico="talk"></span></button>
+          <button data-act="whirl" class="skill" aria-label="Whirlwind"><span data-ico="whirl"></span><i class="cd"></i></button>
+          <button data-act="cry" class="skill" aria-label="War cry"><span data-ico="cry"></span><i class="cd"></i></button>
+          <button data-act="charge" class="skill" aria-label="Charge"><span data-ico="charge"></span><i class="cd"></i></button>
+          <button id="blockbtn" aria-label="Block (hold)"><span data-ico="block"></span></button>
         </div>
       </div>
     </div>
@@ -123,14 +104,14 @@
         <div class="wbody">
           <div id="dtext"></div>
           <div id="dchoices"></div>
-          <div id="dnext">Continue ▾</div>
+          <div id="dnext">Continue</div>
         </div>
       </div>
     </div>
 
     <div id="menu" hidden>
       <div class="panel win" role="dialog" aria-label="Game menu">
-        <div class="wtitle"><span id="menutitle">Character</span><button id="menuclose" class="wclose" aria-label="Close menu">✕</button></div>
+        <div class="wtitle"><span id="menutitle">Character</span><button id="menuclose" class="wclose" aria-label="Close menu">Close</button></div>
         <nav class="tabs">
           <button data-tab="hero">Hero</button>
           <button data-tab="journal">Journal</button>

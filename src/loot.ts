@@ -1,13 +1,15 @@
 // Loot: random gear with rarities, stats ("affixes") and a few legendary powers.
 
+import { icon } from './icons';
+
 export type Slot = 'weapon' | 'helm' | 'armor' | 'gloves' | 'boots' | 'ring' | 'amulet';
 export const SLOTS: Slot[] = ['weapon', 'helm', 'armor', 'gloves', 'boots', 'ring', 'amulet'];
 export const SLOT_NAMES: Record<Slot, string> = {
   weapon: 'Weapon', helm: 'Helm', armor: 'Armor', gloves: 'Gloves', boots: 'Boots', ring: 'Ring', amulet: 'Amulet',
 };
 export const SLOT_ICON: Record<Slot, string> = {
-  // painted item art (made in Higgsfield); used as HTML inside the bag, gear and shop cells
-  ...(Object.fromEntries((['weapon', 'helm', 'armor', 'gloves', 'boots', 'ring', 'amulet'] as const).map((k) => [k, `<img class="iart" src="${import.meta.env.BASE_URL}ui/items/${k}.webp" alt="" draggable="false" />`])) as Record<Slot, string>),
+  // pixel glyphs from the shared icon set (src/icons.ts); used as HTML inside the bag, gear and shop cells
+  weapon: icon('weapon'), helm: icon('helm'), armor: icon('armor'), gloves: icon('gloves'), boots: icon('boots'), ring: icon('ring'), amulet: icon('amulet'),
 };
 
 /** 0 common · 1 magic · 2 rare · 3 legendary */

@@ -182,6 +182,8 @@ export interface AiOpts {
   key?: string;
   /** Runs once on the freshly loaded model in its rest pose (sized, facing forward, feet on the ground), before any animation is made. */
   post?: (inner: THREE.Object3D, wrap: THREE.Group) => void;
+  /** Extra animation clips made for this model's own skeleton (rest pose, after `post`). Same-named clips replace the borrowed ones. */
+  moves?: (inner: THREE.Object3D, wrap: THREE.Group) => Map<string, THREE.AnimationClip>;
 }
 
 const loader = new GLTFLoader();
@@ -236,6 +238,7 @@ export function loadAi(name: string, sources: { scene: THREE.Object3D; clips: Ma
     const sword = o.sword ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...o.sword)) : undefined;
     const clips = new Map<string, THREE.AnimationClip>();
     for (const s of sources) for (const [n, c] of retarget(s.scene, [...s.clips].filter(([n]) => !clips.has(n)), wrap, sword)) clips.set(n, c);
+    if (o.moves) for (const [n, c] of o.moves(inner, wrap)) clips.set(n, c); // hand-authored clips replace the borrowed ones of the same name
     const asset: KnightAsset = { scene: wrap, clips };
     ready.set(key, asset);
     ready.set(name, asset);
@@ -334,6 +337,7 @@ const BEND: Record<BeastKind, string> = {
   `,
 };
 
+const GRIM = new URLSearchParams(location.search).get('look') !== 'old';
 /** A fresh, independently animated copy of a loaded beast. */
 export function makeBeast(name: string, kind: BeastKind, tintHex?: string): Beast {
   const a = beasts.get(name)!;
@@ -350,6 +354,14 @@ export function makeBeast(name: string, kind: BeastKind, tintHex?: string): Beas
       mt.metalness = Math.min(mt.metalness, 0.5);
       if (tintHex) mt.color.multiply(new THREE.Color(tintHex));
       if (kind === 'slime') { mt.transparent = true; mt.opacity = 0.9; mt.roughness = 0.25; }
+      if (GRIM) {
+        // grim look: no shine, chunky texels, a little self-light so dark fur does not sink into black; the slime turns to bile and rust
+        mt.metalness = 0; mt.metalnessMap = null; mt.roughnessMap = null; mt.normalMap = null;
+        mt.roughness = kind === 'slime' ? 0.55 : 0.92;
+        if (mt.map) { mt.map.magFilter = THREE.NearestFilter; mt.map.needsUpdate = true; mt.emissiveMap = mt.map; mt.emissive.setScalar(0.38); mt.emissiveIntensity = 1; }
+        if (kind === 'slime') { const bile = new THREE.Color('#f09a3c'); mt.color.multiply(bile); mt.emissive.copy(bile).multiplyScalar(0.22); mt.opacity = 0.94; }
+        else mt.color.multiply(new THREE.Color(kind === 'wolf' ? '#b8aca0' : '#b09a90'));
+      }
       mt.userData.baseEmissive = mt.emissive.clone();
       mt.userData.baseIntensity = mt.emissiveIntensity;
       mt.onBeforeCompile = (sh) => {

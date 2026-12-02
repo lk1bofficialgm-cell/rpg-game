@@ -1,4 +1,7 @@
 import './style.css';
+import { icon, hydrateIcons, installIconVars } from './icons';
+installIconVars();
+hydrateIcons();
 import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
 import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
@@ -9,6 +12,7 @@ import { loadAi, aiReady, aiAsset, loadBeast, beastReady, makeBeast, type BeastK
 import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './knight';
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { closeFists } from './herohands';
+import { GearRig, GEAR_TUNE, loadGear, shieldFor, weaponFor } from './gear';
 import { paintTier, HERO_TIERS, tierCanvases } from './herotiers';
 import { grimCast } from './castlook';
 import { animeVillager, backSword } from './anime';
@@ -82,9 +86,9 @@ const grade = new ShaderPass({
       c.rgb *= 1.0 - uVig * smoothstep(0.3, 0.85, d);
       if (uRust > 0.5) { // grim, rusty, low-colour: faded, cold shadows, warm highlights, 5-bit dithered colour
         float l2 = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-        c.rgb = mix(vec3(l2), c.rgb, 0.42);
-        c.rgb = mix(c.rgb * vec3(0.62, 0.66, 0.86), c.rgb * vec3(1.02, 0.9, 0.76), smoothstep(0.08, 0.6, l2));
-        c.rgb = pow(max(c.rgb, 0.0), vec3(1.1));
+        c.rgb = mix(vec3(l2), c.rgb, 0.62);
+        c.rgb = mix(c.rgb * vec3(0.66, 0.76, 1.0) + vec3(0.004, 0.008, 0.02), c.rgb * vec3(1.04, 0.96, 0.86), smoothstep(0.05, 0.55, l2));
+        c.rgb = pow(max(c.rgb, 0.0), vec3(1.06));
         c.rgb = floor(c.rgb * 31.0 + 0.5 + bayer(floor(vUv * cell))) / 31.0;
       }
       gl_FragColor = c;
@@ -205,11 +209,13 @@ const TIERS = [
 // The rust-knight hero and the grim low-render look are the game's look now. ?look=old brings the earlier one back.
 const HERO_X = new URLSearchParams(location.search).get('look') !== 'old';
 if (HERO_X) grade.uniforms.uRust.value = 1;
+// test flag for now: ?class=mage plays as the ash mage (same man, other path). A proper class choice comes next.
+const HERO_MAGE = HERO_X && new URLSearchParams(location.search).get('class') === 'mage';
 if (HERO_X) TIERS.forEach((t, i) => { t.name = HERO_TIERS[i].name; t.note = HERO_TIERS[i].note; });
 const tierAssets = new Map<number, Promise<KnightAsset>>();
 function tierAsset(t: number): Promise<KnightAsset> {
   // the anime hero (made in Higgsfield) for this armor tier; the old knight is the backup if a file is missing
-  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(HERO_X ? 'herox' : `hero${t}`, [trainAsset], HERO_X ? { height: 2.45, lift: 0.5, key: `herox-t${t}`, post: (inner) => { closeFists(inner); paintTier(inner, t); } } : { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
+  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(HERO_MAGE ? 'herom' : HERO_X ? 'herox' : `hero${t}`, [trainAsset], HERO_MAGE ? { height: 2.45, lift: 0.5, key: `herom-t${t}` } : HERO_X ? { height: 2.45, lift: 0.5, key: `herox-t${t}`, post: (inner) => { closeFists(inner); paintTier(inner, t); } } : { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
   return tierAssets.get(t)!;
 }
 /** The tier your saved armor gives (read straight from storage, before the rest of the save loads). */
@@ -227,7 +233,9 @@ $('loading').classList.add('done');
 const knightModel = (palette: string, scale: number, outfit: Outfit = 'none') => new Knight(knightAsset, PALETTES[palette], scale, outfit).asModel();
 
 // ---------- AI-made monsters (Higgsfield). They load in the background; until one is ready its old model is used. ----------
-const AI_MOBS: Record<string, number> = { cultist: 2.0, skeleton: 1.95, boss: 2.9, orc: 2.5, archer: 1.9, ghoul: 1.95, imp: 1.4 };
+const AI_MOBS: Record<string, number> = HERO_X
+  ? { cultist: 2.35, skeleton: 2.3, boss: 3.3, orc: 2.9, archer: 2.25, ghoul: 2.3, imp: 1.5 }
+  : { cultist: 2.0, skeleton: 1.95, boss: 2.9, orc: 2.5, archer: 1.9, ghoul: 1.95, imp: 1.4 };
 const aiMob = (file: string): Model => ({ ...new Knight(aiAsset(file), {}, 1).asModel(), top: AI_MOBS[file] + 0.45 });
 const beastMob = (file: string, kind: BeastKind, tintHex?: string): Model => { const b = makeBeast(file, kind, tintHex); return { root: b.root, mats: b.mats, parts: {}, beast: b }; };
 function loadAiMobs() {
@@ -367,12 +375,20 @@ const spinRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 3.1, 48, 1, 0, Math.
 spinRing.position.y = 1.2;
 hero.root.add(spinRing);
 
+// the rust-look hero holds painted props (gear.ts) in his fists: the weapon that is equipped, and a shield for his armour tier
+const heroGear = new GearRig();
+if (HERO_X) void loadGear().then((ok) => { if (ok) setSwordGlow(); });
 function setSwordGlow() {
-  const blade = heroK.byName.get('blade');
-  if (!blade) return; // the anime hero carries his own sword
   const w = gear.weapon;
   // legendary and rare weapons glow in their rarity color; otherwise the forge tier's glow
   const g = w && w.rarity >= 2 ? RARITY[w.rarity].color : SWORDS[P.sword].glow;
+  if (HERO_X && heroGear.set(heroK.model, weaponFor(w?.name, w?.power, P.sword), shieldFor(heroTier))) {
+    trailMat.color.set(g === '#000000' ? '#b9b2a6' : g); // plain iron leaves a dull grey streak, not a neon one
+    spinMat.color.copy(trailMat.color);
+    return;
+  }
+  const blade = heroK.byName.get('blade');
+  if (!blade) return; // this model carries its own sword
   // anime-style blade that matches the equipped weapon (or the forged sword)
   heroK.swapBlade((len, width) => makeBlade(bladeFor(w?.name, w?.power, P.sword), len, width, g));
   blade.userData.baseEmissive = new THREE.Color(g);
@@ -1677,6 +1693,7 @@ function animateHero(dt: number) {
   }
   heroK.update(dt);
   if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
+  if (HERO_X) heroGear.update(hero.root.position.y);
   const blink = P.iframes > 0 && P.state !== 'roll' && Math.floor(time * 20) % 2 === 0;
   hero.root.visible = !blink || cine.manual;
 }
@@ -1792,8 +1809,9 @@ addNPC('juno', 'Juno', animeVillager('Juno', {
 
 // The villagers' anime models (made in Higgsfield) arrive in the background and take over from the stand-ins.
 const AI_NPCS: Record<string, [string, number]> = {
-  elder: ['elder', 1.75], healer: ['lysa', 1.85], shop: ['pip', 1.8], smith: ['bram', 2.15], guard: ['guard', 2.0],
-  kid: ['wren', 1.45], kaito: ['kaito', 2.05], mira: ['mira', 1.95], juno: ['juno', 1.6],
+  // heights: grim look (adults near the hero's 2.45) : old look
+  elder: ['elder', HERO_X ? 2.0 : 1.75], healer: ['lysa', HERO_X ? 2.2 : 1.85], shop: ['pip', HERO_X ? 2.05 : 1.8], smith: ['bram', HERO_X ? 2.5 : 2.15], guard: ['guard', HERO_X ? 2.4 : 2.0],
+  kid: ['wren', HERO_X ? 1.5 : 1.45], kaito: ['kaito', HERO_X ? 2.4 : 2.05], mira: ['mira', HERO_X ? 2.3 : 1.95], juno: ['juno', HERO_X ? 2.05 : 1.6],
 };
 for (const [id, [file, h]] of Object.entries(AI_NPCS)) {
   void loadAi(file, [knightAsset], { height: h, post: HERO_X ? (inner) => grimCast(inner, file) : undefined }).then((a) => {
@@ -2501,22 +2519,22 @@ function showTitle() {
   const sumSecrets = s && Array.isArray(s.flags) ? (s.flags as string[]).filter((f) => f.startsWith('secret:')).length : 0;
   screen.innerHTML = `
     <div class="lobby">
-      <div class="brand"><div class="emblem"><i class="gem"></i><div class="etext">EMBERVALE</div><div class="esub">The Stone Warden Awakens</div></div></div>
+      <div class="brand"><div class="emblem"><div class="etext">EMBERVALE</div><div class="esub tag">The Stone Warden awakens</div></div></div>
       <nav class="menu-list" id="title-menu">
-        ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} of ${SECRET_TOTAL} secrets</small></button>` : ''}
-        <button id="b-new" class="${s ? '' : 'primary'}"><span>${s ? 'New Game' : 'Start Adventure'}</span></button>
-        <button id="b-online"><span>${online.signedIn ? `Online: ${online.name}` : 'Play Online'}</span><small>${online.signedIn ? 'Cloud save on · tap to switch' : 'Accounts, parties, other players'}</small></button>
-        <button id="b-how"><span>How to Play</span></button>
-        <button id="b-sound"><span>Sound: ${isMuted() ? 'Off' : 'On'}</span></button>
+        ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} of ${SECRET_TOTAL} secrets found</small></button>` : ''}
+        <button id="b-new" class="${s ? '' : 'primary'}"><span>${s ? 'New game' : 'Start adventure'}</span></button>
+        <button id="b-online"><span>${online.signedIn ? `Online as ${online.name}` : 'Play online'}</span><small>${online.signedIn ? 'Cloud save is on. Press to sign out.' : 'Sign in to save to the cloud and team up'}</small></button>
+        <button id="b-how"><span>How to play</span></button>
+        <button id="b-sound"><span>Sound: ${isMuted() ? 'off' : 'on'}</span></button>
       </nav>
-      <div class="tip"><b>Tip</b> <span id="tiptext">${TIPS[Math.floor(Math.random() * TIPS.length)]}</span></div>
+      <div class="tip"><b class="tag dim">Tip</b> <span id="tiptext">${TIPS[Math.floor(Math.random() * TIPS.length)]}</span></div>
     </div>
-    <div class="hero-tag"><span>Your hero</span><b>The ${TIERS[Math.max(0, heroTier)].name}</b><small>${TIERS[Math.max(0, heroTier)].note}</small></div>`;
+    <div class="hero-tag"><span class="tag">Your hero</span><b>The ${TIERS[Math.max(0, heroTier)].name}</b><small>${TIERS[Math.max(0, heroTier)].note}</small></div>`;
   $('b-new').onclick = () => {
     if (!s) { startGame(null); return; }
     sfx.ui();
-    $('title-menu').innerHTML = `<p class="confirm">Start over? Your saved progress will be lost.</p>
-      <button id="b-yes" class="danger"><span>Start New Game</span></button><button id="b-no"><span>Cancel</span></button>`;
+    $('title-menu').innerHTML = `<p class="confirm">Start over? Your saved game will be erased.</p>
+      <button id="b-yes" class="danger"><span>Erase and start over</span></button><button id="b-no" class="primary"><span>Keep my save</span></button>`;
     $('b-yes').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } startGame(null); };
     $('b-no').onclick = showTitle;
   };
@@ -2610,10 +2628,10 @@ const tut = { step: 0, moved: 0, looked: 0, swings: 0, defended: false, menu: fa
 const TUT: Array<{ html: () => string; done: () => boolean }> = [
   { html: () => mobile ? 'Use the <b>left stick</b> to walk' : '<kbd>Click</kbd> the ground to walk (or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>)  ·  hold <kbd>Shift</kbd> to sprint', done: () => tut.moved > 8 },
   { html: () => mobile ? '<b>Drag the screen</b> to look around' : 'Look around: <b>right-click and drag</b>, or <kbd>←</kbd> <kbd>→</kbd>', done: () => tut.looked > 1.2 },
-  { html: () => `Follow the <b class="gold">golden light</b> to Elder Maren, then press ${mobile ? '<b>E</b>' : '<kbd>E</kbd>'} to talk`, done: () => stage >= 1 },
-  { html: () => mobile ? 'Tap <b>⚔</b> to attack. The <b>3rd hit</b> is a spin attack!' : '<kbd>Click</kbd> a monster to attack it (or <kbd>J</kbd>). The <b>3rd hit</b> is a spin attack!', done: () => tut.swings >= 3 },
-  { html: () => mobile ? 'Enemies flash red before they strike: <b>⤳</b> to dodge, hold <b>⛨</b> to block' : 'Enemies flash red before they strike: <kbd>Space</kbd> to dodge, hold <kbd>Q</kbd> to block', done: () => tut.defended },
-  { html: () => mobile ? 'Tap <b>☰</b> for your gear, map and quests' : 'Press <kbd>Esc</kbd> for your gear, map and quests', done: () => tut.menu },
+  { html: () => `Follow the <b class="gold">golden light</b> to Elder Maren, then ${mobile ? `tap ${icon('talk')}` : 'press <kbd>E</kbd>'} to talk`, done: () => stage >= 1 },
+  { html: () => mobile ? `Tap ${icon('attack')} to attack. The <b>3rd hit</b> is a spin attack!` : '<kbd>Click</kbd> a monster to attack it (or <kbd>J</kbd>). The <b>3rd hit</b> is a spin attack!', done: () => tut.swings >= 3 },
+  { html: () => mobile ? `Enemies flash red before they strike: ${icon('roll')} to dodge, hold ${icon('block')} to block` : 'Enemies flash red before they strike: <kbd>Space</kbd> to dodge, hold <kbd>Q</kbd> to block', done: () => tut.defended },
+  { html: () => mobile ? `Tap ${icon('menu')} for your gear, map and quests` : 'Press <kbd>Esc</kbd> for your gear, map and quests', done: () => tut.menu },
 ];
 const tutEl = $('tutorial');
 function updateTutorial(dt: number) {
@@ -2627,7 +2645,7 @@ function updateTutorial(dt: number) {
     tut.doneT += dt;
     if (tut.doneT > 0.9) { tut.step++; tut.doneT = -1; save(); }
   }
-  const html = `<div class="tstep">Tip ${Math.min(tut.step + 1, TUT.length)} of ${TUT.length}</div><div class="ttext">${cur.html()}</div>`;
+  const html = `<div class="tstep tag">Tip ${Math.min(tut.step + 1, TUT.length)} of ${TUT.length}</div><div class="ttext">${cur.html()}</div>`;
   if (tutEl.dataset.k !== `${tut.step}:${tut.doneT >= 0}`) {
     tutEl.dataset.k = `${tut.step}:${tut.doneT >= 0}`;
     tutEl.innerHTML = html;
@@ -2709,6 +2727,7 @@ function updateShowcase(dt: number) {
   else if (heroK.current === '') heroK.play('Idle');
   heroK.update(dt);
   if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
+  if (HERO_X) heroGear.update(hero.root.position.y);
   if (Math.random() < 0.5) sparks.burst(SHOW.x + rand(-3, 3), worldGroundY(SHOW.x, SHOW.z) + rand(0, 1), SHOW.z + rand(-2, 3), '#ff9a3a', 1, 0.4, 0.045, 3, 0, 0.7);
 }
 
@@ -2868,10 +2887,10 @@ function salvage(items: Item[]) {
 type Buff = 'might' | 'iron' | 'wind' | 'fortune';
 const buffs: Record<Buff, number> = { might: 0, iron: 0, wind: 0, fortune: 0 };
 const BUFF_INFO: Record<Buff, { name: string; icon: string; text: string }> = {
-  might: { name: 'Elixir of Might', icon: '⚔️', text: '+25% damage' },
-  iron: { name: 'Ironbark Tonic', icon: '🛡️', text: '+40 armor' },
-  wind: { name: 'Windstep Draught', icon: '💨', text: '+25% move speed' },
-  fortune: { name: 'Fortune Brew', icon: '🍀', text: '+50% gold, +40% better loot' },
+  might: { name: 'Elixir of Might', icon: icon('might'), text: '+25% damage' },
+  iron: { name: 'Ironbark Tonic', icon: icon('iron'), text: '+40 armor' },
+  wind: { name: 'Windstep Draught', icon: icon('wind'), text: '+25% move speed' },
+  fortune: { name: 'Fortune Brew', icon: icon('fortune'), text: '+50% gold, +40% better loot' },
 };
 function tickBuffs(dt: number) {
   for (const k of Object.keys(buffs) as Buff[]) {
@@ -2918,7 +2937,7 @@ const elixir = (k: Buff, price: number, mins: number): Ware => ({
   buy: () => { buffs[k] = Math.max(buffs[k], 0) + mins * 60; sfx.heal(); },
 });
 const gamble = (slot: Slot, price: number, label: string): Ware => ({
-  id: `gamble-${slot}`, name: `Mystery ${label}`, icon: '❔', desc: `A sealed ${label.toLowerCase()}. Could be anything, even legendary.`, price, rarity: 1,
+  id: `gamble-${slot}`, name: `Mystery ${label}`, icon: icon('unknown'), desc: `A sealed ${label.toLowerCase()}. Could be anything, even legendary.`, price, rarity: 1,
   buy: () => {
     if (bag.length >= BAG_MAX) return 'Your bag is full. Sell something first.';
     const it = makeItem(itemLevel() + 1, { slot, find: G.find + 60, minRarity: 1, legendaryBonus: 6 });
@@ -2933,9 +2952,9 @@ const SHOPS: Record<string, ShopDef> = {
     id: 'pip', name: "Pip's Goods", keeper: 'Pip the Merchant', sells: true,
     greet: () => ['Fresh potions! Strange brews! Everything a hero needs!', 'Back again? I just got a new crate in!', 'Selling junk? I buy junk. Pip buys everything.'][Math.floor(Math.random() * 3)],
     wares: () => [
-      { id: 'pot1', name: 'Health Potion', icon: '🧪', desc: 'Heals 50% of your Health. Drink with R.', price: 15, buy: () => { P.potions += 1; } },
-      { id: 'pot3', name: 'Potion Bundle (3)', icon: '🧪', desc: 'Three potions, a little cheaper.', price: 40, buy: () => { P.potions += 3; } },
-      { id: 'key', name: 'Dungeon Key', icon: '🗝️', desc: 'Opens one locked door in any dungeon.', price: 35, buy: () => { P.keys += 1; } },
+      { id: 'pot1', name: 'Health Potion', icon: icon('potion'), desc: 'Heals 50% of your Health. Drink with R.', price: 15, buy: () => { P.potions += 1; } },
+      { id: 'pot3', name: 'Potion Bundle (3)', icon: icon('potion'), desc: 'Three potions, a little cheaper.', price: 40, buy: () => { P.potions += 3; } },
+      { id: 'key', name: 'Dungeon Key', icon: icon('key'), desc: 'Opens one locked door in any dungeon.', price: 35, buy: () => { P.keys += 1; } },
       elixir('might', 60, 3),
       elixir('iron', 50, 3),
       elixir('wind', 40, 3),
@@ -2948,7 +2967,7 @@ const SHOPS: Record<string, ShopDef> = {
     wares: () => {
       const next = SWORDS[P.sword + 1];
       const forge: Ware[] = next ? [{
-        id: 'forge', name: `Forge: ${next.name}`, icon: '⚒️', desc: `Upgrade your sword's core: +${next.atk} Attack (was +${SWORDS[P.sword].atk}).`, price: next.cost, rarity: 2,
+        id: 'forge', name: `Forge: ${next.name}`, icon: icon('forge'), desc: `Upgrade your sword's core: +${next.atk} Attack (was +${SWORDS[P.sword].atk}).`, price: next.cost, rarity: 2,
         buy: () => { P.sword++; setSwordGlow(); sfx.level(); sparks.burst(P.x, P.y + 1.2, P.z, '#ffb347', 40, 5, 0.1, 1, -1, 3); if (stage === 3) setStage(4); },
       }] : [];
       const items = stockOf('bram', () => (['weapon', 'weapon', 'helm', 'armor', 'gloves', 'boots'] as Slot[]).map((slot, i) =>
@@ -3469,7 +3488,7 @@ function updateHUD(dt: number) {
   const prompt = $('prompt');
   if (it) {
     prompt.hidden = false;
-    prompt.innerHTML = `<b>E</b> ${it.label}`;
+    prompt.innerHTML = `<kbd>E</kbd><span>${it.label}</span>`;
   } else prompt.hidden = true;
   $('talkbtn').classList.toggle('ready', !!it || mode === 'dialog');
   slotTalk.classList.toggle('active', !!it);
@@ -3503,7 +3522,7 @@ function updateHUD(dt: number) {
     if (d > 8) {
       const ang = Math.atan2(dx, dz) - (camYaw + Math.PI);
       arrow.hidden = false;
-      arrow.style.transform = `rotate(${-ang}rad)`;
+      arrow.style.setProperty('--qa', `${-ang}rad`);
       $('qdist').textContent = `${Math.round(d)}m`;
     } else arrow.hidden = true;
   } else arrow.hidden = true;
@@ -3578,8 +3597,10 @@ function drawMap(g: CanvasRenderingContext2D, S: number) {
   g.restore();
 }
 
-const skyDay = new THREE.Color('#9fd3f2'), skyDusk = new THREE.Color('#f2a36b'), skyNight = new THREE.Color('#0c1330');
-const tmpC = new THREE.Color();
+// grim look: a cold, low overcast; a dull ember dusk; a blue-black night
+const skyDay = new THREE.Color(HERO_X ? '#7f8791' : '#9fd3f2'), skyDusk = new THREE.Color(HERO_X ? '#a06040' : '#f2a36b'), skyNight = new THREE.Color(HERO_X ? '#0b101c' : '#0c1330');
+const skyTopDay = new THREE.Color(HERO_X ? '#444b56' : '#3a7ed6'), skyTopDusk = new THREE.Color(HERO_X ? '#3c3340' : '#5a5aa0');
+const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
 let night = 0;
 function updateSky(dt: number) {
   dayT = (dayT + dt / DAY_LEN) % 1;
@@ -3613,8 +3634,8 @@ function updateSky(dt: number) {
   }
   skyDome.visible = true;
   grade.uniforms.uVig.value = 0.38;
-  fog.near = mode === 'intro' ? 150 : 55;
-  fog.far = mode === 'intro' ? 460 : 185;
+  fog.near = mode === 'intro' ? (HERO_X ? 90 : 150) : HERO_X ? 24 : 55; // grim look: the fog sits close and heavy
+  fog.far = mode === 'intro' ? (HERO_X ? 330 : 460) : HERO_X ? 112 : 185;
   for (const l of torchLights) l.intensity = 0;
   let elev: number;
   if (dayT < 0.7) elev = Math.sin((dayT / 0.7) * Math.PI);
@@ -3626,7 +3647,7 @@ function updateSky(dt: number) {
   (scene.background as THREE.Color).copy(tmpC);
   scene.fog!.color.copy(tmpC);
   skyMat.uniforms.horizon.value.copy(tmpC);
-  skyMat.uniforms.top.value.set('#06091c').lerp(new THREE.Color('#3a7ed6'), day).lerp(new THREE.Color('#5a5aa0'), dusk * 0.4);
+  skyMat.uniforms.top.value.set(HERO_X ? '#04060c' : '#06091c').lerp(skyTopDay, day).lerp(skyTopDusk, dusk * 0.4);
   scene.environmentIntensity = 0.18 + 0.4 * day;
   const ang = dayT < 0.7 ? (dayT / 0.7) * Math.PI : ((dayT - 0.7) / 0.3) * Math.PI;
   const dir = new THREE.Vector3(Math.cos(ang), Math.max(0.25, Math.abs(Math.sin(ang))), 0.45).normalize();
@@ -3634,13 +3655,24 @@ function updateSky(dt: number) {
   skyMat.uniforms.sunDir.value.set(dir.x * (day > 0.3 ? 1 : -1), dir.y, dir.z);
   skyMat.uniforms.sunColor.value.set(day > 0.3 ? (dusk > 0.3 ? '#ffb070' : '#fff2d0') : '#c8d8ff').multiplyScalar(day > 0.3 ? 1 : 0.35);
   sun.target.position.set(P.x, P.y, P.z);
+  if (HERO_X) {
+    // a weak sun behind cloud, a rust-red last light, a cold moon; the sky light is grey-blue so shadows go cold
+    skyMat.uniforms.sunColor.value.set(day > 0.3 ? (dusk > 0.3 ? '#d9743a' : '#cfc8ba') : '#8fa3cc').multiplyScalar(day > 0.3 ? (dusk > 0.3 ? 0.7 : 0.4) : 0.25);
+    const ember = Math.min(1, dusk * 2.2) * day;
+    sun.intensity = 0.55 + 1.75 * day + ember * 2.2;
+    sun.color.set('#8ea6e6').lerp(tmpC2.set('#efe2cc'), day).lerp(tmpC2.set('#ff8444'), ember * 0.85);
+    hemi.intensity = 0.5 + 0.45 * day;
+    hemi.color.set('#52649a').lerp(tmpC2.set('#aeb9cc'), day).lerp(tmpC2.set('#9a8090'), ember * 0.8);
+    hemi.groundColor.set('#3b352e');
+  } else {
   sun.intensity = 0.3 + 2.4 * day;
   sun.color.set(day > 0.5 ? (dusk > 0.3 ? '#ffc890' : '#fff1d6') : '#9db4ff');
   hemi.intensity = 0.25 + 0.4 * day;
   hemi.color.set(day > 0.5 ? '#d6ecff' : '#4a5a8a');
+  }
   villageLight.intensity = night * 80;
   playerLight.position.set(P.x, P.y + 3, P.z);
-  playerLight.intensity = mode === 'title' ? 0 : night * 10;
+  playerLight.intensity = mode === 'title' ? 0 : HERO_X ? 3.5 + night * 9 : night * 10; // grim look: a faint pool of light keeps the dark hero off the dark ground
   world.setNight(night);
   if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
 }
@@ -4347,11 +4379,11 @@ if (new URLSearchParams(location.search).has('debug')) {
         return { engine, litPct: Math.round((lit / (320 * 200)) * 100), center: at(0.5, 0.5), sky: at(0.5, 0.97), low: at(0.5, 0.1), pixels: Array.from(buf) };
       },
       P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
-      spawnAt, aiReady, beastReady,
+      spawnAt, aiReady, beastReady, toast, floatText,
       cine, step: (ms: number) => loop(last + ms), groundY, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), tierCanvases,attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
-      drops, bag, gear, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
+      drops, bag, gear, heroGear, GEAR_TUNE, setSwordGlow, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
       openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, advance, hitSecrets, get secretTotal() { return SECRET_TOTAL; }, secretCount, LORE, saveData, save, interact, spots, drinkPotion, BAG_MAX, TYPES, zones, gainXp, xpNeed, armorCut, sellPrice, itemPrice, navRoute, setDay: (v: number) => { dayT = v; }, get boulderPosV() { return boulderPos; }, get FOUNTAINV() { return FOUNTAIN; }, QUESTS, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },
   });

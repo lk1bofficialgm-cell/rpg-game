@@ -40,13 +40,13 @@ interface Look {
 const LOOKS: Record<number, Look> = {
   // 1: oiled dark iron. Cold grey-blue steel, only a breath of rust left, the scarf gone dull.
   1: {
-    plate: ramp([[0, 6, 9, 15], [0.16, 24, 33, 48], [0.32, 52, 70, 94], [0.52, 92, 116, 146], [0.72, 144, 168, 194], [1, 214, 228, 240]]),
+    plate: ramp([[0, 5, 8, 13], [0.2, 18, 25, 36], [0.45, 40, 54, 72], [0.7, 72, 92, 116], [0.9, 108, 130, 152], [1, 156, 176, 194]]),
     cloth: ramp([[0, 10, 9, 12], [0.35, 50, 40, 46], [0.7, 96, 76, 78], [1, 140, 116, 112]]),
     rust: 0.3, ember: false,
   },
   // 2: blackened steel, every edge picked out in bone white, the cloth a deep wet crimson.
   2: {
-    plate: ramp([[0, 3, 3, 5], [0.2, 13, 13, 18], [0.36, 26, 26, 34], [0.46, 44, 42, 50], [0.56, 150, 138, 118], [0.7, 216, 204, 176], [1, 244, 236, 214]]),
+    plate: ramp([[0, 3, 3, 5], [0.3, 15, 15, 21], [0.55, 32, 31, 40], [0.7, 52, 49, 58], [0.82, 104, 95, 84], [0.92, 164, 151, 128], [1, 206, 194, 168]]),
     cloth: ramp([[0, 20, 2, 6], [0.3, 110, 6, 18], [0.6, 186, 20, 30], [1, 232, 78, 66]]),
     rust: 0, ember: false,
   },
@@ -212,20 +212,20 @@ export function paintTier(inner: THREE.Object3D, tier: number): void {
       if (look.ember) {
         const x = pos[j * 3], y = pos[j * 3 + 1], z = pos[j * 3 + 2];
         // where the armour runs hot: big soft patches, more of them low down where the plate drags through the coals
-        const heat = sstep(0.4, 0.66, vnoise(x * 3.4 + 7.1, y * 3.4 + 1.3, z * 3.4 + 4.7) * 0.75 + vnoise(x * 8 + 2.2, y * 8 + 9.1, z * 8) * 0.25 + 0.1 * (1 - sstep(0.15, 0.55, y)));
+        const heat = sstep(0.4, 0.66, vnoise(x * 3.4 + 7.1, y * 3.4 + 1.3, z * 3.4 + 4.7) * 0.75 + vnoise(x * 8 + 2.2, y * 8 + 9.1, z * 8) * 0.25 + 0.04 * (1 - sstep(0.15, 0.55, y)));
         const wx = x + (vnoise(x * 30, y * 30, z * 30) - 0.5) * 0.02, wz = z + (vnoise(x * 30 + 50, y * 30, z * 30) - 0.5) * 0.02;
         const d = cracks(wx * 11, y * 11 + 3.3, wz * 11);
         const line = 1 - sstep(0.02, 0.05 + 0.1 * heat, d);
         const halo = (1 - sstep(0, 0.5, d)) * heat;
-        const edge = sstep(0.42, 0.75, (lum - 0.08) / 0.5); // the painted plate edges catch the heat too
-        e = Math.min(1, Math.max(line * (0.3 + 0.7 * heat), halo * 0.45) + edge * (0.25 + 0.6 * heat));
+        const edge = sstep(0.42, 0.75, (lum - 0.08) / 0.5) * (0.3 + 0.7 * sstep(0.08, 0.3, y)); // the painted plate edges catch the heat too
+        e = Math.min(1, Math.max(line * (0.3 + 0.7 * heat), halo * 0.45) + edge * (0.12 + 0.5 * heat));
       }
       const cr = look.cloth[tc], cg = look.cloth[tc + 1], cb = look.cloth[tc + 2];
       // armour everywhere but the head; scarf-red texels become cloth wherever they are
       let nr = pr + (r - pr) * prot, ng = pg + (g - pg) * prot, nb = pb + (b - pb) * prot;
       nr += (cr - nr) * cloth; ng += (cg - ng) * cloth; nb += (cb - nb) * cloth;
       if (glow && half) {
-        e *= (1 - prot) * (1 - cloth * 0.65);
+        e *= (1 - prot) * (1 - cloth * 0.65) * (0.4 + 0.6 * sstep(0.05, 0.24, pos[j * 3 + 1])); // boots stay dim: they bloom into the ground otherwise
         const te = Math.round(255 * e) * 3, a = Math.min(1, e * 1.5);
         const er = EMBER[te], eg = EMBER[te + 1], eb = EMBER[te + 2];
         nr += (er - nr) * a * 0.9; ng += (eg - ng) * a * 0.9; nb += (eb - nb) * a * 0.9;
