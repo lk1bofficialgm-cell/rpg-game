@@ -51,16 +51,16 @@
 
       <!-- Action bar (keyboard and mouse) -->
       <div id="actionbar">
-        <button tabindex="-1" class="slot" data-act="attack" title="Attack"><span data-ico="attack"></span><kbd>J</kbd></button>
-        <button tabindex="-1" class="slot" id="blockslot" title="Block (hold)"><span data-ico="block"></span><kbd>Q</kbd></button>
-        <button tabindex="-1" class="slot" data-act="roll" id="slot-roll" title="Dodge"><span data-ico="roll"></span><kbd>Spc</kbd><i class="cd"></i></button>
-        <button tabindex="-1" class="slot gap" data-act="fire" id="slot-fire" title="Fireball (12 MP)"><span data-ico="fire"></span><kbd>F</kbd><i class="cd"></i></button>
-        <button tabindex="-1" class="slot" data-act="potion" id="slot-potion" title="Drink a potion"><span data-ico="potion"></span><kbd>R</kbd><em id="potslot">0</em></button>
-        <button tabindex="-1" class="slot skill gap" data-act="whirl" id="slot-whirl" title="Whirlwind (15 MP)"><span data-ico="whirl"></span><kbd>2</kbd><i class="cd"></i></button>
-        <button tabindex="-1" class="slot skill" data-act="cry" id="slot-cry" title="War cry: +30% damage and armor for 8s"><span data-ico="cry"></span><kbd>3</kbd><i class="cd"></i></button>
-        <button tabindex="-1" class="slot skill" data-act="charge" id="slot-charge" title="Charge (10 MP)"><span data-ico="charge"></span><kbd>4</kbd><i class="cd"></i></button>
-        <button tabindex="-1" class="slot gap" data-act="talk" id="slot-talk" title="Talk or open"><span data-ico="talk"></span><kbd>E</kbd></button>
-        <button tabindex="-1" class="slot" id="slot-bag" title="Open your bag (I)"><span data-ico="bag"></span><kbd>I</kbd><b class="bagdot" hidden></b></button>
+        <button tabindex="-1" class="slot" data-act="attack" data-key="attack" title="Attack"><span data-ico="attack"></span><i class="mcap l" aria-hidden="true"></i><kbd>Z</kbd></button>
+        <button tabindex="-1" class="slot" id="blockslot" data-key="block" title="Block (hold)"><span data-ico="block"></span><i class="mcap r" aria-hidden="true"></i><kbd>X</kbd></button>
+        <button tabindex="-1" class="slot" data-act="roll" id="slot-roll" data-key="dodge" title="Dodge"><span data-ico="roll"></span><kbd>Spc</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot gap" data-act="fire" id="slot-fire" data-key="skill1" title="Fireball (12 MP)"><span data-ico="fire"></span><kbd>1</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot skill" data-act="whirl" id="slot-whirl" data-key="skill2" title="Whirlwind (15 MP)"><span data-ico="whirl"></span><kbd>2</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot skill" data-act="cry" id="slot-cry" data-key="skill3" title="War cry: +30% damage and armor for 8s"><span data-ico="cry"></span><kbd>3</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot skill" data-act="charge" id="slot-charge" data-key="skill4" title="Charge (10 MP)"><span data-ico="charge"></span><kbd>4</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot gap" data-act="potion" id="slot-potion" data-key="potion" title="Drink a potion"><span data-ico="potion"></span><kbd>Q</kbd><em id="potslot">0</em></button>
+        <button tabindex="-1" class="slot" data-act="talk" id="slot-talk" data-key="interact" title="Talk or open"><span data-ico="talk"></span><kbd>E</kbd></button>
+        <button tabindex="-1" class="slot" id="slot-bag" data-key="bag" title="Bag and gear"><span data-ico="bag"></span><kbd>B</kbd><b class="bagdot" hidden></b></button>
       </div>
       <div id="xpwrap"><abbr title="Experience">XP</abbr><div class="bar xp" id="xp"><i></i></div><span id="xpt"></span></div>
 
@@ -81,19 +81,21 @@
       <div id="prompt" hidden></div>
       <div id="toast"></div>
 
+      <!-- Touch: left thumb floats a stick; right thumb has attack in the corner, dodge and block on an arc round it,
+           the four skills on a second arc, the potion apart, and talk only when something is near -->
       <div id="touch">
         <div id="stickzone" aria-hidden="true"></div>
         <div id="stick"><div id="knob"></div></div>
         <div class="acts">
-          <button tabindex="-1" data-act="attack" class="big" aria-label="Attack"><span data-ico="attack"></span></button>
-          <button tabindex="-1" data-act="roll" aria-label="Dodge"><span data-ico="roll"></span></button>
-          <button tabindex="-1" data-act="fire" aria-label="Fireball"><span data-ico="fire"></span></button>
-          <button tabindex="-1" data-act="potion" aria-label="Drink a potion"><span data-ico="potion"></span><em id="potbadge">0</em></button>
+          <button tabindex="-1" data-act="attack" class="big" aria-label="Attack (hold to keep swinging)"><span data-ico="attack"></span></button>
+          <button tabindex="-1" data-act="roll" class="mid" aria-label="Dodge"><span data-ico="roll"></span><i class="cd"></i></button>
+          <button tabindex="-1" id="blockbtn" class="mid" aria-label="Block (hold)"><span data-ico="block"></span></button>
+          <button tabindex="-1" data-act="fire" class="skill s1" aria-label="Fireball"><span data-ico="fire"></span><i class="cd"></i></button>
+          <button tabindex="-1" data-act="whirl" class="skill s2" aria-label="Whirlwind"><span data-ico="whirl"></span><i class="cd"></i></button>
+          <button tabindex="-1" data-act="cry" class="skill s3" aria-label="War cry"><span data-ico="cry"></span><i class="cd"></i></button>
+          <button tabindex="-1" data-act="charge" class="skill s4" aria-label="Charge"><span data-ico="charge"></span><i class="cd"></i></button>
           <button tabindex="-1" data-act="talk" id="talkbtn" aria-label="Talk"><span data-ico="talk"></span></button>
-          <button tabindex="-1" data-act="whirl" class="skill" aria-label="Whirlwind"><span data-ico="whirl"></span><i class="cd"></i></button>
-          <button tabindex="-1" data-act="cry" class="skill" aria-label="War cry"><span data-ico="cry"></span><i class="cd"></i></button>
-          <button tabindex="-1" data-act="charge" class="skill" aria-label="Charge"><span data-ico="charge"></span><i class="cd"></i></button>
-          <button tabindex="-1" id="blockbtn" aria-label="Block (hold)"><span data-ico="block"></span></button>
+          <button tabindex="-1" data-act="potion" class="pot" aria-label="Drink a potion"><span data-ico="potion"></span><em id="potbadge">0</em></button>
         </div>
       </div>
     </div>

@@ -165,7 +165,10 @@ function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 
 
 export interface World {
   update(t: number): void;
-  setNight(n: number): void;
+  /** n: 0 day .. 1 night; fog: the current fog colour (the low mist takes its tint from it). */
+  setNight(n: number, fog?: THREE.Color): void;
+  /** Grim look: a warm light pool on the ground (a lantern or fire set down outside world.ts). */
+  addPool(x: number, z: number, r: number): void;
   setSeeThrough(hero: THREE.Vector3, cam: THREE.Vector3): void;
   minimap: HTMLCanvasElement;
 }
@@ -547,7 +550,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   // ---------- Bridge ----------
   const wood = std(pick('#4f4236', '#8b5e34')), darkWood = std(pick('#2b221b', '#5e3d20'));
   // (grim look: the plank bridge is built below, once the shared village materials exist)
-  else mesh(new THREE.BoxGeometry(BRIDGE.x1 - BRIDGE.x0 + 0.4, 0.3, BRIDGE.z1 - BRIDGE.z0), wood, 0, BRIDGE.y - 0.15, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
+  if (!GRIM) mesh(new THREE.BoxGeometry(BRIDGE.x1 - BRIDGE.x0 + 0.4, 0.3, BRIDGE.z1 - BRIDGE.z0), wood, 0, BRIDGE.y - 0.15, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
   for (let z = BRIDGE.z0 + 0.5; z < BRIDGE.z1 && !GRIM; z += 2.4) {
     for (const x of [BRIDGE.x0 - 0.1, BRIDGE.x1 + 0.1]) {
       mesh(new THREE.BoxGeometry(0.2, 1.2, 0.2), darkWood, x, BRIDGE.y + 0.4, z, scene);
@@ -871,6 +874,245 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   ring.position.set(ARENA.x, 0.43, ARENA.z);
   scene.add(ring);
 
+  // ---------- Grim look: worn stone, puddles, light pools, mist, ash and a landmark silhouette in every area ----------
+  const glow = { pools: null as THREE.InstancedMesh | null, mist: null as THREE.MeshBasicMaterial | null, nPools: 0 };
+  const poolAt: Array<[number, number, number]> = [];
+  if (GRIM) {
+    bridgeGrim();
+    const LM = batch(); // every landmark shape below is baked into a handful of meshes (one per material)
+    const bone = std('#a89f8b'), mudM = std('#2e2924');
+    const okGround = (x: number, z: number) => { const h = height(x, z); return h > WATER_Y + 0.1 && h < 2.6; };
+    // worn flagstones: around the well, before the stall and the forge, on every doorstep, and over the boss arena
+    const slabs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.1, 1), std('#ffffff', { roughness: 0.9 }), 900);
+    slabs.receiveShadow = true; slabs.count = 0;
+    const slab = (x: number, z: number, w: number, d: number, y: number, cA: string, cB: string) => {
+      Q.setFromEuler(E.set((lr() - 0.5) * 0.03, (lr() - 0.5) * 0.35, (lr() - 0.5) * 0.03));
+      M.compose(V.set(x, y + 0.01 + lr() * 0.025, z), Q, S.set(w, 1, d));
+      slabs.setMatrixAt(slabs.count, M);
+      slabs.setColorAt(slabs.count, new THREE.Color(cA).lerp(new THREE.Color(cB), lr()));
+      slabs.count++;
+    };
+    for (let r = 1.9; r < 6.2; r += 0.95) {
+      const n = Math.round((r * Math.PI * 2) / 1.0);
+      for (let i = 0; i < n; i++) {
+        if (lr() < (r - 2.2) / 5) continue; // the paving wears away toward the edge
+        const a = (i / n) * Math.PI * 2 + r;
+        slab(VILLAGE.x + Math.cos(a) * r, VILLAGE.z + Math.sin(a) * r, 0.6 + lr() * 0.45, 0.6 + lr() * 0.4, 0.2, '#4e4a44', '#69645b');
+      }
+    }
+    for (const [sx, sz, w, d] of [[-6.5, 83.6, 4.4, 1.8], [7.2, 85.3, 4.4, 1.8]] as Array<[number, number, number, number]>)
+      for (let i = -w / 2; i < w / 2; i += 0.95) for (let j = -d / 2; j < d / 2; j += 0.95) if (lr() > 0.18) slab(sx + i + 0.45, sz + j + 0.45, 0.82, 0.82, 0.2, '#504c46', '#706a60');
+    for (const [hx, hz, s] of [[-12, 66, 1], [12, 66, 1], [-12, 90, -1], [12, 90, -1]]) for (let k = 0; k < 4; k++) if (k < 2 || lr() > 0.35) slab(hx + (lr() - 0.5) * 0.4, hz + s * (2.8 + k * 0.95), 1.1 - k * 0.1, 0.8, 0.2, '#4f4b45', '#6c675e');
+    for (let x = -ARENA.r; x <= ARENA.r; x += 1.85) for (let z = -ARENA.r; z <= ARENA.r; z += 1.85) {
+      const d = Math.hypot(x, z);
+      if (d > ARENA.r - 3 || (d > 13.2 && d < 15.2) || lr() < 0.1) continue; // keep the rune ring clear; some slabs are gone
+      slab(ARENA.x + x + (lr() - 0.5) * 0.15, ARENA.z + z + (lr() - 0.5) * 0.15, 1.72, 1.72, 0.4, '#4d4c4a', '#69675f');
+    }
+    scene.add(slabs);
+
+    // puddles: small dark mirrors in the ruts of the roads and the village square
+    const puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#333b42', roughness: 0.14, metalness: 0.1, envMapIntensity: 1.1, polygonOffset: true, polygonOffsetFactor: -2 }), 60);
+    puddles.receiveShadow = true; puddles.count = 0;
+    for (let i = 0; i < 600 && puddles.count < 60; i++) {
+      const village = i % 3 === 0;
+      let x: number, z: number;
+      if (village) { const a = lr() * Math.PI * 2, r = 6 + lr() * 9; x = VILLAGE.x + Math.cos(a) * r; z = VILLAGE.z + Math.sin(a) * r; }
+      else { z = -70 + lr() * 136; x = pathX(z) + (lr() - 0.5) * 2.6; }
+      const h = height(x, z);
+      if (h < WATER_Y + 0.4 || onBridge(x, z) || Math.abs(z - riverZ(x)) < 9) continue;
+      put(puddles, x, h + 0.03, z, 0.3 + lr() * 0.55, 1, 0.2 + lr() * 0.3, lr() * 6);
+    }
+    scene.add(puddles);
+
+    // a graveyard of leaning markers around the Mossy Crypt's mouth (the entrance stands near (-58, 50) and faces the village)
+    const grave = (x: number, z: number, kind: number) => {
+      const y = height(x, z), ry = lr() * 0.8 - 0.4, lean = (lr() - 0.5) * 0.5, lean2 = (lr() - 0.5) * 0.3;
+      LM.box(1.0, 0.22, 1.9, mudM, x, y + 0.05, z + 0.9, 0, ry, 0); // the grave mound
+      if (kind === 0) { LM.box(0.7, 1.05, 0.16, lr() < 0.5 ? G.stone : G.stoneDark, x, y + 0.45, z, lean, ry, lean2); LM.box(0.5, 0.18, 0.18, G.stoneDark, x, y + 1.0, z, lean, ry, lean2); }
+      else if (kind === 1) { LM.box(0.13, 1.45, 0.13, G.beam, x, y + 0.6, z, lean, ry, lean2); LM.box(0.75, 0.12, 0.12, G.beam, x, y + 0.95, z, lean, ry, lean2); }
+      else LM.add(new THREE.CylinderGeometry(0.35, 0.42, 0.9, 5), G.stoneDark, x, y + 0.4, z, lean, ry, lean2);
+    };
+    for (let i = 0, n = 0; i < 200 && n < 16; i++) {
+      const a = lr() * Math.PI * 2, r = 5 + lr() * 8;
+      const x = -58 + Math.cos(a) * r, z = 50 + Math.sin(a) * r;
+      if (Math.cos(a - 1.12) > 0.55 || !okGround(x, z)) continue; // leave the way in (toward the village) open
+      grave(x, z, n % 3); addCircle(x, z, 0.45); n++;
+    }
+    // a sagging graveyard wall and a crooked lych post
+    for (let i = 0; i < 9; i++) {
+      const a = 2.3 + i * 0.22, x = -58 + Math.cos(a) * 14, z = 50 + Math.sin(a) * 14;
+      if (!okGround(x, z) || i === 4) continue;
+      const hgt = 0.5 + lr() * 0.7;
+      LM.box(0.55, hgt, 3.0, i % 2 ? G.stone : G.stoneDark, x, height(x, z) + hgt / 2, z, (lr() - 0.5) * 0.1, -a, 0);
+      addCircle(x, z, 1.2);
+    }
+
+    // the road: a broken cart in the ditch, wayside crosses, and an iron gibbet past the bridge
+    const cart = (x: number, z: number, ry: number) => {
+      const y = height(x, z);
+      const c = Math.cos(ry), s = Math.sin(ry), at = (lx: number, lz: number): [number, number] => [x + lx * c + lz * s, z - lx * s + lz * c];
+      let [px, pz] = at(0, 0);
+      LM.box(2.4, 0.16, 1.3, G.plank, px, y + 0.55, pz, 0.05, ry, 0.22);
+      for (const sd of [-1, 1]) { [px, pz] = at(0, sd * 0.62); LM.box(2.4, 0.45, 0.1, G.plankDark, px, y + 0.8, pz, 0.05, ry, 0.22); }
+      [px, pz] = at(-0.5, 0.75); LM.add(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 8).rotateX(Math.PI / 2), G.beam, px, y + 0.55, pz, 0, ry, 0);
+      [px, pz] = at(0.9, -0.9); LM.add(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 8), G.beam, px, y + 0.07, pz, 0, ry, 0); // the broken wheel lies flat
+      [px, pz] = at(2.1, 0); LM.box(1.9, 0.1, 0.1, G.beam, px, y + 0.15, pz, 0, ry, 0.1);
+      LM.box(0.7, 0.5, 0.6, G.canvas, px - 1.6 * c, y + 0.85, pz + 1.6 * s, 0, ry + 0.4, 0.2);
+      addCircle(x, z, 1.4);
+    };
+    cart(pathX(42) - 5.2, 42, 0.5);
+    cart(pathX(-24) + 5.5, -24, 2.4);
+    for (const [z, side] of [[48, 1], [50.5, 1], [-50, -1]] as Array<[number, number]>) {
+      const x = pathX(z) + side * 4.2, y = height(x, z), lean = (lr() - 0.5) * 0.4;
+      LM.box(0.14, 1.6, 0.14, G.beam, x, y + 0.7, z, lean, 0, lean * 0.5); LM.box(0.8, 0.12, 0.12, G.beam, x, y + 1.05, z, lean, 0, lean * 0.5);
+      LM.add(new THREE.DodecahedronGeometry(0.35, 0), G.stoneDark, x + 0.3, y + 0.15, z + 0.2);
+    }
+    {
+      const z = 4, x = pathX(z) + 4.6, y = height(x, z);
+      LM.box(0.3, 5.2, 0.3, G.beam, x, y + 2.5, z); LM.box(1.9, 0.24, 0.24, G.beam, x - 0.85, y + 4.9, z); LM.box(0.14, 1.2, 0.14, G.beam, x - 0.4, y + 4.4, z, 0, 0, 0.8);
+      LM.box(0.04, 0.9, 0.04, G.iron, x - 1.6, y + 4.4, z);
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; LM.box(0.05, 1.5, 0.05, G.iron, x - 1.6 + Math.cos(a) * 0.38, y + 3.15, z + Math.sin(a) * 0.38); }
+      for (const yy of [2.4, 3.9]) LM.add(new THREE.TorusGeometry(0.38, 0.04, 4, 10).rotateX(Math.PI / 2), G.iron, x - 1.6, y + yy, z);
+      LM.add(new THREE.IcosahedronGeometry(0.16, 0), bone, x - 1.55, y + 2.6, z + 0.05);
+      addCircle(x, z, 0.4);
+    }
+
+    // the meadows: a ruined field wall and a scarecrow at the edge of each slime field
+    for (const [mx, mz, a0] of [[-34, 46, 3.6], [34, 48, 5.6]]) {
+      for (let i = 0; i < 10; i++) {
+        const a = a0 + i * 0.13, x = mx + Math.cos(a) * 15, z = mz + Math.sin(a) * 15;
+        if (!okGround(x, z) || (i > 3 && i < 6)) continue;
+        const hgt = 0.35 + lr() * (i % 3 === 0 ? 1.3 : 0.6), y = height(x, z);
+        LM.box(0.7, hgt, 1.85, i % 2 ? G.stone : G.stoneDark, x, y + hgt / 2 - 0.05, z, (lr() - 0.5) * 0.08, -a, (lr() - 0.5) * 0.08);
+        if (lr() < 0.5) LM.add(new THREE.DodecahedronGeometry(0.3, 0), G.stoneDark, x + (lr() - 0.5) * 2, y + 0.1, z + (lr() - 0.5) * 2);
+        addCircle(x, z, 0.9);
+      }
+      const sx = mx + Math.cos(a0 + 0.65) * 11, sz = mz + Math.sin(a0 + 0.65) * 11, y = height(sx, sz);
+      LM.box(0.13, 2.9, 0.13, G.beam, sx, y + 1.35, sz, 0.12, 0, 0.1);
+      LM.box(1.8, 0.11, 0.11, G.beam, sx + 0.18, y + 2.2, sz - 0.25, 0.12, 0.3, 0.1);
+      LM.add(new THREE.IcosahedronGeometry(0.3, 0), G.canvas, sx + 0.27, y + 2.75, sz - 0.33);
+      LM.box(0.8, 1.1, 0.25, G.oxblood, sx + 0.18, y + 1.75, sz - 0.25, 0.12, 0.3, 0.1);
+      LM.box(0.3, 0.9, 0.08, G.canvas, sx + 0.95, y + 1.8, sz - 0.05, 0.1, 0.3, 0.3);
+      addCircle(sx, sz, 0.3);
+    }
+
+    // the spider woods: pale egg sacs, bones and torn webs between the trees
+    const webTex = (() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+      const x = cv.getContext('2d')!; x.strokeStyle = 'rgba(225,225,215,0.9)'; x.lineWidth = 1.4;
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + Math.cos(a) * 64, 64 + Math.sin(a) * 64); x.stroke(); }
+      for (let r = 8; r < 62; r += 7) { x.beginPath(); for (let i = 0; i <= 9; i++) { const a = (i / 9) * Math.PI * 2, rr = r * (0.9 + ((i * 7) % 3) * 0.06); i ? x.lineTo(64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr) : x.moveTo(64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); } x.stroke(); }
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    const webMat = new THREE.MeshBasicMaterial({ map: webTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, color: '#8d8c86' });
+    const sacMat = std('#9a9584', { roughness: 0.5 });
+    for (const [wx, wz] of [[-62, -4], [62, 30]]) {
+      for (let k = 0; k < 7; k++) {
+        const a = lr() * Math.PI * 2, r = 4 + lr() * 8, x = wx + Math.cos(a) * r, z = wz + Math.sin(a) * r;
+        if (!okGround(x, z)) continue;
+        const y = height(x, z);
+        for (let j = 0; j < 4; j++) LM.add(new THREE.IcosahedronGeometry(0.22 + lr() * 0.22, 0), sacMat, x + (lr() - 0.5) * 1.2, y + 0.18, z + (lr() - 0.5) * 1.2);
+        if (k % 2) { LM.box(0.7, 0.08, 0.08, bone, x + 1.2, y + 0.05, z, 0, lr() * 3, 0); LM.add(new THREE.IcosahedronGeometry(0.15, 0), bone, x + 1.5, y + 0.12, z + 0.3); }
+      }
+      for (let k = 0; k < 4; k++) {
+        const a = lr() * Math.PI * 2, r = 9 + lr() * 4, x = wx + Math.cos(a) * r, z = wz + Math.sin(a) * r;
+        if (!okGround(x, z)) continue;
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), webMat);
+        w.position.set(x, height(x, z) + 2.1, z); w.rotation.set((lr() - 0.5) * 0.4, a + Math.PI / 2, (lr() - 0.5) * 0.4);
+        scene.add(w);
+      }
+    }
+
+    // the war camp (Malgrath's camp centre is about (-78, 58), see MALGRATH_CAMP in main.ts): skulls on pikes around it
+    for (let i = 0; i < 7; i++) {
+      const a = 0.4 + i * 0.75, x = -78 + Math.cos(a) * 11, z = 58 + Math.sin(a) * 11;
+      if (!okGround(x, z)) continue;
+      const y = height(x, z), lean = (lr() - 0.5) * 0.3;
+      LM.box(0.11, 2.8, 0.11, G.beam, x, y + 1.3, z, lean, 0, lean);
+      LM.add(new THREE.IcosahedronGeometry(0.2, 0), bone, x + Math.sin(lean) * 1.3, y + 2.75, z - Math.sin(lean) * 1.3);
+      addCircle(x, z, 0.25);
+    }
+
+    // a fallen pillar in the arena, and the lanterns at both ends of the bridge
+    LM.box(1.2, 1.0, 4.4, std('#3d3c42'), ARENA.x - 11, 0.85, ARENA.z - 6, 0.1, 0.7, 1.5);
+    for (const [lx, lz] of [[3.2, 9.6], [-3.2, 30.4]]) {
+      const y = height(lx, lz);
+      LM.box(0.16, 2.6, 0.16, G.beam, lx, y + 1.3, lz);
+      LM.box(0.6, 0.1, 0.1, G.beam, lx - Math.sign(lx) * 0.25, y + 2.55, lz);
+      LM.box(0.34, 0.4, 0.34, lampMat, lx - Math.sign(lx) * 0.5, y + 2.2, lz);
+      LM.add(new THREE.ConeGeometry(0.34, 0.26, 4).rotateY(Math.PI / 4), G.iron, lx - Math.sign(lx) * 0.5, y + 2.52, lz);
+      addCircle(lx, lz, 0.25);
+      poolAt.push([lx - Math.sign(lx) * 0.5, lz, 3.6]);
+    }
+    LM.build(scene);
+
+    // reeds along the dark river banks
+    const reeds = new THREE.InstancedMesh(tuftGeo, windy(std('#ffffff', { roughness: 1, vertexColors: true }), 0.18), 900);
+    reeds.count = 0;
+    for (let i = 0; i < 20000 && reeds.count < 900; i++) {
+      const x = (lr() - 0.5) * 200, z = riverZ(x) + (lr() - 0.5) * 16, h = height(x, z);
+      if (h < WATER_Y - 0.15 || h > WATER_Y + 0.7 || onBridge(x, z) || Math.abs(x) < 3.5) continue;
+      for (let k = 0; k < 3; k++) put(reeds, x + (lr() - 0.5) * 0.5, h - 0.1, z + (lr() - 0.5) * 0.5, 0.9, 1.6 + lr() * 1.2, 0.9, lr() * 6, new THREE.Color().setHSL(0.13 + lr() * 0.05, 0.2, 0.05 + lr() * 0.05));
+    }
+    scene.add(reeds);
+
+    // warm light pools under every lantern and window: flat additive glows on the ground (no real lights, no extra pass)
+    for (const [lx, lz] of lamps) poolAt.push([lx, lz, 3.4]);
+    for (const [hx, hz, fs] of [[-12, 66, 1], [12, 66, 1], [-12, 90, -1], [12, 90, -1]]) {
+      for (const sx of [-1, 1]) { poolAt.push([hx + sx * 1.62 * fs, hz + 3.1 * fs, 1.9]); poolAt.push([hx + sx * 3.4, hz + 0.2 * fs, 1.6]); }
+    }
+    poolAt.push([7 + 1.4, 83.5 + 1.6, 3.2]); // the forge mouth
+    const pc = document.createElement('canvas'); pc.width = pc.height = 64;
+    const px = pc.getContext('2d')!, gr = px.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    px.fillStyle = gr; px.fillRect(0, 0, 64, 64);
+    const poolTex = new THREE.CanvasTexture(pc);
+    glow.pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: poolTex, color: '#ff8a3a', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4 }), 48);
+    glow.pools.count = 0; glow.pools.renderOrder = 2;
+    scene.add(glow.pools);
+
+    // low mist lying on the river and in the hollows
+    const mc = document.createElement('canvas'); mc.width = mc.height = 64;
+    const mx2 = mc.getContext('2d')!, mg = mx2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    mg.addColorStop(0, 'rgba(255,255,255,0.9)'); mg.addColorStop(0.5, 'rgba(255,255,255,0.45)'); mg.addColorStop(1, 'rgba(255,255,255,0)');
+    mx2.fillStyle = mg; mx2.fillRect(0, 0, 64, 64);
+    glow.mist = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(mc), color: '#8a8f94', transparent: true, opacity: 0.3, depthWrite: false });
+    const mist = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), glow.mist, 40);
+    mist.count = 0; mist.renderOrder = 1;
+    for (let x = -100; x <= 100; x += 9) if (Math.abs(x) > 7) put(mist, x + (lr() - 0.5) * 4, WATER_Y + 0.5, riverZ(x) + (lr() - 0.5) * 3, 11 + lr() * 6, 1, 7 + lr() * 3, lr() * 0.4);
+    for (let i = 0; i < 4000 && mist.count < 40; i++) {
+      const x = (lr() - 0.5) * 200, z = (lr() - 0.5) * 200, h = height(x, z);
+      if (h > -0.1 || h < WATER_Y + 0.2 || Math.abs(z - riverZ(x)) < 10 || Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 26) continue;
+      put(mist, x, h + 0.6, z, 9 + lr() * 6, 1, 9 + lr() * 6, lr() * 6);
+    }
+    scene.add(mist);
+
+    // drifting ash around the hero: one point cloud, moved entirely in the vertex shader
+    const AN = matchMedia('(pointer: coarse)').matches ? 220 : 380, ap = new Float32Array(AN * 3);
+    for (let i = 0; i < AN * 3; i++) ap[i] = lr();
+    const ashGeo = new THREE.BufferGeometry(); ashGeo.setAttribute('position', new THREE.BufferAttribute(ap, 3));
+    const ashMat = new THREE.PointsMaterial({ color: '#a7a29a', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.55, depthWrite: false });
+    ashMat.onBeforeCompile = (s) => {
+      s.uniforms.uTime = timeU; s.uniforms.uSeeP = seeP;
+      s.vertexShader = 'uniform float uTime;\nuniform vec3 uSeeP;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 box = vec3(44.0, 14.0, 44.0);
+        vec3 q = position * box + vec3(uTime * 0.9, -uTime * 0.55, uTime * 0.35) + vec3(sin(uTime * 0.7 + position.y * 20.0) * 0.6, 0.0, cos(uTime * 0.5 + position.x * 20.0) * 0.6);
+        transformed = mod(q - uSeeP, box) + uSeeP - box * vec3(0.5, 0.0, 0.5) - vec3(0.0, 1.0, 0.0);`);
+    };
+    const ashPts = new THREE.Points(ashGeo, ashMat);
+    ashPts.frustumCulled = false;
+    scene.add(ashPts);
+  }
+  const tmpMist = new THREE.Color();
+  const addPool = (x: number, z: number, r: number) => {
+    const p = glow.pools;
+    if (!p || p.count >= 48) return;
+    put(p, x, height(x, z) + 0.12, z, r, 1, r, 0);
+  };
+  for (const [x, z, r] of poolAt) addPool(x, z, r);
+
   // ---------- Clouds ----------
   const clouds = new THREE.Group();
   const cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, transparent: true, opacity: pick(0.8, 0.9) });
@@ -946,12 +1188,16 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
       seeP.value.copy(hero);
       seeC.value.copy(cam);
     },
-    setNight(n: number) {
+    addPool,
+    setNight(n: number, fog?: THREE.Color) {
       // grim look: windows and lanterns burn all day in the gloom (the only warm colour in the village)
       windowMat.emissiveIntensity = pick(0.75, 0.1) + n * pick(1.5, 1.6);
       lampMat.emissiveIntensity = pick(1.1, 0.2) + n * pick(2.2, 2.5);
       starMat.opacity = n * pick(0.4, 1);
       cloudMat.color.copy(cloudDay).multiplyScalar(1 - n * pick(0.75, 0.65));
+      glintU.value = 0.3 - n * 0.18;
+      if (glow.pools) (glow.pools.material as THREE.MeshBasicMaterial).opacity = 0.12 + n * 0.42;
+      if (glow.mist) { if (fog) glow.mist.color.copy(fog).lerp(tmpMist.set('#c9ccd0'), 0.35 * (1 - n)); glow.mist.opacity = 0.32 - n * 0.12; }
     },
   };
 }

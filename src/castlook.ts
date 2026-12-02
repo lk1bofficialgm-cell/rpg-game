@@ -446,3 +446,27 @@ export function grimCast(inner: THREE.Object3D, name: string): void {
     mt.needsUpdate = true;
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------
+/**
+ * The Stone Warden is still the old hand-built golem (stacked dodecahedra). It cannot be made good without a new model,
+ * but it can stop being pale pink-grey on the new ground: soot-dark basalt with rust bleeding out of the cracks,
+ * near-black moss, no shine, and its ember core left glowing. Pass the model `warden()` returns; returns it.
+ */
+export function grimWarden<M extends { mats: THREE.Material[] }>(m: M): M {
+  for (const mat of m.mats) {
+    const mt = mat as THREE.MeshStandardMaterial;
+    if (!mt.isMeshStandardMaterial) continue;
+    mt.metalness = 0; mt.roughness = 0.95;
+    if (mt.emissiveIntensity > 0.5 && mt.emissive.r > 0.3) continue; // the ember core and eyes keep burning
+    const c = mt.color, l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+    if (c.g > c.r * 1.2) c.set('#1f2418'); // moss → near-black olive
+    else c.setRGB(0.05 + l * 0.12, 0.042 + l * 0.09, 0.036 + l * 0.07); // stone → basalt, warm soot
+    mt.emissive.copy(c).multiplyScalar(0.35); // a little self-light, like the rest of the cast
+    mt.userData.baseEmissive = mt.emissive.clone();
+    mt.userData.baseIntensity = mt.emissiveIntensity = 1;
+    mt.flatShading = true;
+    mt.needsUpdate = true;
+  }
+  return m;
+}

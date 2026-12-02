@@ -72,6 +72,9 @@ export const PALETTES: Record<string, Palette> = {
   kid: { red: '#e67e22', red2: '#a3561a', plume: '#f1c40f', plume2: '#c49a0a', blue: '#2c3e50', navy: '#1a2530' },
 };
 
+/** Looping gaits whose cycles line up (moves.ts starts every walk and run with the left foot landing). */
+const LOCO = new Set(['Walk', 'Run', 'walk', 'run']);
+
 // The model faces +Z, the same way as the rest of the game's characters.
 export const KNIGHT_YAW = 0;
 
@@ -162,13 +165,20 @@ export class Knight {
     a.timeScale = (o.speed ?? 1) * (this.stretch.get(name) ?? 1);
     if (name === this.current && !o.restart) return;
     const prev = this.actions.get(this.current);
+    let fade = o.fade ?? 0.15;
     a.reset();
     a.setLoop(o.once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
     a.clampWhenFinished = !!o.once;
     a.enabled = true;
     a.setEffectiveWeight(1);
+    if (prev && prev !== a) {
+      // walk <-> run: keep the stride phase (both cycles start as the left foot lands), so the feet do not jump
+      if (LOCO.has(name) && LOCO.has(this.current)) a.time = (prev.time / prev.getClip().duration) * a.getClip().duration;
+      // out of a moving loop into a one-shot: a 3-4 frame blend at least, or the legs pop
+      else if (o.once && prev.loop === THREE.LoopRepeat && prev.getEffectiveWeight() > 0.5) fade = Math.max(fade, 0.1);
+    }
     a.play();
-    if (prev && prev !== a) prev.crossFadeTo(a, o.fade ?? 0.15, false);
+    if (prev && prev !== a) prev.crossFadeTo(a, fade, false);
     else if (prev === a) a.fadeIn(0.05);
     this.current = name;
   }

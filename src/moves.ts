@@ -202,12 +202,41 @@ function buildTracks(m: Move, scale: number, total: number): Tracks {
     }
     const last = list[list.length - 1];
     if (m.loop) { if (last.t < total - 1e-6) list.push({ t: total, v: [...list[0].v], ease: 'io' }); else last.v = [...list[0].v]; }
+    else if (m.back && (c === 'fR' || c === 'fL')) { /* the feet step home: see below */ }
     else if (m.back) {
       const th = m.back[0] * scale, tb = m.back[1] * scale;
       if (last.t < th - 1e-6) list.push({ t: th, v: [...last.v], ease: 'lin' });
-      if (list[list.length - 1].t < tb - 1e-6) list.push({ t: tb, v: m.to ? chanValues(c, end, undefined, toChest(tb))! : [...list[0].v], ease: 'io' });
+      if (list[list.length - 1].t < tb - 1e-6) {
+        const goal = m.to ? chanValues(c, end, undefined, toChest(tb))! : [...list[0].v];
+        // turns come home the short way: a move that spun 720 degrees ends at 720, not unwinding back to 0
+        if (c === 'root' || c === 'pelvis' || c === 'spine' || c === 'head') { const at = list[list.length - 1].v; for (let j = 0; j < goal.length; j++) goal[j] += 360 * Math.round((at[j] - goal[j]) / 360); }
+        list.push({ t: tb, v: goal, ease: 'io' });
+      }
     }
     tr[c] = list;
+  }
+  if (m.back && !m.loop) {
+    // Feet do not slide home after a strike: the one that strayed furthest lifts and steps back first, the other follows.
+    const th = m.back[0] * scale, tb = m.back[1] * scale;
+    const goalOf = (c: Chan) => (m.to ? chanValues(c, end, undefined, () => new THREE.Quaternion())! : [...tr[c][0].v]);
+    const away = (c: Chan) => { const a = tr[c][tr[c].length - 1].v, b = goalOf(c); return Math.hypot(a[0] - b[0], a[2] - b[2]); };
+    const order: Chan[] = away('fR') >= away('fL') ? ['fR', 'fL'] : ['fL', 'fR'];
+    order.forEach((c, i) => {
+      const list = tr[c], last = list[list.length - 1], goal = goalOf(c), from = last.v;
+      const t0 = Math.max(th, last.t), span = tb - t0;
+      if (last.t < t0 - 1e-6) list.push({ t: t0, v: [...from], ease: 'lin' });
+      if (span < 1e-3) return;
+      const dist = Math.hypot(from[0] - goal[0], from[2] - goal[2]) + Math.abs(from[1] - goal[1]);
+      if (dist < 0.05 || from[6] > 0.5) { list.push({ t: tb, v: goal, ease: 'io' }); return; }
+      const s0 = t0 + span * (i === 0 ? 0 : 0.35), s1 = t0 + span * (i === 0 ? 0.65 : 1);
+      if (s0 > t0 + 1e-6) list.push({ t: s0, v: [...from], ease: 'lin' });
+      const mid = from.map((x, j) => (x + goal[j]) / 2);
+      mid[1] = Math.max(from[1], goal[1]) + 0.03 + 0.18 * Math.min(0.5, dist);
+      mid[4] = 12;
+      list.push({ t: (s0 + s1) / 2, v: mid, ease: 'out' });
+      list.push({ t: s1, v: goal, ease: 'in' });
+      if (s1 < tb - 1e-6) list.push({ t: tb, v: [...goal], ease: 'lin' });
+    });
   }
   return tr;
 }
@@ -531,7 +560,14 @@ function bake(rig: Rig, name: string, m: Move, scale: number, total: number): TH
 /** An arm: upper arm, forearm, then (optionally) where the weapon points and where its edge leans. */
 const A = (u: V3, f: V3, w?: V3, e?: V3): Arm => ({ u, f, w, e });
 
-interface Gait { dur: number; stride: number; lift: number; stance: number; drop: number; bounce: number; sway: number; twist: number; width: number; kick: number; lean: [number, number]; fwd?: number }
+interface Gait { dur: number; stride: number; lift: number; stance: number; drop: number; bounce: number; sway: number; twist: number; width: number; kick: number; lean: [number, number]; fwd?: number;
+  /** where the stance is centred, fore (+) or aft (-) of the hip, in hip heights: a runner pushes off well behind himself */
+  off?: number }
+/**
+ * Stride (half the distance a planted foot travels) that keeps the feet from skating: `speed` is the ground speed in
+ * metres per second the game moves the hero at while it plays this clip at speed 1, `H` an average hero hip height in metres.
+ */
+const strideFor = (speed: number, dur: number, stance: number, H = 1.2) => (speed * dur * stance) / (2 * H);
 /**
  * A walk or run cycle: the feet are placed by the stride numbers, the pelvis bobs, sways and twists with them, and `upper`
  * adds the arms and head for each step of the cycle (ph = 0 when the left foot lands, 0.5 when the right one does).
@@ -541,10 +577,10 @@ function gait(g: Gait, upper: (ph: number) => Partial<Key>, n = 12, t0 = 0, legs
     ph = ((ph % 1) + 1) % 1;
     if (ph < g.stance) {
       const s = ph / g.stance;
-      return { p: [g.width, 0, g.stride * (1 - 2 * s)], pitch: s < 0.15 ? -12 * (1 - s / 0.15) : s > 0.55 ? 42 * ((s - 0.55) / 0.45) ** 1.4 : 0, yaw: 6, rel: 0 };
+      return { p: [g.width, 0, (g.off ?? 0) + g.stride * (1 - 2 * s)], pitch: s < 0.15 ? -12 * (1 - s / 0.15) : s > 0.55 ? 42 * ((s - 0.55) / 0.45) ** 1.4 : 0, yaw: 6, rel: 0 };
     }
     const s = (ph - g.stance) / (1 - g.stance), e = s * s * (3 - 2 * s);
-    return { p: [g.width, g.lift * Math.sin(Math.PI * Math.min(1, s * 1.1)), g.stride * (-1 + 2 * e)], pitch: 42 + (-54) * e + g.kick * Math.sin(Math.PI * s) * (1 - s), yaw: 6, rel: 0 };
+    return { p: [g.width, g.lift * Math.sin(Math.PI * Math.min(1, s * 1.1)), (g.off ?? 0) + g.stride * (-1 + 2 * e)], pitch: 42 + (-54) * e + g.kick * Math.sin(Math.PI * s) * (1 - s), yaw: 6, rel: 0 };
   };
   const keys: Key[] = [];
   for (let i = 0; i <= n; i++) {
@@ -576,27 +612,41 @@ const SHIELD_FRONT = A([0.2, -0.8, 0.55], [-0.6, 0.25, 0.75], [0, 0.1, 1], [0, -
 
 const WARRIOR: Record<string, Move> = {
   idle: {
-    dur: 3.233, loop: true, note: 'guard stance: breathing, weight settling onto the back leg, sword low, a glance aside', from: W_GUARD, as: [['Idle', 1]],
+    dur: 4.8, loop: true, note: 'guard stance, alive: breathing, the weight rolling onto the back leg and forward again, a restless regrip of the sword, the shield hitched up, a look left and a sharp glance right', from: W_GUARD, as: [['Idle', 1]],
     keys: [
-      { t: 1.5, hip: [-0.015, -0.13, -0.03], pelvis: [5, -24, 1], spine: [13, -10, 1], aR: A([0.37, -0.9, -0.12], [0.12, -0.62, 0.75], [0.12, -0.45, 0.88]), aL: A([0.2, -0.82, 0.52], [-0.6, 0.2, 0.77], [0, 0.1, 1], [0, -1, 0]) },
-      { t: 1.2, head: [4, 0, 0] }, { t: 1.7, head: [6, 14, 0] }, { t: 2.3, head: [6, 12, 0] }, { t: 2.8, head: [4, 0, 0] },
+      { t: 0.9, hip: [0.035, -0.125, -0.035], pelvis: [5, -26, -3], spine: [13, -10, 2] },
+      { t: 1.7, hip: [0.05, -0.11, -0.045], pelvis: [4, -27, -4], spine: [9, -11, 1] },
+      { t: 2.5, hip: [0.025, -0.135, -0.02], pelvis: [5, -24, -2], spine: [13, -8, 2] },
+      { t: 3.3, hip: [-0.045, -0.125, 0.035], pelvis: [6, -16, 4], spine: [10, -3, -2] },
+      { t: 4.1, hip: [-0.02, -0.1, 0.01], pelvis: [4, -20, 2], spine: [11, -7, 0] },
+      { t: 1.45, aR: W_GUARD.aR },
+      { t: 1.7, ease: 'out3', aR: A([0.45, -0.72, 0.2], [0.25, -0.05, 0.96], [0.3, 0.5, 0.8], [0.9, 0.2, 0]) },
+      { t: 2.0, ease: 'io', aR: A([0.42, -0.76, 0.14], [0.22, -0.18, 0.95], [0.28, 0.32, 0.9], [-0.2, -0.9, 0.3]) },
+      { t: 2.5, ease: 'io', aR: A([0.37, -0.9, -0.12], [0.12, -0.62, 0.75], [0.12, -0.45, 0.88]) },
+      { t: 4.3, aR: A([0.36, -0.9, -0.06], [0.1, -0.56, 0.82], [0.1, -0.38, 0.92]) },
+      { t: 1.9, aL: A([0.2, -0.87, 0.44], [-0.6, 0.08, 0.78], [0, 0, 1], [0, -1, 0]) },
+      { t: 2.25, ease: 'out3', aL: A([0.2, -0.74, 0.62], [-0.6, 0.32, 0.74], [0, 0.15, 1], [0, -1, 0]) },
+      { t: 2.65, aL: SHIELD_FRONT },
+      { t: 2.8, head: [4, 0, 0] },
+      { t: 3.1, ease: 'out3', head: [2, 40, 3] }, { t: 3.6, head: [3, 36, 2] },
+      { t: 3.85, ease: 'out3', head: [6, -28, -3] }, { t: 4.25, head: [6, -24, -2] }, { t: 4.65, head: [4, 0, 0] },
     ],
   },
   walk: {
-    dur: 1.167, loop: true, note: 'guarded advance: short steps behind the shield', from: W_GUARD, as: [['Walk', 1]],
-    keys: gait({ dur: 1.167, stride: 0.2, lift: 0.07, stance: 0.6, drop: 0.1, bounce: 0.012, sway: 0.02, twist: 5, width: 0.03, kick: 0, lean: [5, 9] }, (ph) => {
+    dur: 0.9, loop: true, note: 'guarded advance: long purposeful steps behind the shield, sword arm swinging low (speed 1 = 2.4 m/s on the ground)', from: W_GUARD, as: [['Walk', 1]],
+    keys: gait({ dur: 0.9, stride: strideFor(2.4, 0.9, 0.58), lift: 0.11, stance: 0.58, drop: 0.08, bounce: 0.025, sway: 0.03, twist: 9, width: 0.03, kick: 10, lean: [7, 10], off: -0.03 }, (ph) => {
       const c = Math.cos(2 * Math.PI * ph);
-      return { head: [5, 0, 0], aR: A([0.35, -0.9, -0.1 - 0.1 * c], [0.1, -0.6, 0.78], [0.1, -0.4, 0.9]), aL: SHIELD_FRONT };
+      return { head: [6, 0, 0], aR: A([0.35, -0.88, -0.1 + 0.22 * c], [0.15, -0.6, 0.78], [0.12, -0.42, 0.9]), aL: A([0.2, -0.8, 0.55 - 0.08 * c], [-0.6, 0.25, 0.75], [0, 0.1, 1], [0, -1, 0]) };
     }),
   },
   run: {
-    dur: 0.767, loop: true, note: 'heavy run: leaning in behind the shield, sword trailing low behind', from: W_GUARD, as: [['Run', 1]],
-    keys: gait({ dur: 0.767, stride: 0.36, lift: 0.16, stance: 0.38, drop: 0.14, bounce: 0.035, sway: 0.02, twist: 9, width: 0, kick: 28, lean: [14, 16] }, (ph) => {
+    dur: 0.66, loop: true, note: 'charging run: driving lean behind the shield, long strides with a flight phase, sword arm pumping, blade trailing behind (speed 1 = 7 m/s)', from: W_GUARD, as: [['Run', 1]],
+    keys: gait({ dur: 0.66, stride: strideFor(7, 0.66, 0.3), lift: 0.26, stance: 0.3, drop: 0.17, bounce: 0.05, sway: 0.02, twist: 14, width: 0.01, kick: 50, lean: [18, 14], off: -0.1 }, (ph) => {
       const c = Math.cos(2 * Math.PI * ph);
       return {
-        head: [10, 0, 0],
-        aR: A([0.4, -0.75, -0.52 + 0.14 * c], [0.3, -0.72, -0.6 + 0.14 * c], [0.25, -0.4, -0.88]),
-        aL: A([0.25, -0.8, 0.5 - 0.1 * c], [-0.55, 0.25, 0.8], [0, 0.1, 1], [0, -1, 0]),
+        head: [6, 0, 0],
+        aR: A([0.42, -0.7, -0.45 + 0.3 * c], [0.3, -0.55, -0.6 + 0.45 * c], [0.3, -0.32 + 0.1 * c, -0.9]),
+        aL: A([0.25, -0.72, 0.6 - 0.22 * c], [-0.55, 0.3, 0.78], [0, 0.12, 1], [0, -1, 0]),
       };
     }),
   },
@@ -615,71 +665,84 @@ const WARRIOR: Record<string, Move> = {
     ],
   },
   slash2: {
-    dur: 0.607, hits: [0.22], note: 'combo 2: backhand return, low left to high right, the right foot stepping up', from: W_GUARD, back: [0.46, 0.607], as: [['Slash2', 2.8, 1.7]],
+    dur: 0.607, hits: [0.22], note: 'combo 2: backhand return, low left to high right, the right foot stepping up; the shield is thrown back out of the way in the wind-up so the blade reads', from: W_GUARD, back: [0.46, 0.607], as: [['Slash2', 2.8, 1.7]],
     keys: [
-      { t: 0.11, ease: 'out3', pelvis: [8, 24, 0], spine: [16, 38, 8], hip: [0.03, -0.18, 0.1], head: [8, 5, 0],
-        aR: A([-0.45, -0.6, 0.65], [-0.9, -0.2, 0.35], [-0.7, 0.1, -0.7], [-0.5, -0.5, -0.5]), aL: A([0.8, -0.45, 0.2], [0.5, 0.2, 0.8], [0.5, 0.1, 0.85], [0, -1, 0]),
+      { t: 0.11, ease: 'out3', pelvis: [8, 26, 0], spine: [16, 36, 8], hip: [0.03, -0.2, 0.08], head: [8, 8, 0],
+        aR: A([-0.35, -0.75, 0.55], [-0.85, -0.45, 0.25], [-0.6, -0.4, -0.7], [-0.3, -0.6, -0.7]), aL: A([0.85, -0.25, -0.45], [0.6, 0.45, -0.65], [0.5, 0.6, -0.6], [0, -1, 0]),
         fR: { p: [0.14, 0.05, -0.1] }, fL: { p: [0.05, 0, 0.3] } },
-      { t: 0.22, ease: 'in3', pelvis: [4, -12, 0], spine: [2, -20, -3], hip: [0, -0.14, 0.2], head: [6, 0, 0],
-        aR: A([0.5, 0, 0.85], [0.25, 0.1, 0.95], [0.1, 0.2, 0.97], [0.9, 0.3, 0]), aL: A([0.35, -0.75, 0.5], [-0.55, 0.2, 0.8], [0, 0.1, 1], [0, -1, 0]),
-        fR: { p: [0.16, 0, 0.12], yaw: 20 } },
-      { t: 0.28, ease: 'out3', pelvis: [0, -32, 0], spine: [-6, -40, -8], hip: [-0.02, -0.1, 0.2], head: [2, 0, 0],
-        aR: A([0.92, 0.15, -0.3], [0.85, 0.3, -0.45], [0.8, 0.3, -0.55], [0.6, -0.1, 0.8]), aL: A([0.15, -0.8, 0.55], [-0.65, 0.3, 0.7], [-0.2, 0.1, 1], [0, -1, 0]) },
-      { t: 0.44, ease: 'out', pelvis: [0, -29, 0], spine: [-5, -37, -7], hold: ['aR', 'aL', 'hip', 'head', 'fL', 'fR'] },
+      { t: 0.22, ease: 'in3', pelvis: [4, -14, 0], spine: [2, -22, -3], hip: [0, -0.16, 0.2], head: [6, 0, 0],
+        aR: A([0.5, 0, 0.85], [0.25, 0.1, 0.95], [0.1, 0.2, 0.97], [0.9, 0.3, 0]), aL: A([0.6, -0.6, -0.4], [0.3, -0.2, 0.9], [0.4, 0.1, 0.9], [0, -1, 0]),
+        fR: { p: [0.16, 0, 0.16], yaw: 20 } },
+      { t: 0.28, ease: 'out3', pelvis: [0, -34, 0], spine: [-6, -42, -8], hip: [-0.02, -0.12, 0.22], head: [2, 0, 0],
+        aR: A([0.92, 0.2, -0.3], [0.85, 0.35, -0.4], [0.8, 0.35, -0.5], [0.6, -0.1, 0.8]), aL: A([0.15, -0.8, 0.55], [-0.65, 0.3, 0.7], [-0.2, 0.1, 1], [0, -1, 0]) },
+      { t: 0.44, ease: 'out', pelvis: [0, -30, 0], spine: [-5, -38, -7], hold: ['aR', 'aL', 'hip', 'head', 'fL', 'fR'] },
     ],
   },
   slash3: {
-    dur: 0.607, hits: [0.22], note: 'combo 3: overhead chop, the right foot stepping through and the whole body folding over the blade', from: W_GUARD, back: [0.46, 0.607], as: [['Slash3', 2.8, 1.7]],
+    dur: 0.607, hits: [0.22], note: 'combo 3 (finisher): overhead chop, rising onto the toes with the blade behind the head, then a clean long lunge on the right foot, back leg straight, the whole body folding over the blade', from: W_GUARD, back: [0.46, 0.607], as: [['Slash3', 2.8, 1.7]],
     keys: [
-      { t: 0.12, ease: 'out3', pelvis: [-6, -10, 0], spine: [-14, -8, 0], hip: [0, 0.03, -0.05], head: [0, 0, 0],
-        aR: A([0.35, 0.85, -0.3], [-0.15, 0.35, -0.9], [-0.1, -0.4, -0.9], [0, -0.9, 0.4]), aL: A([0.2, -0.6, 0.75], [-0.4, 0.5, 0.75], [0, 0.2, 1], [0, -1, 0]),
-        fR: { p: [0.04, 0.14, 0.05], yaw: 5 }, fL: { p: [0.03, 0, 0.2], pitch: 25 } },
-      { t: 0.22, ease: 'in3', pelvis: [20, 5, 0], spine: [28, 10, 0], hip: [0, -0.24, 0.12], head: [14, 0, 0],
+      { t: 0.12, ease: 'out3', pelvis: [-6, -10, 0], spine: [-16, -8, 0], hip: [0, 0.04, -0.06], head: [-4, 0, 0],
+        aR: A([0.35, 0.88, -0.3], [-0.15, 0.35, -0.9], [-0.1, -0.4, -0.9], [0, -0.9, 0.4]), aL: A([0.55, -0.2, 0.8], [-0.2, 0.6, 0.75], [0, 0.4, 1], [0, -1, 0]),
+        fR: { p: [0.06, 0.1, 0.0], yaw: 10, pitch: 20 }, fL: { p: [0.04, 0, 0.22], pitch: 30 } },
+      { t: 0.22, ease: 'in3', pelvis: [16, 6, 0], spine: [26, 10, 0], hip: [0, -0.17, 0.18], head: [12, 0, 0],
         aR: A([0.15, -0.05, 0.99], [0, -0.3, 0.95], [0, -0.2, 0.98], [0, -1, 0]), aL: A([0.6, -0.5, -0.6], [0.7, -0.6, -0.2], [0.9, 0, -0.3], [0, -1, 0]),
-        fR: { p: [0.02, 0, 0.44], yaw: 0 }, fL: { p: [0, 0, -0.32], pitch: 40, yaw: 10 } },
-      { t: 0.28, ease: 'out3', pelvis: [26, 8, 0], spine: [38, 12, 0], hip: [0, -0.28, 0.16], head: [20, 0, 0],
-        aR: A([0.1, -0.6, 0.8], [-0.05, -0.8, 0.6], [0, -0.7, 0.7], [0, -0.7, -0.7]), fL: { pitch: 48 }, hold: ['aL'] },
-      { t: 0.46, ease: 'out', pelvis: [24, 8, 0], spine: [35, 12, 0], hold: ['aR', 'aL', 'hip', 'head', 'fL', 'fR'] },
+        fR: { p: [0.06, 0, 0.52], yaw: 0, pitch: 0 }, fL: { p: [0.02, 0, -0.36], pitch: 38, yaw: 12 } },
+      { t: 0.29, ease: 'out3', pelvis: [20, 9, 0], spine: [33, 12, 0], hip: [0, -0.2, 0.22], head: [16, 0, 0],
+        aR: A([0.1, -0.6, 0.8], [-0.05, -0.8, 0.6], [0, -0.7, 0.7], [0, -0.7, -0.7]), fL: { pitch: 44 }, hold: ['aL'] },
+      { t: 0.46, ease: 'out', pelvis: [19, 8, 0], spine: [31, 12, 0], hold: ['aR', 'aL', 'hip', 'head', 'fL', 'fR'] },
     ],
   },
   spin: {
-    dur: 0.795, hits: [0.34], note: 'whirl: coil to the right, full-body spin on the left foot with the sword at full reach, braced stop', from: W_GUARD, back: [0.7, 0.795], as: [['Spin', 2.6, 2.067]],
+    dur: 0.86, hits: [0.26, 0.42, 0.58], note: 'whirlwind: coil to the right, then TWO full turns on the left foot with the sword at full reach and the shield tucked, braced stop (three blows: 0.26, 0.42, 0.58)', from: W_GUARD, back: [0.74, 0.86], as: [['Spin', 2.6, 2.236]],
     keys: [
-      { t: 0.14, ease: 'out3', pelvis: [10, -36, 0], spine: [12, -36, -6], hip: [-0.02, -0.24, -0.05], head: [8, -10, 0],
+      { t: 0.13, ease: 'out3', pelvis: [10, -40, 0], spine: [12, -38, -6], hip: [-0.02, -0.26, -0.05], head: [8, -10, 0],
         aR: A([0.7, -0.3, -0.65], [0.6, -0.1, -0.8], [0.3, 0.1, -0.95]), aL: A([0.2, -0.8, 0.55], [-0.7, 0.2, 0.65], [0, 0.1, 1], [0, -1, 0]),
         fL: { p: [-0.02, 0, 0.1], yaw: 0 }, fR: { p: [0.2, 0, -0.25], pitch: 20 } },
-      { t: 0.16, root: 0 },
-      { t: 0.33, ease: 'in', pelvis: [6, 10, 0], spine: [8, 16, 4], hip: [0.04, -0.2, 0], head: [6, 20, 0],
-        aR: A([0.95, -0.05, 0.3], [0.95, 0, 0.3], [0.95, 0.05, 0.3], [-0.3, 0, 0.95]),
-        fL: { p: [-0.1, 0, 0], pitch: 35 }, fR: { p: [0.3, 0.06, -0.05], pitch: 20 }, hold: ['aL'] },
-      { t: 0.5, ease: 'io', root: 360 },
-      { t: 0.53, ease: 'out3', pelvis: [8, 25, 0], spine: [14, 30, 6], hip: [0.02, -0.26, 0.1], head: [8, 0, 0],
+      { t: 0.15, root: 0 },
+      { t: 0.24, ease: 'in', pelvis: [6, 6, 0], spine: [6, 12, 4], hip: [0.03, -0.22, 0], head: [6, 15, 0],
+        aR: A([0.97, 0.02, 0.22], [0.97, 0.08, 0.22], [0.96, 0.1, 0.22], [-0.2, 0, 0.98]), aL: A([0.6, -0.6, -0.5], [0.2, 0.4, -0.9], [0.5, 0, -0.85], [0, -1, 0]),
+        fL: { p: [-0.08, 0, 0], pitch: 30 }, fR: { p: [0.32, 0.14, -0.05], pitch: 25 } },
+      { t: 0.4, ease: 'in', root: 380 },
+      { t: 0.58, hold: ['pelvis', 'spine', 'hip', 'head', 'aR', 'aL', 'fL', 'fR'] },
+      { t: 0.62, ease: 'out', root: 732 },
+      { t: 0.67, ease: 'out3', pelvis: [8, 25, 0], spine: [14, 30, 6], hip: [0.02, -0.26, 0.1], head: [8, 0, 0],
         aR: A([-0.3, -0.3, 0.9], [-0.6, -0.35, 0.7], [-0.85, -0.2, 0.5], [-0.5, -0.3, -0.8]), aL: A([0.7, -0.6, -0.3], [0.6, -0.4, 0.4], [0.8, 0, 0.6], [0, -1, 0]),
         fL: { p: [0.08, 0, 0.3], pitch: 0, yaw: 5 }, fR: { p: [0.25, 0, -0.3], yaw: 35, pitch: 0 } },
-      { t: 0.57, ease: 'out', root: 372 }, { t: 0.68, ease: 'io', root: 360 },
-      { t: 0.7, hold: ['pelvis', 'spine', 'hip', 'head', 'aR', 'aL', 'fL', 'fR'] },
+      { t: 0.72, ease: 'io', root: 720 },
+      { t: 0.74, hold: ['pelvis', 'spine', 'hip', 'head', 'aR', 'aL', 'fL', 'fR'] },
     ],
   },
   charge: {
-    dur: 0.448, note: 'shield charge: three driving strides behind a raised shield, sword trailing, braced stop (damage is on contact throughout)', from: W_GUARD, as: [['Charge', 3.2, 1.433]],
+    dur: 0.448, note: 'shield charge: a crouched push-off, then two long bounding strides (both feet off the ground) behind the levelled shield, sword trailing, ending in a braced skid (damage on contact throughout)', from: W_GUARD, as: [['Charge', 3.2, 1.433]],
     keys: [
-      { t: 0.06, ease: 'out3', pelvis: [24, -35, 0], spine: [16, -15, 0], hip: [0, -0.24, 0.1], head: [12, 0, 0],
-        aL: A([0.05, -0.35, 0.93], [-0.75, 0.45, 0.5], [0, 0, 1], [0, -1, 0]), aR: A([0.35, -0.6, -0.7], [0.25, -0.45, -0.85], [0.15, -0.1, -0.98]) },
-      ...gait({ dur: 0.3, stride: 0.4, lift: 0.14, stance: 0.4, drop: 0, bounce: 0, sway: 0, twist: 0, width: 0.02, kick: 20, lean: [0, 0] }, () => ({}), 8, 0.05, true),
-      { t: 0.4, ease: 'out3', hip: [0, -0.3, 0.2], pelvis: [20, -40, 0], aL: A([0.05, -0.2, 0.98], [-0.6, 0.3, 0.75], [0, 0, 1], [0, -1, 0]),
-        fL: { p: [0.04, 0, 0.42], pitch: 0, yaw: 0 }, fR: { p: [0.12, 0, -0.4], pitch: 30, yaw: 30 } },
+      { t: 0.05, ease: 'out3', pelvis: [28, -32, 0], spine: [18, -14, 0], hip: [0, -0.3, 0.06], head: [14, 0, 0],
+        aL: A([0.05, -0.3, 0.95], [-0.75, 0.45, 0.5], [0, 0, 1], [0, -1, 0]), aR: A([0.4, -0.55, -0.72], [0.3, -0.4, -0.86], [0.2, -0.1, -0.97]),
+        fL: { p: [0.04, 0, 0.34], pitch: 0 }, fR: { p: [0.12, 0, -0.42], pitch: 40, yaw: 20 } },
+      { t: 0.13, ease: 'out', hip: [0, -0.14, 0.1], pelvis: [24, -30, 0], fL: { p: [0.04, 0.34, 0.32], pitch: 10, rel: 1 }, fR: { p: [0.1, 0.22, -0.5], pitch: 55, rel: 1 } },
+      { t: 0.21, ease: 'in', hip: [0, -0.3, 0.08], fL: { p: [0.04, 0, 0.12], pitch: 0, rel: 0 }, fR: { p: [0.1, 0.25, -0.2], pitch: 40, rel: 1 } },
+      { t: 0.29, ease: 'out', hip: [0, -0.14, 0.1], fR: { p: [0.1, 0.36, 0.3], pitch: 10, rel: 1 }, fL: { p: [0.04, 0.2, -0.5], pitch: 55, rel: 1 },
+        aL: A([0.05, -0.22, 0.97], [-0.7, 0.45, 0.55], [0, 0, 1], [0, -1, 0]) },
+      { t: 0.37, ease: 'in', hip: [0, -0.32, 0.16], pelvis: [20, -40, 0], spine: [14, -12, 0],
+        fR: { p: [0.12, 0, -0.42], pitch: 30, yaw: 30, rel: 0 }, fL: { p: [0.04, 0, 0.46], pitch: -8, yaw: 0, rel: 0 } },
+      { t: 0.448, ease: 'out', hip: [0, -0.3, 0.18], aL: A([0.05, -0.2, 0.98], [-0.6, 0.3, 0.75], [0, 0, 1], [0, -1, 0]) },
     ],
   },
   warcry: {
-    dur: 1.367, note: 'war cry: gather, then throw the arms wide and the head back', from: W_GUARD, back: [0.95, 1.367], as: [['WarCry', 2, 2.733]],
+    dur: 1.0, hits: [0.42], note: 'war cry: sinks and gathers (fists in, head down, still tightening) until 0.32, BURSTS open at 0.42 (the shout: arms flung wide, chest up, head back), then roars with the chest heaving and the arms still driving wider; the game hands over to Idle around 0.72', from: W_GUARD, back: [0.8, 1.0], as: [['WarCry', 2, 2.0]],
     keys: [
-      { t: 0.09, ease: 'out3', pelvis: [14, -10, 0], spine: [24, -5, 0], hip: [0, -0.2, -0.02], head: [25, 0, 0],
-        aR: A([0.3, -0.8, 0.4], [-0.3, 0.2, 0.9], [-0.3, 0.6, 0.7]), aL: A([0.3, -0.8, 0.4], [-0.5, 0.3, 0.8], [0, 0, 1], [0, -1, 0]) },
-      { t: 0.22, ease: 'out4', pelvis: [-6, 0, 0], spine: [-18, 0, 0], hip: [0, -0.14, 0.03], head: [-28, 0, 0],
-        aR: A([0.85, -0.3, -0.3], [0.8, -0.2, 0.5], [0.75, 0.6, 0.25]), aL: A([0.85, -0.35, -0.3], [0.85, 0, 0.45], [0.9, 0, 0.4], [0, -1, 0]),
-        fL: { p: [0.14, 0, 0.12], yaw: 15 }, fR: { p: [0.2, 0, -0.14], yaw: 35 } },
-      { t: 0.4, spine: [-21, 2, 0] }, { t: 0.55, spine: [-17, -2, 0] }, { t: 0.7, spine: [-21, 1, 0] },
-      { t: 0.9, spine: [-16, 0, 0], hold: ['pelvis', 'hip', 'head', 'aR', 'aL', 'fL', 'fR'] },
+      { t: 0.12, ease: 'out3', pelvis: [16, -14, 0], spine: [26, -8, 0], hip: [0, -0.24, -0.04], head: [30, 0, 0],
+        aR: A([0.25, -0.8, 0.45], [-0.35, 0.15, 0.92], [-0.3, 0.6, 0.7]), aL: A([0.25, -0.8, 0.45], [-0.55, 0.25, 0.8], [0, 0, 1], [0, -1, 0]),
+        fL: { p: [0.1, 0, 0.2], yaw: 10 }, fR: { p: [0.18, 0, -0.22], yaw: 40 } },
+      { t: 0.33, ease: 'io', pelvis: [21, -12, 0], spine: [33, -6, 2], hip: [0, -0.31, -0.05], head: [38, 0, 0],
+        aR: A([0.18, -0.85, 0.42], [-0.45, 0.1, 0.88], [-0.35, 0.55, 0.75]), aL: A([0.18, -0.85, 0.42], [-0.6, 0.2, 0.78], [0, 0, 1], [0, -1, 0]) },
+      { t: 0.42, ease: 'out4', pelvis: [-8, 0, 0], spine: [-20, 0, 0], hip: [0, -0.18, 0.04], head: [-30, 0, 0],
+        aR: A([0.85, -0.2, -0.35], [0.75, 0, 0.6], [0.6, 0.75, 0.25]), aL: A([0.85, -0.3, -0.35], [0.85, 0.1, 0.45], [0.9, 0.1, 0.4], [0, -1, 0]),
+        fL: { p: [0.16, 0, 0.18], yaw: 15 }, fR: { p: [0.22, 0, -0.2], yaw: 35 } },
+      { t: 0.51, spine: [-25, 3, -2], head: [-35, 5, 0], hip: [0, -0.2, 0.04] },
+      { t: 0.6, spine: [-19, -3, 2], head: [-29, -4, 0] },
+      { t: 0.7, spine: [-26, 2, -1], head: [-36, 2, 0], hip: [0, -0.21, 0.05],
+        aR: A([0.9, -0.05, -0.42], [0.7, 0.22, 0.65], [0.5, 0.85, 0.2]), aL: A([0.9, -0.12, -0.42], [0.85, 0.3, 0.4], [0.9, 0.2, 0.35], [0, -1, 0]) },
+      { t: 0.8, spine: [-21, 0, 0], head: [-28, 0, 0], hold: ['pelvis', 'hip', 'aR', 'aL', 'fL', 'fR'] },
     ],
   },
   block: {
@@ -694,17 +757,19 @@ const WARRIOR: Record<string, Move> = {
     ],
   },
   roll: {
-    dur: 0.456, note: 'dodge roll: dive over the leading shoulder, tumble, come up in a crouch', from: W_GUARD, as: [['Roll', 3, 1.367]],
+    dur: 0.456, note: 'dodge roll: a low dive over the shoulder, knees tucked tight to the chest and the sword laid along the body, back up into a crouch and the guard', from: W_GUARD, as: [['Roll', 3, 1.367]],
     keys: [
-      { t: 0.06, ease: 'out', pelvis: [50, 0, 0], spine: [40, 0, 0], head: [80, 0, 0], hip: [0, -0.35, 0.15],
-        aR: { ...A([0.3, -0.6, 0.7], [-0.3, 0.6, 0.7], [0.3, 0.8, 0.5]), c: 1 }, aL: { ...A([0.3, -0.6, 0.7], [-0.5, 0.5, 0.7], [0, 0, 1], [0, -1, 0]), c: 1 },
-        fL: { p: [0.05, 0, 0.3] }, fR: { p: [0.1, 0, -0.2], pitch: 40 } },
-      { t: 0.14, ease: 'lin', pelvis: [140, 0, 0], spine: [70, 0, 0], head: [215, 0, 0], hip: [0, -0.55, 0.1],
-        fL: { p: [0, 0.42, 0.25], pitch: 30, rel: 1 }, fR: { p: [0, 0.42, 0.25], pitch: 30, rel: 1 }, hold: ['aR', 'aL'] },
-      { t: 0.24, ease: 'lin', pelvis: [250, 0, 0], head: [320, 0, 0], hip: [0, -0.5, -0.05], hold: ['spine', 'aR', 'aL', 'fL', 'fR'] },
-      { t: 0.34, ease: 'lin', pelvis: [335, 0, 0], spine: [45, 0, 0], head: [375, 0, 0], hip: [0, -0.42, 0],
-        fL: { p: [0.05, 0, 0.22], pitch: 0, rel: 0 }, fR: { p: [0.12, 0, -0.2], pitch: 30, rel: 0 }, hold: ['aR', 'aL'] },
-      { t: 0.456, ease: 'out', root: 0, hip: W_GUARD.hip, pelvis: [364, -22, 0], spine: W_GUARD.spine, head: [364, 0, 0], aR: W_GUARD.aR, aL: W_GUARD.aL, fR: W_GUARD.fR, fL: W_GUARD.fL },
+      { t: 0.05, ease: 'out', pelvis: [40, -10, 0], spine: [45, 0, 0], head: [70, 0, 0], hip: [0, -0.32, 0.12],
+        aR: { ...A([0.2, -0.5, 0.85], [-0.5, 0.5, 0.7], [-0.2, -0.3, -0.93]), c: 1 }, aL: { ...A([0.25, -0.5, 0.8], [-0.6, 0.45, 0.65], [0, 0, 1], [0, -1, 0]), c: 1 },
+        fL: { p: [0.05, 0, 0.32] }, fR: { p: [0.1, 0.05, -0.22], pitch: 40 } },
+      { t: 0.13, ease: 'lin', pelvis: [130, -6, 0], spine: [80, 0, 0], head: [205, 0, 0], hip: [0, -0.6, 0.06],
+        fL: { p: [0.02, 0.62, 0.42], pitch: 60, rel: 1 }, fR: { p: [0.06, 0.6, 0.38], pitch: 60, rel: 1 }, hold: ['aR', 'aL'] },
+      { t: 0.22, ease: 'lin', pelvis: [228, 0, 0], head: [305, 0, 0], hip: [0, -0.62, -0.04], hold: ['spine', 'aR', 'aL', 'fL', 'fR'] },
+      { t: 0.31, ease: 'lin', pelvis: [318, -6, 0], spine: [55, 0, 0], head: [372, 0, 0], hip: [0, -0.46, 0],
+        fL: { p: [0.05, 0, 0.18], pitch: 0, rel: 0 }, fR: { p: [0.12, 0, -0.2], pitch: 40, rel: 0 }, hold: ['aR', 'aL'] },
+      { t: 0.39, ease: 'out', pelvis: [370, -18, 0], spine: [24, -6, 0], head: [368, 0, 0], hip: [0, -0.26, 0.02],
+        aR: { ...A([0.5, -0.7, -0.4], [0.4, -0.6, 0.6], [0.3, -0.3, 0.9]) }, aL: SHIELD_FRONT },
+      { t: 0.456, ease: 'io', root: 0, hip: W_GUARD.hip, pelvis: [364, -22, 0], spine: W_GUARD.spine, head: [364, 0, 0], aR: W_GUARD.aR, aL: W_GUARD.aL, fR: W_GUARD.fR, fL: W_GUARD.fL },
     ],
   },
   hit: {
@@ -735,16 +800,16 @@ const WARRIOR: Record<string, Move> = {
     keys: [
       { t: 0.16, ease: 'out3', hip: [0, -0.34, -0.04], pelvis: [16, -25, 0], spine: [18, -15, 0], head: [0, 0, 0],
         aR: A([0.5, -0.6, -0.6], [0.4, -0.2, -0.9], [0.2, 0.4, -0.9]), aL: A([0.3, -0.7, 0.6], [-0.5, 0.2, 0.8], [0, 0.1, 1], [0, -1, 0]) },
-      { t: 0.34, ease: 'out3', hip: [0, 0.75, 0.2], pelvis: [-12, -10, 0], spine: [-22, -10, 0], head: [10, 0, 0],
+      { t: 0.34, ease: 'out3', hip: [0, 0.75, 0.1], pelvis: [-12, -10, 0], spine: [-22, -10, 0], head: [10, 0, 0],
         aR: A([0.25, 0.9, -0.2], [-0.1, 0.5, -0.85], [0, -0.2, -0.98], [0, -0.9, 0.3]), aL: A([0.3, 0.3, 0.9], [-0.2, 0.6, 0.75], [0, 0.3, 1], [0, -1, 0]),
         fL: { p: [0.05, 0.3, 0.25], pitch: 30, rel: 1 }, fR: { p: [0.1, 0.35, -0.3], pitch: 50, rel: 1 } },
-      { t: 0.45, ease: 'in', hip: [0, 0.3, 0.3], pelvis: [14, 0, 0], spine: [4, 5, 0],
+      { t: 0.45, ease: 'in', hip: [0, 0.3, 0.12], pelvis: [14, 0, 0], spine: [4, 5, 0],
         aR: A([0.2, 0.75, 0.6], [0, 0.9, 0.3], [0, 0.8, -0.6], [0, 0.6, 0.8]), fL: { p: [0.05, 0.25, 0.4], pitch: 10, rel: 1 }, fR: { p: [0.1, 0.4, -0.2], pitch: 50, rel: 1 } },
-      { t: 0.5, ease: 'in3', hip: [0, -0.42, 0.3], pelvis: [28, 8, 0], spine: [36, 10, 0], head: [22, 0, 0],
+      { t: 0.5, ease: 'in3', hip: [0, -0.42, 0.12], pelvis: [28, 8, 0], spine: [36, 10, 0], head: [22, 0, 0],
         aR: A([0.1, -0.55, 0.83], [-0.1, -0.65, 0.75], [0, -0.85, 0.5], [0, -0.5, -0.85]), aL: A([0.7, -0.4, -0.55], [0.8, -0.5, 0.1], [0.9, 0, 0.3], [0, -1, 0]),
         fL: { p: [0.08, 0, 0.55], pitch: 0, rel: 0 }, fR: { p: [0.14, 0, 0], pitch: 45, rel: 0 } },
-      { t: 0.57, ease: 'out', hip: [0, -0.48, 0.3] },
-      { t: 0.76, hip: [0, -0.44, 0.28], head: [8, 0, 0], hold: ['pelvis', 'spine', 'aR', 'aL', 'fL', 'fR'] },
+      { t: 0.57, ease: 'out', hip: [0, -0.48, 0.12] },
+      { t: 0.76, hip: [0, -0.44, 0.1], head: [8, 0, 0], hold: ['pelvis', 'spine', 'aR', 'aL', 'fL', 'fR'] },
     ],
   },
   shield_bash: {
@@ -790,33 +855,46 @@ const M_STAND: Pose = {
   fL: { p: [0, 0, 0.1], yaw: 8, pitch: 0, ko: 0, rel: 0 },
 };
 const M_FOLDED: Pose = {
-  ...M_STAND, root: -150, hip: [0, -0.45, 0], pelvis: [20, 0, 0], spine: [40, 0, 0], head: [35, 0, 0],
+  ...M_STAND, hip: [0, -0.42, 0.02], pelvis: [22, 6, 0], spine: [40, 4, 0], head: [38, 0, 0],
   aR: A([0.1, -0.8, 0.55], [-0.7, 0.5, 0.5], [-0.4, 0.9, 0]), aL: A([0.1, -0.6, 0.8], [-0.9, 0.2, 0.4]),
 };
 
 const MAGE: Record<string, Move> = {
   idle: {
-    dur: 3.233, loop: true, note: 'staff planted, weight on the back leg; breathing, the free hand turning over as if weighing the air', from: M_STAND, as: [['Idle', 1]],
+    dur: 4.8, loop: true, note: 'staff held upright, weight on the back leg: breathing, the weight drifting forward and back, the staff rocked and re-gripped, the free hand rising palm-up as if weighing a flame and closing on it, a look over the shoulder', from: M_STAND, as: [['Idle', 1]],
     keys: [
-      { t: 1.6, hip: [0.035, -0.03, -0.025], spine: [-5, -9, -2], aR: A([0.3, -0.93, 0.15], [0.2, -0.87, 0.47], [0.02, 1, 0]) },
-      { t: 0.9, aL: A([0.25, -0.95, -0.05], [0.2, -0.85, 0.45]) },
-      { t: 1.7, aL: A([0.32, -0.9, 0.12], [0.05, -0.35, 0.93], [0.6, 0.5, 0.6]) },
-      { t: 2.4, aL: A([0.32, -0.9, 0.12], [0.1, -0.3, 0.95], [0.3, 0.2, 0.93]) },
-      { t: 1.0, head: [-2, -2, 0] }, { t: 1.7, head: [6, 16, 0] }, { t: 2.5, head: [4, 14, 0] }, { t: 3.0, head: [-2, -2, 0] },
+      { t: 1.0, hip: [0.045, -0.035, -0.03], pelvis: [-2, 17, 4], spine: [-5, -10, -3] },
+      { t: 2.0, hip: [0.02, -0.02, 0.0], pelvis: [-1, 12, 1], spine: [-2, -6, 0] },
+      { t: 3.0, hip: [-0.01, -0.04, 0.02], pelvis: [0, 9, -2], spine: [-4, -4, 2] },
+      { t: 4.0, hip: [0.03, -0.025, -0.02], pelvis: [-2, 13, 3], spine: [-3, -8, -2] },
+      { t: 0.6, aR: M_STAND.aR },
+      { t: 1.1, aR: A([0.3, -0.92, 0.2], [0.2, -0.82, 0.54], [0.06, 1, 0.12]) },
+      { t: 1.6, aR: A([0.3, -0.94, 0.1], [0.2, -0.87, 0.46], [-0.02, 1, -0.06]) },
+      { t: 2.1, aR: M_STAND.aR },
+      { t: 3.6, aR: M_STAND.aR },
+      { t: 3.8, ease: 'out3', aR: A([0.3, -0.9, 0.2], [0.18, -0.75, 0.62], [0.18, 1, 0.1]) },
+      { t: 4.2, ease: 'io', aR: M_STAND.aR },
+      { t: 1.2, aL: M_STAND.aL },
+      { t: 1.8, ease: 'io', aL: A([0.38, -0.85, 0.2], [0.0, -0.1, 0.99], [0.7, 0.6, 0.4]) },
+      { t: 2.4, aL: A([0.36, -0.82, 0.25], [-0.1, 0.05, 0.99], [0.5, 0.8, 0.3]) },
+      { t: 2.7, ease: 'out3', aL: A([0.34, -0.86, 0.18], [0.05, -0.25, 0.96], [0.2, 0.2, 0.95]) },
+      { t: 3.3, aL: M_STAND.aL },
+      { t: 1.4, head: [-2, -2, 0] }, { t: 1.8, head: [12, -6, 0] }, { t: 2.6, head: [10, -4, 0] },
+      { t: 3.0, ease: 'out3', head: [-4, 42, 4] }, { t: 3.6, head: [-3, 38, 3] }, { t: 4.2, head: [-2, -2, 0] },
     ],
   },
   walk: {
-    dur: 1.167, loop: true, note: 'unhurried walk, the staff carried upright', from: M_STAND, as: [['Walk', 1]],
-    keys: gait({ dur: 1.167, stride: 0.19, lift: 0.06, stance: 0.6, drop: 0.03, bounce: 0.012, sway: 0.02, twist: 5, width: -0.02, kick: 0, lean: [2, 2] }, (ph) => {
+    dur: 0.95, loop: true, note: 'unhurried, upright walk; the staff swings forward with each step like a pilgrim staff, the free hand loose (speed 1 = 2.4 m/s)', from: M_STAND, as: [['Walk', 1]],
+    keys: gait({ dur: 0.95, stride: strideFor(2.4, 0.95, 0.58), lift: 0.09, stance: 0.58, drop: 0.05, bounce: 0.02, sway: 0.03, twist: 8, width: -0.02, kick: 6, lean: [3, 2], off: -0.03 }, (ph) => {
       const c = Math.cos(2 * Math.PI * ph);
-      return { head: [0, 0, 0], aR: A([0.3, -0.93, 0.15 + 0.06 * c], [0.2, -0.85, 0.5], [0.02, 1, 0.04 * c]), aL: A([0.25, -0.95, -0.05 - 0.2 * c], [0.2, -0.9, 0.3 - 0.2 * c]) };
+      return { head: [0, 0, 0], aR: A([0.3, -0.9, 0.15 + 0.16 * c], [0.2, -0.75, 0.6 + 0.1 * c], [0.02, 1, 0.12 * c]), aL: A([0.25, -0.95, -0.05 - 0.3 * c], [0.2, -0.85, 0.3 - 0.3 * c]) };
     }),
   },
   run: {
-    dur: 0.7, loop: true, note: 'gliding run: staff couched forward at the hip, the free arm swept back', from: M_STAND, as: [['Run', 1]],
-    keys: gait({ dur: 0.7, stride: 0.32, lift: 0.13, stance: 0.4, drop: 0.09, bounce: 0.02, sway: 0.012, twist: 6, width: -0.03, kick: 22, lean: [10, 8] }, (ph) => {
+    dur: 0.68, loop: true, note: 'gliding run: long low strides, staff couched forward at the hip like a lance, the free arm swept back (speed 1 = 7 m/s)', from: M_STAND, as: [['Run', 1]],
+    keys: gait({ dur: 0.68, stride: strideFor(7, 0.68, 0.3), lift: 0.22, stance: 0.3, drop: 0.13, bounce: 0.04, sway: 0.012, twist: 9, width: -0.03, kick: 42, lean: [14, 10], off: -0.1 }, (ph) => {
       const c = Math.cos(2 * Math.PI * ph);
-      return { head: [6, 0, 0], aR: A([0.3, -0.85, -0.35 + 0.06 * c], [0.25, -0.6, 0.75], [0, 0.5, 0.87]), aL: A([0.4, -0.65, -0.65 - 0.08 * c], [0.35, -0.5, -0.8], [0.6, -0.2, -0.75]) };
+      return { head: [6, 0, 0], aR: A([0.3, -0.85, -0.3 + 0.12 * c], [0.25, -0.6, 0.75], [0, 0.45, 0.89]), aL: A([0.4, -0.62, -0.68 - 0.12 * c], [0.35, -0.45, -0.82], [0.6, -0.2, -0.75]) };
     }),
   },
   cast_bolt: {
@@ -843,18 +921,18 @@ const MAGE: Record<string, Move> = {
     ],
   },
   blink_out: {
-    dur: 0.22, note: 'blink away: folds down and round into himself (hide the model as it ends)', from: M_STAND,
+    dur: 0.22, note: 'blink away: snaps down into a crouch, cloak wrapped, staff and arm drawn in, feet planted (the game hides the model as it ends)', from: M_STAND,
     keys: [
-      { t: 0.08, ease: 'out3', hip: [0, -0.16, 0], pelvis: [10, 0, 0], spine: [24, 30, 0], head: [25, 30, 0],
+      { t: 0.08, ease: 'out3', hip: [0, -0.2, 0], pelvis: [12, 10, 0], spine: [26, 8, 0], head: [28, 0, 0],
         aR: A([0.1, -0.8, 0.55], [-0.7, 0.5, 0.5], [-0.4, 0.9, 0]), aL: A([0.1, -0.6, 0.8], [-0.9, 0.2, 0.4]) },
-      { t: 0.22, ease: 'in', root: 150, hip: [0, -0.45, 0], pelvis: [20, 0, 0], spine: [40, 0, 0], head: [35, 0, 0] },
+      { t: 0.22, ease: 'in', hip: [0, -0.42, 0.02], pelvis: [22, 6, 0], spine: [40, 4, 0], head: [38, 0, 0], fL: { p: [0, 0, 0.08], pitch: 20 }, fR: { pitch: 30 } },
     ],
   },
   blink_in: {
-    dur: 0.32, note: 'blink arrival: unwinds out of the fold and snaps open, arms wide, then settles', from: M_FOLDED, to: M_STAND, back: [0.17, 0.32],
+    dur: 0.32, note: 'blink arrival: rises out of the crouch and snaps open, arms wide, then settles (feet planted)', from: M_FOLDED, to: M_STAND, back: [0.17, 0.32],
     keys: [
-      { t: 0.11, ease: 'out3', root: 0, hip: [0, 0.03, 0], pelvis: [-4, 5, 0], spine: [-12, 0, 0], head: [-10, 0, 0],
-        aR: A([0.8, -0.3, 0.3], [0.6, 0.2, 0.75], [0, 1, 0]), aL: A([0.85, -0.2, 0.2], [0.8, 0.3, 0.4]) },
+      { t: 0.11, ease: 'out3', hip: [0, 0.03, 0], pelvis: [-4, 5, 0], spine: [-12, 0, 0], head: [-10, 0, 0],
+        aR: A([0.8, -0.3, 0.3], [0.6, 0.2, 0.75], [0, 1, 0]), aL: A([0.85, -0.2, 0.2], [0.8, 0.3, 0.4]), fL: { pitch: 0 }, fR: { pitch: 0 } },
     ],
   },
   channel_pyre: {
@@ -883,21 +961,27 @@ const MAGE: Record<string, Move> = {
     ],
   },
   surge: {
-    dur: 0.448, note: 'surging dash: three fast strides with the staff levelled like a lance (damage is on contact throughout)', from: M_STAND, as: [['Charge', 3.2, 1.433]],
+    dur: 0.448, note: 'surging dash: a low push-off and two long gliding bounds with the staff levelled like a lance, robe streaming, braced skid at the end (damage on contact throughout)', from: M_STAND, as: [['Charge', 3.2, 1.433]],
     keys: [
-      { t: 0.06, ease: 'out3', pelvis: [20, -30, 0], spine: [18, -10, 0], hip: [0, -0.2, 0.12], head: [14, 0, 0],
-        aR: A([0.3, -0.5, 0.8], [0.05, -0.1, 0.99], [0, 0.1, 0.99]), aL: A([0.5, -0.5, -0.7], [0.4, -0.6, -0.7]) },
-      ...gait({ dur: 0.3, stride: 0.38, lift: 0.12, stance: 0.4, drop: 0, bounce: 0, sway: 0, twist: 0, width: 0, kick: 20, lean: [0, 0] }, () => ({}), 8, 0.05, true),
-      { t: 0.4, ease: 'out3', hip: [0, -0.26, 0.2], fL: { p: [0, 0, 0.4], pitch: 0, yaw: 0 }, fR: { p: [0.06, 0, -0.38], pitch: 30, yaw: 30 } },
+      { t: 0.05, ease: 'out3', pelvis: [24, -30, 0], spine: [18, -10, 0], hip: [0, -0.26, 0.1], head: [14, 0, 0],
+        aR: A([0.3, -0.5, 0.8], [0.05, -0.1, 0.99], [0, 0.1, 0.99]), aL: A([0.5, -0.5, -0.7], [0.4, -0.6, -0.7]),
+        fL: { p: [0, 0, 0.32] }, fR: { p: [0.06, 0, -0.42], pitch: 40 } },
+      { t: 0.13, ease: 'out', hip: [0, -0.12, 0.1], fL: { p: [0, 0.32, 0.3], pitch: 10, rel: 1 }, fR: { p: [0.06, 0.22, -0.5], pitch: 55, rel: 1 } },
+      { t: 0.21, ease: 'in', hip: [0, -0.26, 0.08], fL: { p: [0, 0, 0.12], pitch: 0, rel: 0 }, fR: { p: [0.06, 0.25, -0.2], pitch: 40, rel: 1 } },
+      { t: 0.29, ease: 'out', hip: [0, -0.12, 0.1], fR: { p: [0.06, 0.34, 0.3], pitch: 10, rel: 1 }, fL: { p: [0, 0.2, -0.5], pitch: 55, rel: 1 } },
+      { t: 0.38, ease: 'in', hip: [0, -0.28, 0.18], fL: { p: [0, 0, 0.42], pitch: -8, yaw: 0, rel: 0 }, fR: { p: [0.06, 0, -0.4], pitch: 30, yaw: 30, rel: 0 } },
+      { t: 0.448, ease: 'out', hip: [0, -0.26, 0.2] },
     ],
   },
   ward: {
-    dur: 2.333, note: 'ward: drops side-on behind the staff held slanted across the front, free palm braced out (held at 0.5s by the game); also the flinch when hurt', from: M_STAND, back: [1.9, 2.333], as: [['Block', 1]],
+    dur: 2.333, note: 'ward: drops into a wide low stance side-on, sweeps the staff across the front at a hard diagonal and drives the free palm out at face height, head down behind it; the ward pulses (held at 0.5s by the game); also the flinch when hurt', from: M_STAND, back: [1.9, 2.333], as: [['Block', 1]],
     keys: [
-      { t: 0.18, ease: 'out3', hip: [0, -0.2, -0.06], pelvis: [6, -30, 0], spine: [10, -5, 0], head: [10, 0, 0],
-        aR: A([0.1, -0.35, 0.93], [-0.45, 0.25, 0.86], [-0.5, 0.85, 0.15]), aL: A([0.05, -0.05, 1], [-0.05, 0.15, 0.99], [0, 0.95, -0.3]),
-        fR: { p: [0.06, 0, -0.25], yaw: 45 }, fL: { p: [0, 0, 0.2] } },
-      { t: 0.5, ease: 'out', hip: [0, -0.23, -0.07] }, { t: 1.2, hip: [0, -0.2, -0.06] }, { t: 1.9, hip: [0, -0.23, -0.07] },
+      { t: 0.08, ease: 'out3', hip: [0, -0.1, -0.04], pelvis: [0, 10, 0], spine: [-6, 14, 0], head: [0, 0, 0],
+        aR: A([0.5, -0.4, 0.75], [0.2, 0.4, 0.9], [0.3, 0.9, 0.2]), aL: A([0.4, -0.7, -0.5], [0.1, 0.4, -0.9]) },
+      { t: 0.18, ease: 'out3', hip: [0, -0.3, -0.06], pelvis: [8, -38, 0], spine: [12, -6, 4], head: [16, 0, 0],
+        aR: A([0.15, -0.3, 0.94], [-0.55, 0.25, 0.8], [-0.72, 0.66, 0.2]), aL: A([0.1, 0.1, 1], [-0.05, 0.3, 0.95], [0, 0.95, -0.3]),
+        fR: { p: [0.12, 0, -0.3], yaw: 50 }, fL: { p: [0.04, 0, 0.26] } },
+      { t: 0.5, ease: 'out', hip: [0, -0.33, -0.07] }, { t: 1.2, hip: [0, -0.3, -0.06] }, { t: 1.9, hip: [0, -0.33, -0.07] },
     ],
   },
   dodge: {
@@ -959,24 +1043,37 @@ const R_WRAPPED = S2([-0.85, -0.25, 0.35], [-0.94, 0.1, 0.34], [-0.34, 0, -0.94]
 
 const REAPER: Record<string, Move> = {
   idle: {
-    dur: 3.233, loop: true, note: 'scythe resting on the right shoulder, hip cocked, weight on the left leg; the blade is shrugged higher now and then', from: R_REST, as: [['Idle', 1]],
+    dur: 4.8, loop: true, note: 'scythe on the right shoulder, hip cocked: breathing, the weight swapping hips, the blade shrugged higher and rolled, a slow look over the left shoulder and back', from: R_REST, as: [['Idle', 1]],
     keys: [
-      { t: 1.6, hip: [0.055, -0.045, 0], spine: [-5, 5, 7] },
-      { t: 2.0, aR: R_REST.aR, head: [0, 4, -4] },
-      { t: 2.25, ease: 'out', aR: A([0.25, -0.75, 0.6], [-0.15, 0.95, 0.3], [0.1, 0.8, -0.6], [0, -0.6, -0.8]), head: [-4, -8, -2] },
-      { t: 2.6, ease: 'io', aR: R_REST.aR }, { t: 2.9, head: [0, 4, -4] },
+      { t: 1.0, hip: [0.065, -0.05, 0], pelvis: [-2, -12, -7], spine: [-5, 5, 8] },
+      { t: 2.0, hip: [0.04, -0.035, 0.01], pelvis: [-1, -8, -3], spine: [-3, 3, 4] },
+      { t: 2.8, hip: [-0.02, -0.05, 0.02], pelvis: [-1, -4, 4], spine: [-4, 6, -3], fR: { p: [0.08, 0, 0.14], yaw: 30, pitch: 18 } },
+      { t: 3.7, hip: [0.02, -0.04, 0.01], pelvis: [-2, -8, -2], spine: [-4, 5, 3], fR: { p: [0.08, 0, 0.14], yaw: 30, pitch: 0 } },
+      { t: 1.3, aR: R_REST.aR },
+      { t: 1.55, ease: 'out', aR: A([0.25, -0.74, 0.62], [-0.15, 0.96, 0.25], [0.12, 0.82, -0.56], [0, -0.55, -0.83]) },
+      { t: 1.9, ease: 'io', aR: R_REST.aR },
+      { t: 3.0, aR: R_REST.aR },
+      { t: 3.3, ease: 'out3', aR: A([0.28, -0.78, 0.55], [-0.2, 0.92, 0.35], [0.15, 0.7, -0.7], [-0.3, -0.6, -0.75]) },
+      { t: 3.8, ease: 'io', aR: R_REST.aR },
+      { t: 0.8, aL: R_REST.aL },
+      { t: 1.4, aL: A([0.4, -0.88, -0.1], [0.3, -0.8, 0.5]) },
+      { t: 2.6, aL: A([0.3, -0.92, -0.2], [0.15, -0.7, 0.65]) },
+      { t: 0.4, head: [0, 4, -4] },
+      { t: 0.9, ease: 'out3', head: [-2, 32, -6] }, { t: 1.6, head: [0, 30, -5] },
+      { t: 2.0, ease: 'io', head: [4, -6, 2] }, { t: 2.9, head: [6, -10, 4] },
+      { t: 3.2, ease: 'out3', head: [-3, -30, 0] }, { t: 3.7, head: [-2, -26, 0] }, { t: 4.3, head: [0, 4, -4] },
     ],
   },
   walk: {
-    dur: 1.167, loop: true, note: 'prowling walk, scythe still on the shoulder', from: R_REST, as: [['Walk', 1]],
-    keys: gait({ dur: 1.167, stride: 0.2, lift: 0.07, stance: 0.6, drop: 0.05, bounce: 0.012, sway: 0.025, twist: 7, width: -0.02, kick: 0, lean: [3, 3] }, (ph) => {
+    dur: 0.95, loop: true, note: 'prowling walk, scythe on the shoulder, hips rolling (speed 1 = 2.4 m/s)', from: R_REST, as: [['Walk', 1]],
+    keys: gait({ dur: 0.95, stride: strideFor(2.4, 0.95, 0.58), lift: 0.1, stance: 0.58, drop: 0.07, bounce: 0.02, sway: 0.04, twist: 10, width: -0.03, kick: 8, lean: [4, 4], off: -0.03 }, (ph) => {
       const c = Math.cos(2 * Math.PI * ph);
-      return { head: [2, 0, 0], aR: R_REST.aR, aL: A([0.35, -0.9, -0.15 - 0.2 * c], [0.2, -0.85, 0.3 - 0.2 * c]) };
+      return { head: [3, 0, 0], aR: R_REST.aR, aL: A([0.35, -0.9, -0.15 - 0.3 * c], [0.2, -0.85, 0.3 - 0.3 * c]) };
     }),
   },
   run: {
-    dur: 0.62, loop: true, note: 'low sprint, bent far forward, the scythe trailing behind on the right with its blade just off the ground', from: R_REST, as: [['Run', 1]],
-    keys: gait({ dur: 0.62, stride: 0.4, lift: 0.16, stance: 0.36, drop: 0.2, bounce: 0.03, sway: 0.012, twist: 8, width: -0.02, kick: 35, lean: [22, 20] }, () => ({ head: [14, 0, 0], ...R_TRAIL })),
+    dur: 0.62, loop: true, note: 'low sprint, bent far forward, long bounding strides, the scythe trailing behind with its blade just off the ground (speed 1 = 7 m/s)', from: R_REST, as: [['Run', 1]],
+    keys: gait({ dur: 0.62, stride: strideFor(7, 0.62, 0.3), lift: 0.26, stance: 0.3, drop: 0.2, bounce: 0.045, sway: 0.015, twist: 10, width: -0.02, kick: 50, lean: [22, 18], off: -0.1 }, () => ({ head: [12, 0, 0], ...R_TRAIL })),
   },
   combo1: {
     dur: 0.607, hits: [0.22], note: 'combo 1: flat two-handed sweep at waist height, right to left, stepping in; ends wrapped round the left side', from: R_REST, back: [0.46, 0.607], as: [['Slash', 2.8, 1.7]],
@@ -1024,16 +1121,16 @@ const REAPER: Record<string, Move> = {
     ],
   },
   hook_pull: {
-    dur: 0.7, hits: [0.2, 0.42], note: 'hook and pull: a one-armed lunge throws the blade out past the target, then both hands rip it back', from: R_REST, back: [0.56, 0.7],
+    dur: 0.7, hits: [0.2, 0.42], note: 'hook and pull: both hands wind the scythe back over the right shoulder, then a two-handed lunging throw drives the blade out at full reach past the target (bite 0.20), then she leans back and rips it home (pull 0.42)', from: R_REST, back: [0.56, 0.7],
     keys: [
-      { t: 0.1, ease: 'out3', pelvis: [6, -30, 0], spine: [8, -20, 0], hip: [0, -0.14, -0.1], head: [6, 0, 0],
-        aR: A([0.45, -0.7, -0.55], [0.2, -0.3, 0.93], [0, 0.1, 0.99], [0, -1, 0]), aL: A([0.2, -0.7, 0.7], [-0.4, 0.1, 0.9]), fL: { p: [0, 0.05, 0.15] } },
-      { t: 0.2, ease: 'in3', pelvis: [22, 25, 0], spine: [20, 30, 0], hip: [0, -0.3, 0.3], head: [12, 0, 0],
-        aR: A([0.1, -0.1, 0.99], [0, 0, 1], [0, 0.05, 1], [0, -1, 0]), aL: A([0.6, -0.4, -0.7], [0.5, -0.5, -0.7]), fL: { p: [0, 0, 0.55] }, fR: { p: [0.1, 0, -0.35], pitch: 40 } },
-      { t: 0.3, ease: 'out', aR: A([0.1, -0.15, 0.98], [0, -0.05, 1], [0, -0.1, 0.99], [0, -1, 0]), hold: ['aL', 'hip', 'pelvis', 'spine'] },
-      { t: 0.42, ease: 'in3', pelvis: [-8, -20, 0], spine: [-14, -25, 0], hip: [0, -0.2, -0.15], head: [0, 0, 0],
-        ...S2([-0.35, -0.65, 0.25], [0, 0.15, 0.99], [0, -1, 0], 0, 0.18), fL: { p: [0, 0, 0.3] }, fR: { p: [0.1, 0, -0.3], pitch: 0 } },
-      { t: 0.48, ease: 'out', hip: [0, -0.22, -0.2], spine: [-16, -27, 0] },
+      { t: 0.1, ease: 'out3', pelvis: [-4, -35, 0], spine: [-8, -28, -4], hip: [0, -0.12, -0.1], head: [4, 0, 0],
+        ...S2([0.1, 0.35, -0.15], [0.2, 0.55, -0.8], [0, 0.7, 0.7], 1), fL: { p: [0, 0.05, 0.12] } },
+      { t: 0.2, ease: 'in3', pelvis: [22, 22, 0], spine: [20, 26, 0], hip: [0, -0.3, 0.3], head: [12, 0, 0],
+        ...S2([-0.2, -0.05, 0.95], [0.1, 0.05, 0.99], [0, -0.3, -0.95], 0, -0.3), fL: { p: [0, 0, 0.55] }, fR: { p: [0.1, 0, -0.35], pitch: 40 } },
+      { t: 0.3, ease: 'out', ...S2([-0.2, -0.1, 0.97], [0.1, -0.05, 0.99], [0, -0.4, -0.9], 0, -0.3), hold: ['hip', 'pelvis', 'spine'] },
+      { t: 0.42, ease: 'in3', pelvis: [-10, -22, 0], spine: [-16, -26, 0], hip: [0, -0.22, -0.16], head: [0, 0, 0],
+        ...S2([-0.3, -0.6, 0.3], [0, 0.2, 0.98], [0, -0.6, -0.8], 0, -0.22), fL: { p: [0, 0, 0.32] }, fR: { p: [0.1, 0, -0.32], pitch: 0 } },
+      { t: 0.48, ease: 'out', hip: [0, -0.24, -0.2], spine: [-18, -28, 0] },
     ],
   },
   leap_cleave: {
@@ -1050,41 +1147,49 @@ const REAPER: Record<string, Move> = {
     ],
   },
   rush: {
-    dur: 0.448, note: 'rush: three low strides with the blade dragging behind, ending braced with the scythe swung to the front (damage is on contact throughout)', from: R_REST, as: [['Charge', 3.2, 1.433]],
+    dur: 0.448, note: 'rush: a low push-off, two long bounding strides with the blade dragging behind, ending braced with the scythe swung round to the front (damage on contact throughout)', from: R_REST, as: [['Charge', 3.2, 1.433]],
     keys: [
-      { t: 0.06, ease: 'out3', pelvis: [26, -20, 0], spine: [22, -15, 0], hip: [0, -0.26, 0.1], head: [16, 0, 0], ...R_TRAIL },
-      ...gait({ dur: 0.3, stride: 0.4, lift: 0.14, stance: 0.4, drop: 0, bounce: 0, sway: 0, twist: 0, width: 0, kick: 25, lean: [0, 0] }, () => ({}), 8, 0.05, true),
-      { t: 0.34, hold: ['aR', 'aL', 'pelvis', 'spine'] },
-      { t: 0.41, ease: 'in3', hip: [0, -0.3, 0.18], pelvis: [14, 15, 0], spine: [12, 20, 0], ...S2([-0.25, -0.55, 0.7], [0.3, -0.1, 0.95], [-0.95, 0, 0.3], 1),
-        fL: { p: [0, 0, 0.42], pitch: 0, yaw: 0 }, fR: { p: [0.1, 0, -0.38], pitch: 30, yaw: 30 } },
+      { t: 0.05, ease: 'out3', pelvis: [30, -20, 0], spine: [24, -14, 0], hip: [0, -0.32, 0.08], head: [16, 0, 0], ...R_TRAIL,
+        fL: { p: [0, 0, 0.34] }, fR: { p: [0.1, 0, -0.42], pitch: 40 } },
+      { t: 0.13, ease: 'out', hip: [0, -0.16, 0.1], fL: { p: [0, 0.34, 0.32], pitch: 10, rel: 1 }, fR: { p: [0.08, 0.22, -0.5], pitch: 55, rel: 1 } },
+      { t: 0.21, ease: 'in', hip: [0, -0.32, 0.08], fL: { p: [0, 0, 0.12], pitch: 0, rel: 0 }, fR: { p: [0.08, 0.25, -0.2], pitch: 40, rel: 1 } },
+      { t: 0.29, ease: 'out', hip: [0, -0.16, 0.1], fR: { p: [0.08, 0.36, 0.3], pitch: 10, rel: 1 }, fL: { p: [0, 0.2, -0.5], pitch: 55, rel: 1 } },
+      { t: 0.31, hold: ['aR', 'aL', 'pelvis', 'spine'] },
+      { t: 0.4, ease: 'in3', hip: [0, -0.32, 0.18], pelvis: [14, 15, 0], spine: [12, 20, 0], ...S2([-0.25, -0.55, 0.7], [0.3, -0.1, 0.95], [-0.95, 0, 0.3], 1),
+        fL: { p: [0, 0, 0.44], pitch: -8, yaw: 0, rel: 0 }, fR: { p: [0.1, 0, -0.4], pitch: 30, yaw: 30, rel: 0 } },
+      { t: 0.448, ease: 'out', hip: [0, -0.3, 0.2] },
     ],
   },
   howl: {
-    dur: 1.367, note: 'howl: gathers, then throws the scythe straight up one-handed, chest out and head back', from: R_REST, back: [0.95, 1.367], as: [['WarCry', 2, 2.733]],
+    dur: 1.0, hits: [0.42], note: 'howl: gathers low (head down, scythe pulled in, still tightening) until 0.32, then at 0.42 throws the scythe straight up one-handed, chest out, head back, and holds the cry with the body still rising and shaking; the game hands over to Idle around 0.72', from: R_REST, back: [0.8, 1.0], as: [['WarCry', 2, 2.0]],
     keys: [
-      { t: 0.09, ease: 'out3', pelvis: [14, -10, 0], spine: [24, -5, 0], hip: [0, -0.2, 0], head: [25, 0, 0], aR: A([0.3, -0.8, 0.5], [-0.3, 0.3, 0.9], [0, 0.9, -0.4]), aL: A([0.3, -0.8, 0.4], [-0.4, 0.2, 0.9]) },
-      { t: 0.22, ease: 'out4', pelvis: [-6, 10, 0], spine: [-18, 8, 0], hip: [0, -0.08, 0.03], head: [-28, 0, 0],
+      { t: 0.12, ease: 'out3', pelvis: [14, -10, 0], spine: [24, -5, 0], hip: [0, -0.2, 0], head: [25, 0, 0], aR: A([0.3, -0.8, 0.5], [-0.3, 0.3, 0.9], [0, 0.9, -0.4]), aL: A([0.3, -0.8, 0.4], [-0.4, 0.2, 0.9]) },
+      { t: 0.33, ease: 'io', pelvis: [19, -12, 0], spine: [31, -6, 2], hip: [0, -0.28, -0.02], head: [36, 0, 0], aR: A([0.25, -0.85, 0.45], [-0.4, 0.25, 0.88], [0, 0.92, -0.38]), aL: A([0.25, -0.85, 0.42], [-0.5, 0.15, 0.85]) },
+      { t: 0.42, ease: 'out4', pelvis: [-6, 10, 0], spine: [-18, 8, 0], hip: [0, -0.08, 0.03], head: [-28, 0, 0],
         aR: A([0.35, 0.9, 0.2], [0.15, 0.98, 0.05], [0, 1, -0.08], [-0.3, 0, 0.95]), aL: A([0.8, -0.45, -0.4], [0.8, -0.4, 0.2]),
         fL: { p: [0.1, 0, -0.1], yaw: 20 }, fR: { p: [0.14, 0, 0.14], yaw: 25 } },
-      { t: 0.4, spine: [-21, 10, 0] }, { t: 0.55, spine: [-17, 6, 0] }, { t: 0.7, spine: [-21, 9, 0] }, { t: 0.9, spine: [-16, 8, 0] },
+      { t: 0.51, spine: [-23, 11, -2], head: [-34, 4, 0], hip: [0, -0.06, 0.03] },
+      { t: 0.6, spine: [-17, 5, 2], head: [-29, -4, 0] },
+      { t: 0.7, spine: [-24, 10, -1], head: [-36, 2, 0], aR: A([0.3, 0.94, 0.15], [0.1, 0.99, 0.05], [0, 1, -0.05], [-0.3, 0, 0.95]), aL: A([0.85, -0.35, -0.45], [0.85, -0.3, 0.2]) },
+      { t: 0.8, spine: [-19, 8, 0], head: [-28, 0, 0], hold: ['pelvis', 'hip', 'aR', 'aL', 'fL', 'fR'] },
     ],
   },
   guard: {
-    dur: 2.333, note: 'guard: the shaft snaps across the front in both hands, blade up at the right (held at 0.5s by the game); also the flinch when hurt', from: R_REST, back: [1.9, 2.333], as: [['Block', 1]],
+    dur: 2.333, note: 'guard: the shaft snaps ACROSS the front of the body, level, both hands shoulder-width apart, blade up at the right; low wide stance (held at 0.5s by the game); also the flinch when hurt', from: R_REST, back: [1.9, 2.333], as: [['Block', 1]],
     keys: [
-      { t: 0.18, ease: 'out3', hip: [0, -0.2, -0.05], pelvis: [8, -20, 0], spine: [12, -5, 0], head: [10, 0, 0],
-        ...S2([0.1, -0.2, 0.75], [0.9, 0.4, 0.2], [0, 1, 0], 1), fR: { p: [0.1, 0, -0.25], yaw: 45 }, fL: { p: [0, 0, 0.22] } },
-      { t: 0.5, ease: 'out', hip: [0, -0.22, -0.06] }, { t: 1.2, hip: [0, -0.2, -0.05] }, { t: 1.9, hip: [0, -0.22, -0.06] },
+      { t: 0.16, ease: 'out3', hip: [0, -0.26, -0.05], pelvis: [8, -12, 0], spine: [12, 4, 0], head: [12, 0, 0],
+        ...S2([-0.05, -0.18, 0.82], [0.97, 0.22, -0.05], [0, 1, 0.1], 0, -0.5), fR: { p: [0.14, 0, -0.22], yaw: 40 }, fL: { p: [0.04, 0, 0.24], yaw: 10 } },
+      { t: 0.5, ease: 'out', hip: [0, -0.28, -0.06] }, { t: 1.2, hip: [0, -0.26, -0.05] }, { t: 1.9, hip: [0, -0.28, -0.06] },
     ],
   },
   dodge: {
-    dur: 0.456, note: 'dodge: a low spinning sidestep, cloak and scythe wrapped close', from: R_REST, back: [0.36, 0.456], as: [['Roll', 3, 1.367]],
+    dur: 0.456, note: 'dodge: a low skimming dash, no spin: she drops almost to the ground, scythe pulled in tight, feet skidding wide, and comes up already turning back to the enemy (works whichever way the game moves her)', from: R_REST, back: [0.34, 0.456], as: [['Roll', 3, 1.367]],
     keys: [
-      { t: 0.06, ease: 'out3', hip: [0, -0.4, 0.05], pelvis: [20, -30, 0], spine: [26, -20, 0], head: [20, 0, 0],
-        aR: A([0.3, -0.8, 0.5], [-0.4, 0.6, 0.7], [-0.3, 0.6, -0.75], [0, -0.7, -0.7]), aL: A([0.3, -0.7, 0.6], [-0.6, 0.3, 0.7]),
-        fL: { p: [-0.06, 0, 0], pitch: 35 }, fR: { p: [0.2, 0.05, -0.1], pitch: 30 } },
-      { t: 0.05, root: 0 }, { t: 0.34, ease: 'io', root: 360 },
-      { t: 0.36, hold: ['hip', 'pelvis', 'spine', 'head', 'aR', 'aL'], fL: { p: [-0.04, 0, 0], pitch: 0 }, fR: { p: [0.08, 0, 0.14], pitch: 0 } },
+      { t: 0.06, ease: 'out3', hip: [0, -0.42, 0.02], pelvis: [24, -18, 6], spine: [28, -10, 4], head: [18, 0, 0],
+        aR: A([0.3, -0.75, 0.55], [-0.45, 0.55, 0.7], [-0.15, 0.85, -0.5], [0, -0.7, -0.7]), aL: A([0.3, -0.7, 0.6], [-0.6, 0.3, 0.7]),
+        fL: { p: [-0.02, 0, 0.3], pitch: 0, yaw: 0 }, fR: { p: [0.26, 0, -0.26], pitch: 30, yaw: 45 } },
+      { t: 0.2, ease: 'io', hip: [0.02, -0.46, 0.04], pelvis: [22, -14, 8], spine: [26, -6, 6], fR: { p: [0.3, 0.04, -0.3] } },
+      { t: 0.32, ease: 'out', hip: [0.03, -0.22, 0], pelvis: [8, -12, 0], spine: [10, 0, 4], head: [6, 0, 0], fL: { p: [-0.04, 0, 0.16] }, fR: { p: [0.14, 0, -0.06], pitch: 0 } },
     ],
   },
   hit: {
@@ -1095,17 +1200,19 @@ const REAPER: Record<string, Move> = {
     ],
   },
   death: {
-    dur: 2.3, note: 'death: staggers, the scythe swings down as the knees give, then sits back on the heels with head and arms hanging (holds)', from: R_REST, as: [['Kneel', 1.3, 3.833]],
+    dur: 2.3, note: 'death: jolted upright and back, a reeling half step, the knees go, she catches herself on the scythe for a beat, then it slides out and she pitches forward onto her side, the scythe arm flung out (holds)', from: R_REST, as: [['Kneel', 1.3, 3.833]],
     keys: [
-      { t: 0.14, ease: 'out3', pelvis: [-10, -10, 0], spine: [-20, -10, 0], head: [-25, 0, 0], hip: [0, -0.04, -0.1],
-        aR: A([0.6, -0.5, 0.5], [0.4, 0.3, 0.85], [0.3, 0.9, 0.2], [0, -0.2, -0.98]), aL: A([0.7, -0.6, -0.2], [0.7, -0.4, 0.5]) },
-      { t: 0.55, ease: 'io', hip: [0, -0.3, 0], pelvis: [8, -5, 0], spine: [18, -5, 4], head: [25, 0, 0],
-        aR: A([0.4, -0.6, 0.7], [0.2, -0.3, 0.93], [0.1, 0.5, 0.86], [0, -0.86, 0.5]), aL: A([0.3, -0.9, 0.2], [0.2, -0.9, 0.4]), fL: { p: [0, 0, 0] }, fR: { p: [0.06, 0, 0] } },
-      { t: 0.95, ease: 'in', hip: [0, -0.52, 0.32], pelvis: [4, 0, 0], spine: [14, 0, 0], head: [30, 0, 0], fL: { pitch: 80 }, fR: { pitch: 80 },
-        aR: A([0.35, -0.85, 0.35], [0.2, -0.8, 0.55], [0.1, -0.05, 0.99], [-0.8, -0.6, 0]) },
-      { t: 1.5, ease: 'io', hip: [0, -0.6, 0.2], pelvis: [-14, 0, 4], spine: [-10, 0, 6], head: [-45, 10, 10],
-        aR: A([0.4, -0.9, 0], [0.35, -0.9, 0.2], [0.3, -0.12, 0.95], [-1, 0.1, 0.3]), aL: A([0.4, -0.9, -0.1], [0.35, -0.9, 0.1]) },
-      { t: 1.9, ease: 'io', spine: [-6, 0, 8], head: [-50, 14, 12] },
+      { t: 0.12, ease: 'out4', pelvis: [-14, -18, 0], spine: [-24, -14, -6], head: [-35, 10, 0], hip: [0, -0.02, -0.12],
+        aR: A([0.7, -0.4, 0.4], [0.5, 0.3, 0.8], [0.3, 0.9, 0.2], [0, -0.2, -0.98]), aL: A([0.8, -0.4, -0.3], [0.8, -0.2, 0.5]), fR: { p: [0.1, 0, -0.12] } },
+      { t: 0.45, ease: 'io', hip: [0.02, -0.28, -0.04], pelvis: [8, -10, 4], spine: [18, -6, 6], head: [25, 0, 0],
+        aR: A([0.35, -0.6, 0.7], [0.15, -0.3, 0.94], [0.1, 0.5, 0.86], [0, -0.86, 0.5]), aL: A([0.3, -0.9, 0.2], [0.2, -0.9, 0.4]), fL: { p: [0, 0, 0.05] }, fR: { p: [0.08, 0, -0.08] } },
+      { t: 0.8, ease: 'in', hip: [0, -0.54, 0.3], pelvis: [6, -4, 4], spine: [16, 0, 6], head: [32, 0, 0], fL: { pitch: 80 }, fR: { pitch: 80 },
+        aR: A([0.3, -0.3, 0.9], [0.1, 0.2, 0.97], [0.05, 0.4, 0.9], [0, -0.9, 0.4]) },
+      { t: 1.15, hold: ['hip', 'pelvis', 'aR', 'aL'], spine: [20, 0, 8], head: [45, 6, 0] },
+      { t: 1.55, ease: 'in', hip: [0.05, -0.72, 0.42], pelvis: [70, -10, 22], spine: [30, -8, 14], head: [70, -30, 30],
+        aR: A([0.9, -0.2, 0.4], [0.9, -0.1, 0.4], [0.7, -0.2, 0.7], [0, -1, 0]), aL: A([0.4, -0.7, 0.6], [-0.1, -0.7, 0.7]) },
+      { t: 1.7, ease: 'out', hip: [0.06, -0.74, 0.44], pelvis: [74, -10, 24] },
+      { t: 1.9, ease: 'io', spine: [32, -8, 16], head: [75, -34, 32] },
     ],
   },
 };

@@ -428,46 +428,98 @@ kbd {
 .hero-tag small { font-size: 13px; color: var(--bone-1); text-shadow: var(--outline); max-width: 46vw; }
 
 /* -------------------------------------------------------------------------
-   Touch controls (phones and tablets)
+   Controls: mouse caps, pressed slots, and the Controls page in Settings
    ------------------------------------------------------------------------- */
-#touch { display: none; }
+/* A small pixel mouse with one button filled: left (walk, attack), right (block), middle (camera) */
+.mcap { display: inline-block; position: relative; width: 10px; height: 14px; border: 2px solid var(--bone-2); background: var(--soot-0); vertical-align: -2px; flex: none; }
+.mcap::before { content: ''; position: absolute; top: 0; width: 3px; height: 5px; background: var(--bone-1); }
+.mcap.l::before { left: 0; }
+.mcap.r::before { right: 0; }
+.mcap.m::before { left: 2px; width: 2px; }
+.slot .mcap { position: absolute; left: 3px; top: 3px; border-color: var(--iron-3); }
+.slot .mcap::before { background: var(--bone-2); }
+.slot kbd.none { background: var(--iron-2); color: var(--bone-3); }
+.slot.down { border-color: var(--bone-1); background: var(--soot-3); transform: translateY(2px); }
+.ctl .hint .mcap { margin: 0 2px; }
+.ctl-group { margin: 14px 0 2px; font-family: var(--font-px-s); font-weight: 700; font-size: 16px; line-height: 16px; letter-spacing: 1px; text-transform: uppercase; color: var(--bone-3); }
+.ctl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; border-bottom: 2px solid var(--iron-1); }
+.ctl-name { color: var(--bone-1); }
+.ctl-keys { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ctl-mouse { display: grid; place-items: center; width: 24px; height: 32px; }
+.ctl-key {
+  min-width: 44px; height: 32px; padding: 0 8px; font-family: var(--font-px); font-weight: 700; font-size: 24px; line-height: 1; white-space: nowrap;
+  color: var(--soot-0); background: var(--bone-2); border: 0; border-bottom: 2px solid var(--iron-3);
+}
+.ctl-key:hover { background: var(--bone-1); }
+.ctl-key.add { color: var(--bone-3); background: transparent; border: 2px solid var(--iron-2); }
+.ctl-key.add:hover { color: var(--bone-1); border-color: var(--bone-2); }
+.ctl-key.wait { background: var(--ember); border-bottom-color: var(--rust-2); color: var(--soot-0); font-size: 20px; }
+.ctl-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.unbound { color: var(--bone-3); font-style: italic; }
+
+/* -------------------------------------------------------------------------
+   Touch controls (phones and tablets)
+   Left thumb: a stick that floats to wherever the thumb lands in the lower left.
+   Right thumb: ATTACK (84) in the corner; dodge and block (60) on an arc round it;
+   the four skills (54) on a second arc; the potion (52) set apart; talk (56) shows
+   only when something is near. Laid out at scale 1 in px from the corner, then
+   scaled as one cluster with --k. Every target >= 48px with >= 8px between.
+   ------------------------------------------------------------------------- */
+#touch { display: none; --k: 1; }
 #stickzone { display: none; }
 #stick {
-  pointer-events: auto; position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(28px, env(safe-area-inset-bottom));
-  width: 124px; height: 124px; touch-action: none; background: rgba(10, 9, 8, 0.35); border: 2px solid var(--iron-3); opacity: 0.6;
+  pointer-events: auto; position: absolute; left: calc(var(--safe-l) + 12px); bottom: calc(var(--safe-b) + 14px);
+  width: 120px; height: 120px; touch-action: none; background: rgba(10, 9, 8, 0.3); border: 2px solid var(--iron-2); opacity: 0.45;
 }
 /* Four ticks mark the directions */
 #stick::before { content: ''; position: absolute; inset: 6px; background:
   linear-gradient(var(--iron-3), var(--iron-3)) 50% 0 / 2px 10px no-repeat, linear-gradient(var(--iron-3), var(--iron-3)) 50% 100% / 2px 10px no-repeat,
   linear-gradient(var(--iron-3), var(--iron-3)) 0 50% / 10px 2px no-repeat, linear-gradient(var(--iron-3), var(--iron-3)) 100% 50% / 10px 2px no-repeat; }
-#stick.live { opacity: 1; }
-#knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; background: var(--soot-2); border: 2px solid var(--bone-2); box-shadow: 0 3px 0 var(--soot-0); }
-.acts { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 270px; height: 270px; }
-.acts button {
-  pointer-events: auto; position: absolute; width: 60px; height: 60px; padding: 0; display: grid; place-items: center; overflow: hidden; touch-action: none;
-  color: var(--bone-1); background: rgba(18, 16, 14, 0.78); border: 2px solid var(--iron-3);
+#stick.live { opacity: 1; border-color: var(--iron-3); }
+#knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px; background: var(--soot-2); border: 2px solid var(--bone-2); box-shadow: 0 3px 0 var(--soot-0); }
+#stick.live #knob { background: var(--soot-3); border-color: var(--bone-1); }
+.acts {
+  position: absolute; right: var(--safe-r); bottom: var(--safe-b); width: 315px; height: 315px; pointer-events: none;
+  transform: scale(var(--k)); transform-origin: 100% 100%;
 }
-.acts button svg.ico { width: 36px; height: 36px; }
-.acts button:active { background: var(--soot-3); border-color: var(--bone-1); transform: translateY(2px); }
+.acts button {
+  pointer-events: auto; position: absolute; width: 54px; height: 54px; padding: 0; display: grid; place-items: center; overflow: hidden; touch-action: none;
+  color: var(--bone-1); background: rgba(18, 16, 14, 0.8); border: 2px solid var(--iron-3); box-shadow: 0 2px 0 var(--soot-0);
+}
+.acts button svg.ico { width: 36px; height: 36px; position: relative; z-index: 1; }
+.acts button.down { background: var(--soot-3); border-color: var(--bone-1); transform: translateY(2px); box-shadow: none; }
 .acts button.off { color: var(--iron-3); border-color: var(--iron-1); }
-.acts .big { width: 92px; height: 92px; right: 0; bottom: 0; background: rgba(138, 69, 32, 0.88); border-color: var(--bone-2); }
-.acts .big svg.ico { width: 60px; height: 60px; }
-.acts [data-act='roll'] { right: 128px; bottom: 16px; }
-.acts [data-act='potion'] { right: 95px; bottom: 95px; overflow: visible; color: var(--crimson-3); }
-.acts [data-act='potion'].off { color: var(--iron-3); }
-.acts [data-act='potion'] em { position: absolute; right: -6px; top: -6px; min-width: 20px; height: 18px; padding: 0 3px; font-style: normal; font-family: var(--font-px); font-weight: 700; font-size: 24px; line-height: 16px; background: var(--bone-1); color: var(--soot-0); }
-.acts [data-act='fire'] { right: 16px; bottom: 128px; }
-.acts #blockbtn { right: 190px; bottom: 62px; width: 56px; height: 56px; }
-.acts [data-act='charge'] { right: 173px; bottom: 131px; width: 54px; height: 54px; }
-.acts [data-act='cry'] { right: 105px; bottom: 188px; width: 54px; height: 54px; }
-.acts [data-act='whirl'] { right: 26px; bottom: 209px; width: 54px; height: 54px; }
-.acts [data-act='talk'] { right: 183px; bottom: 209px; width: 54px; height: 54px; display: none; }
-.acts [data-act='talk'].ready { display: grid; border-color: var(--ember); color: var(--ember); }
+/* cooldown: the shutter sits behind the glyph so the skill stays readable */
+.acts .cd { z-index: 0; }
+/* attack: the one rust plate */
+.acts .big { width: 84px; height: 84px; right: 0; bottom: 0; background: rgba(138, 69, 32, 0.9); border-color: var(--bone-2); }
+.acts .big svg.ico { width: 48px; height: 48px; }
+.acts .big.down { background: var(--rust-1); border-color: var(--bone-1); }
+/* inner arc: dodge on the left, block above */
+.acts .mid { width: 60px; height: 60px; }
+.acts [data-act='roll'] { right: 98px; bottom: 12px; }
+.acts #blockbtn { right: 12px; bottom: 98px; }
+.acts #blockbtn.active, .acts #blockbtn.down { background: var(--soot-3); border-color: var(--bone-1); }
+/* outer arc: skills 1 to 4, from the left round to the top */
+.acts .s1 { right: 189px; bottom: 15px; }
+.acts .s2 { right: 166px; bottom: 102px; }
+.acts .s3 { right: 102px; bottom: 166px; }
+.acts .s4 { right: 15px; bottom: 189px; }
+.acts .skill { border-color: var(--iron-2); }
 .acts .skill.ready { border-color: var(--bone-2); }
+.acts .skill.warcry { border-color: var(--ember); }
+/* talk: in the gap between the arcs, only when something is near */
+.acts #talkbtn { right: 92px; bottom: 92px; width: 56px; height: 56px; display: none; }
+.acts #talkbtn.ready { display: grid; border-color: var(--ember); color: var(--ember); }
+/* potion: set apart past the end of the skill arc, so a skill press never drinks it */
+.acts .pot { right: 263px; bottom: 16px; width: 52px; height: 52px; overflow: visible; color: var(--crimson-3); border-color: var(--crimson-2); }
+.acts .pot.off { color: var(--iron-3); border-color: var(--iron-1); }
+.acts .pot em { position: absolute; z-index: 2; right: -8px; top: -8px; min-width: 20px; height: 18px; padding: 0 3px; font-style: normal; font-family: var(--font-px); font-weight: 700; font-size: 24px; line-height: 16px; text-align: center; background: var(--bone-1); color: var(--soot-0); }
 
 @media (pointer: coarse) {
   #touch { display: block; }
-  #stickzone { display: block; pointer-events: auto; position: absolute; left: 0; bottom: 0; width: 46vw; height: 52vh; touch-action: none; }
+  /* the stick floats anywhere in the lower left: below the status plate, left of the right-thumb cluster */
+  #stickzone { display: block; pointer-events: auto; position: absolute; left: 0; bottom: 0; width: 40vw; height: 62vh; touch-action: none; }
   #actionbar { display: none; }
   #lcol { width: 276px; gap: 6px; left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); }
   #unit { padding: 6px 8px 4px; gap: 0 8px; }
@@ -514,7 +566,6 @@ kbd {
   #bossbar { left: 300px; right: 214px; top: calc(max(6px, env(safe-area-inset-top)) + 54px); transform: none; }
   /* Menu and bag sit side by side, so the zone tag under the map has room to run left */
   #bagbtn { left: -98px; top: -2px; }
-  #stick { bottom: max(14px, env(safe-area-inset-bottom)); }
   /* Party: two names to a line, so four friends and the boss stay clear of the stick */
   #party { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; width: 100%; padding: 3px 8px 4px; font-size: 12px; }
   #party .phead { display: none; }
@@ -528,8 +579,6 @@ kbd {
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 430px) {
   #minimap { width: 88px; height: 88px; }
-  .acts [data-act='whirl'] { bottom: 196px; }
-  .acts [data-act='talk'] { bottom: 196px; }
 }
 /* Phones held upright: menu and bag buttons sit under the map, the pointer under them */
 @media (pointer: coarse) and (orientation: portrait) {
@@ -541,7 +590,10 @@ kbd {
   #qarrow { left: auto; right: 34px; margin: 0; top: calc(max(8px, env(safe-area-inset-top)) + 188px); }
   #toast { top: 38%; white-space: normal; width: max-content; max-width: 86vw; }
   #bossbar { top: calc(max(8px, env(safe-area-inset-top)) + 262px); }
-  .acts #blockbtn { right: 180px; } /* clear of the stick on a 390px-wide phone */
+  /* the same cluster, a little smaller; the potion moves above the skill arc, where the stick is not */
+  #touch { --k: 0.92; }
+  .acts .pot { right: 16px; bottom: 263px; }
+  #stickzone { width: 46vw; height: 44vh; }
   #bossbar .track { width: 62vw; }
 }
 @media (max-aspect-ratio: 1/1) {
@@ -967,6 +1019,16 @@ body:has(#screen.dead:not([hidden]), #screen.victory:not([hidden])) #touch { vis
   .bagwrap .ivempty { display: block; }
   .bagcol .hint.pick { display: none; }
   .wear .treasure { grid-template-columns: repeat(4, auto); justify-content: start; gap: 4px 20px; margin-top: 10px; padding-top: 0; border-top: 0; }
+}
+/* Phones on their side: the bag list starts at the top on the left; what you wear and carry sits over the item tag on the right.
+   Once an item is open its tag takes the whole right side, so its buttons stay on screen. */
+@media (min-width: 621px) and (max-height: 480px) {
+  .bagwrap { grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: 'bag wear' 'bag view'; grid-template-rows: auto 1fr; }
+  .gear { gap: 4px; }
+  .gslot { height: 44px; }
+  .wear .treasure { grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+  .bagwrap:has(#itemview.open) .wear { display: none; }
+  .bagwrap:has(#itemview.open) { grid-template-areas: 'bag view'; grid-template-rows: auto; }
 }
 
 /* -------------------------------------------------------------------------

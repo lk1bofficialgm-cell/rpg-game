@@ -21,7 +21,8 @@ import { initVfx, updateVfx, clearVfx, vfxHooks, vfxStats, hitSpark, shards as f
 import { openClassPicker } from './classpick';
 import { actionOf, caps, controlsEditorHTML, controlsListHTML, firstKey, isDown, isListening, keyShort, keysOf, mouseCap, onKeysChanged, wireControlsEditor, cancelListening, type Action, type Names } from './controls';
 import { paintTier, HERO_TIERS, tierCanvases } from './herotiers';
-import { grimCast } from './castlook';
+import { grimCast, grimWarden } from './castlook';
+import { enemyLook, updateHeroLook } from './herolook';
 import { animeVillager, backSword } from './anime';
 import { online, tick, signIn, signUp, signOut, fetchMe, cloudSave, createParty, joinParty, leaveParty, useToken } from './online';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -32,7 +33,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
-import { Particles, audioStart, isMuted, musicTick, setMusic, sfx, toggleMute } from './fx';
+import { Particles, audioStart, isMuted, kitSfx, matOf, musicTick, setMusic, sfx, soundProbe, toggleMute } from './fx';
 import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -74,16 +75,29 @@ composer?.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.5, 1.15);
 composer?.addPass(bloom);
 composer?.addPass(new OutputPass());
+// The rust look draws the scene straight into a small buffer (2x2 samples per chunky pixel) and the browser
+// blows it up with nearest-neighbour, so every chunky pixel is a whole number of real screen pixels.
+// (Read from the address here because HERO_X is set later, after an await.)
+const PIXEL_LOOK = engine === 'webgl' && new URLSearchParams(location.search).get('look') !== 'old';
+type Picture = 'chunky' | 'crisp' | 'sharp';
+const PICTURE_KEY = 'embervale-picture';
+/** Chunky pixels along the screen's mean side, sqrt(w * h): 1280x720 gets 3 / 2 / 1 px cells at device scale 1. */
+const PICTURE_GRID: Record<Picture, number> = { chunky: 320, crisp: 480, sharp: 720 };
+let picture: Picture = 'crisp';
+try { const v = localStorage.getItem(PICTURE_KEY); if (v && v in PICTURE_GRID) picture = v as Picture; } catch { /* private mode */ }
+if (PIXEL_LOOK) canvas.style.imageRendering = 'pixelated'; // scale the small buffer up without smearing
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.42 }, uSat: { value: 1.04 }, uRust: { value: 0 }, uRes: { value: new THREE.Vector2(1280, 720) } },
+  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.42 }, uSat: { value: 1.04 }, uRust: { value: 0 }, uRes: { value: new THREE.Vector2(1280, 720) }, uCell: { value: 3 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; uniform float uRust; uniform vec2 uRes; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; uniform float uRust; uniform vec2 uRes; uniform float uCell; varying vec2 vUv;
     float bayer(vec2 p){ vec2 q = floor(mod(p, 4.0)); float i = q.x + q.y * 4.0;
       float v = i < 0.5 ? 0. : i < 1.5 ? 8. : i < 2.5 ? 2. : i < 3.5 ? 10. : i < 4.5 ? 12. : i < 5.5 ? 4. : i < 6.5 ? 14. : i < 7.5 ? 6. : i < 8.5 ? 3. : i < 9.5 ? 11. : i < 10.5 ? 1. : i < 11.5 ? 9. : i < 12.5 ? 15. : i < 13.5 ? 7. : i < 14.5 ? 13. : 5.;
       return v / 16.0 - 0.5; }
     void main(){
-      vec2 uv = vUv; vec2 cell = uRes / 3.0; // the "rust" look draws the picture in chunky 3x3 pixels
-      if (uRust > 0.5) uv = (floor(vUv * cell) + 0.5) / cell;
+      // the "rust" look: one chunky pixel = uCell x uCell buffer pixels (1 or 2), read at its centre, where the
+      // linear filter averages its 2x2 samples; uRes is the buffer size. The browser scales it up pixel-exact.
+      vec2 uv = vUv; vec2 cellId = floor(gl_FragCoord.xy / uCell);
+      if (uRust > 0.5) uv = (cellId + 0.5) * uCell / uRes;
       vec4 c = texture2D(tDiffuse, uv);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       c.rgb = mix(vec3(l), c.rgb, uSat);
@@ -96,7 +110,7 @@ const grade = new ShaderPass({
         c.rgb = mix(vec3(l2), c.rgb, 0.62);
         c.rgb = mix(c.rgb * vec3(0.66, 0.76, 1.0) + vec3(0.004, 0.008, 0.02), c.rgb * vec3(1.04, 0.96, 0.86), smoothstep(0.05, 0.55, l2));
         c.rgb = pow(max(c.rgb, 0.0), vec3(1.06));
-        c.rgb = floor(c.rgb * 31.0 + 0.5 + bayer(floor(vUv * cell))) / 31.0;
+        c.rgb = floor(c.rgb * 31.0 + 0.5 + bayer(cellId)) / 31.0;
       }
       gl_FragColor = c;
     }`,
@@ -132,10 +146,27 @@ skyDome.renderOrder = -1;
 scene.add(skyDome);
 if (engine === 'webgpu') await gpuSky(skyDome, skyMat);
 
+/** Rust look: chunky-pixel size in real screen pixels (a whole number) and samples per chunky pixel side (2, or 1 to save time). */
+function pictureFit() {
+  const dw = innerWidth * devicePixelRatio, dh = innerHeight * devicePixelRatio;
+  const cell = Math.max(1, Math.round(Math.sqrt(dw * dh) / PICTURE_GRID[picture]));
+  const budget = [0, 0, 1.0e6, 2.4e6][gfx]; // most buffer pixels a 2x2-sampled picture may cost at this graphics level
+  const k = (dw / cell) * (dh / cell) * 4 <= budget ? 2 : 1;
+  return { cell, k, pr: (devicePixelRatio * k) / cell, rows: Math.round(dh / cell), cols: Math.round(dw / cell) };
+}
+let gfxReady = false; // resize() runs once before the graphics level below exists
 function resize() {
+  if (PIXEL_LOOK && gfxReady) {
+    const f = pictureFit();
+    renderer.setPixelRatio(f.pr);
+    grade.uniforms.uCell.value = f.k;
+    setSamples(f.k > 1 ? 0 : gfx >= 3 && !mobile ? 4 : 0); // 2x2 samples already smooth the edges
+  }
   renderer.setSize(innerWidth, innerHeight, false);
+  composer?.setPixelRatio(renderer.getPixelRatio()); // the composer keeps its own copy; without this a lower graphics level never shrank its buffers
   composer?.setSize(innerWidth, innerHeight);
-  grade.uniforms.uRes.value.set(innerWidth, innerHeight);
+  const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+  grade.uniforms.uRes.value.set(buf.x, buf.y);
   bloom.resolution.set(innerWidth / 2, innerHeight / 2);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 70 : 55;
@@ -158,12 +189,22 @@ function applyGfx() {
   renderer.shadowMap.type = gfx >= 3 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   const ms = gfx >= 3 ? 2048 : 1024;
   if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); sun.shadow.map?.dispose(); sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
-  const want = gfx >= 3 && !mobile ? 4 : 0;
+  if (!PIXEL_LOOK) setSamples(gfx >= 3 && !mobile ? 4 : 0); // (the rust look picks its own in resize)
+  gfxReady = true;
+  scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
+  resize();
+}
+/** The Picture setting: how big the rust look's chunky pixels are (saved on this device). */
+function setPicture(p: Picture) {
+  if (!(p in PICTURE_GRID)) return;
+  picture = p;
+  try { localStorage.setItem(PICTURE_KEY, p); } catch { /* ignore */ }
+  resize();
+}
+function setSamples(want: number) {
   if (composer) for (const rt of [composer.renderTarget1, composer.renderTarget2] as THREE.WebGLRenderTarget[]) {
     if (rt.samples !== want) { rt.samples = want; rt.dispose(); }
   }
-  scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
-  resize();
 }
 const fpsWin = { t: 0, n: 0, slow: 0 };
 /** Called every frame while playing: drop a quality level after ~4 slow seconds. */
@@ -297,6 +338,7 @@ function dressWorld() {
   const cx = MALGRATH_CAMP.x + 6, cz = MALGRATH_CAMP.z + 2;
   // camp: fire with logs to sit on, banners, supplies, a ring of palisade
   put('campfire', cx + 4, cz + 2);
+  world.addPool(cx + 4, cz + 2, 5.5); // grim look: the fire throws a warm pool over the camp
   put('log', cx + 6, cz + 2, Math.PI / 2); put('stump', cx + 3, cz + 4.2); put('stump', cx + 2.2, cz + 0.6);
   for (const [x, z, r] of [[-6, -7, 0.4], [7, -7, -0.4], [-2, 9, Math.PI], [11, 6, -1.6]]) put('banner', cx + x, cz + z, r);
   for (const [x, z, r] of [[8, -3, 0.3], [8.8, -2, 1.1], [9.4, -3.6, 0]]) put(Math.random() < 0.5 ? 'crate' : 'barrel', cx + x, cz + z, r);
@@ -493,7 +535,7 @@ const TYPES: Record<string, EType> = {
   },
   sentinel: {
     name: 'The Stone Sentinel', kind: 'big', hp: 700, dmg: 28, speed: 2.4, range: 3.4, windup: 0.9, cd: 1.3, xp: 220, gold: 120, r: 1.5, aggro: 14, lunge: 0, boss: true,
-    make: () => { const m = warden(); m.root.scale.setScalar(0.55); return m; },
+    make: () => { const m = HERO_X ? grimWarden(warden()) : warden(); m.root.scale.setScalar(0.55); return m; },
   },
   malgrath: {
     // World boss: slow, huge, and every slam is telegraphed with a red circle (move out of it!)
@@ -565,6 +607,7 @@ function spawnAt(T: EType, x: number, z: number, zone: Zone, mini?: string) {
     aura.name = 'eliteAura';
     m.root.add(aura);
   }
+  if (HERO_X) enemyLook(m.root, T.boss ? 'boss' : mods ? 'elite' : 'mob', T.r);
   scene.add(m.root);
   const bar = document.createElement('div');
   bar.className = mods ? 'ebar elite' : 'ebar';
@@ -595,6 +638,7 @@ function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: numbe
   e.hp -= dmg;
   e.flash = 0.15;
   floatText(String(dmg), e.x, e.y + 1.8, e.z, crit ? 'crit' : 'dmg');
+  if (HERO_X && !soft) sfx.hit(matOf(e.T.name, e.mods), crit);
   if (!HERO_X) sparks.burst(e.x, e.y + 0.8, e.z, crit ? '#ffd23f' : '#ffffff', crit ? 18 : 10, 6, 0.08, 0.35);
   else if (!soft) hitSpark(e.x, e.y + Math.min(1.3, 0.5 + e.T.r), e.z, kx, kz, kit.pal, crit);
   if (e.T.kind === 'slime') dust.burst(e.x, e.y + 0.6, e.z, e.T.name === 'Slime' ? '#3ec46d' : '#9a5ce0', 6, 3, 0.1, 0.5);
@@ -687,7 +731,7 @@ function dropItem(it: Item, x: number, z: number) {
   label.textContent = it.name;
   floatLayer.append(label);
   drops.push({ it, x, z, y, mesh: g, label, t: 0 });
-  if (it.rarity >= 2) { sfx.level(); sparks.burst(x, y + 1, z, RARITY[it.rarity].color, 24, 4, 0.1, 0.8, -2, 4); }
+  sfx.loot(it.rarity); if (it.rarity >= 2) { sparks.burst(x, y + 1, z, RARITY[it.rarity].color, 24, 4, 0.1, 0.8, -2, 4); }
 }
 function removeDrop(d: Drop) {
   scene.remove(d.mesh);
@@ -729,7 +773,7 @@ function updateDrops(dt: number) {
       }
       bag.push(d.it);
       floatText(d.it.name, P.x, P.y + 2.4, P.z, `pick r${d.it.rarity}`);
-      sfx.coin();
+      sfx.pickup(d.it.rarity);
       removeDrop(d);
       save();
     }
@@ -1005,11 +1049,12 @@ function updateEnemy(e: Enemy, dt: number) {
 // =====================================================================
 type BState = 'sleep' | 'wake' | 'idle' | 'slam' | 'throw' | 'charge' | 'wave' | 'recover' | 'enrage' | 'dead';
 const B = {
-  m: warden(), x: ARENA.x, z: ARENA.z - 3, y: 0.4, face: 0, hp: 1800, max: 1800,
+  m: HERO_X ? grimWarden(warden()) : warden(), x: ARENA.x, z: ARENA.z - 3, y: 0.4, face: 0, hp: 1800, max: 1800,
   state: 'sleep' as BState, t: 0, cd: 2, phase: 1, flash: 0, tx: 0, tz: 0, hit: false,
   thrown: 0, cx: 0, cz: 0, waveR: 0, waveHit: false, beaten: false, anim: 0,
 };
 scene.add(B.m.root);
+if (HERO_X) enemyLook(B.m.root, 'boss', 2.4);
 const RED = new THREE.MeshBasicMaterial({ color: '#ff3020', transparent: true, opacity: 0.35, depthWrite: false });
 const RED_EDGE = new THREE.MeshBasicMaterial({ color: '#ff5a3a', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
 function telegraph() {
@@ -1062,7 +1107,7 @@ function bossReset() {
 function damageBoss(dmg: number, crit: boolean) {
   if (B.state === 'sleep' || B.state === 'dead' || B.state === 'wake') return;
   B.hp -= dmg;
-  B.flash = 0.12;
+  B.flash = 0.12; if (HERO_X) sfx.hit('stone', crit);
   floatText(String(dmg), B.x + rand(-1, 1), B.y + 5, B.z, crit ? 'crit' : 'dmg');
   sparks.burst(P.x + Math.sin(P.face) * 1.6, P.y + 1.3, P.z + Math.cos(P.face) * 1.6, crit ? '#ffd23f' : '#ffffff', 12, 6, 0.08, 0.35);
   dust.burst(B.x, B.y + 3, B.z, '#8a8a94', 4, 4, 0.18, 0.7);
@@ -1344,12 +1389,13 @@ const kit = new HeroKit<Enemy>({
   G: () => G, walkable, groundY, moveDir,
   pointer: () => ({ foe: attackTarget ?? (mouseSeen && !mobile ? enemyAt(mouseX, mouseY) : null), ground: mouseSeen && !mobile ? groundAt(mouseX, mouseY) : null }),
   time: () => time, playing: () => mode === 'play',
-  floatText, sfx,
+  floatText: (s, x, y, z, c) => { if (c === 'info') sfx.uiError(); floatText(s, x, y, z, c); }, sfx: kitSfx,
   light: (x, y, z, k) => { fireLight.position.set(x, y, z); fireLight.intensity = Math.max(fireLight.intensity, k); },
   setWarCry: (t) => { warCryT = t; },
   emberBurst, swung: () => { tut.swings++; }, defended: () => { tut.defended = true; },
 }, heroClass, HERO_X);
 kit.warLeft = () => warCryT;
+soundProbe(() => ({ cls: heroClass, blocking: P.blocking && P.state === 'idle', lantern: kit.lanternT, live: HERO_X && mode === 'play' }));
 initVfx(scene, groundY, camera);
 vfxHooks.shake = (v) => { shake = Math.max(shake, v); };
 vfxHooks.stop = (s) => { freeze = Math.max(freeze, s); };
@@ -1543,20 +1589,20 @@ function explode(f: Fireball) {
 }
 function drinkPotion() {
   if (mode !== 'play' || P.state === 'dead') return;
-  if (P.potions <= 0) { floatText('No potions!', P.x, P.y + 2.4, P.z, 'info'); return; }
+  if (P.potions <= 0) { floatText('No potions!', P.x, P.y + 2.4, P.z, 'info'); sfx.uiError(); return; }
   if (P.hp >= P.maxHp) { floatText('HP is full', P.x, P.y + 2.4, P.z, 'info'); return; }
   P.potions--;
   const heal = Math.round(P.maxHp * 0.45);
   P.hp = Math.min(P.maxHp, P.hp + heal);
   floatText(`+${heal}`, P.x, P.y + 2.2, P.z, 'heal');
   sparks.burst(P.x, P.y + 1, P.z, '#5dff8a', 26, 3, 0.1, 0.9, -1, 3);
-  sfx.heal();
+  sfx.potion();
 }
 // Raise your shield just before a melee hit lands (within this many seconds) to parry it.
 const PARRY_WINDOW = 0.3;
 function parry(src: Enemy, fx: number, fz: number) {
   floatText('PARRY!', P.x, P.y + 2.7, P.z, 'crit');
-  sfx.clang();
+  sfx.parry(heroClass);
   if (HERO_X) kit.onBlock(true);
   else {
   sparks.burst(P.x + fx * 0.9, P.y + 1.3, P.z + fz * 0.9, '#ffe08a', 34, 8, 0.1, 0.45);
@@ -1625,7 +1671,7 @@ function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
     if (stops) {
       if (!G.powers.has('stoneskin')) P.st = Math.max(0, P.st - (10 + dmg * 0.6));
       P.stDelay = 0.9;
-      sfx.clang();
+      sfx.block(heroClass);
       if (HERO_X) kit.onBlock(false); else sparks.burst(P.x + fx * 0.8, P.y + 1.3, P.z + fz * 0.8, '#ffd23f', 18, 6, 0.08, 0.35);
       floatText('Blocked', P.x, P.y + 2.6, P.z, 'info');
       P.kbx = -fx * 4; P.kbz = -fz * 4;
@@ -1654,7 +1700,7 @@ function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
     P.hp = 0;
     P.state = 'dead';
     P.t = 0;
-    setTimeout(showDeath, 1800);
+    setTimeout(showDeath, 1800); sfx.death();
   } else if (P.state !== 'roll') { P.state = 'hurt'; P.t = 0; }
 }
 
@@ -1799,7 +1845,7 @@ function animateHero(dt: number) {
   }
   heroK.update(dt);
   if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
-  if (HERO_X) heroGear.update(hero.root.position.y);
+  if (HERO_X) { updateHeroLook(hero.root, heroK.model, camera, dungeon ? 1 : night, P.blocking); heroGear.update(hero.root.position.y); }
   const blink = P.iframes > 0 && P.state !== 'roll' && Math.floor(time * 20) % 2 === 0;
   hero.root.visible = (!blink || cine.manual) && !(HERO_X && kit.hidden);
 }
@@ -2763,12 +2809,12 @@ function endIntro() {
 // ---------- Tutorial ----------
 const tut = { step: 0, moved: 0, looked: 0, swings: 0, defended: false, menu: false, doneT: -1 };
 const TUT: Array<{ html: () => string; done: () => boolean }> = [
-  { html: () => mobile ? 'Use the <b>left stick</b> to walk' : '<kbd>Click</kbd> the ground to walk (or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>)  ·  hold <kbd>Shift</kbd> to sprint', done: () => tut.moved > 8 },
-  { html: () => mobile ? '<b>Drag the screen</b> to look around' : 'Look around: <b>right-click and drag</b>, or <kbd>←</kbd> <kbd>→</kbd>', done: () => tut.looked > 1.2 },
-  { html: () => `Follow the <b class="gold">golden light</b> to Elder Maren, then ${mobile ? `tap ${icon('talk')}` : 'press <kbd>E</kbd>'} to talk`, done: () => stage >= 1 },
-  { html: () => mobile ? `Tap ${icon('attack')} to attack. The <b>3rd hit</b> is a spin attack!` : '<kbd>Click</kbd> a monster to attack it (or <kbd>J</kbd>). The <b>3rd hit</b> is a spin attack!', done: () => tut.swings >= 3 },
-  { html: () => mobile ? `Enemies flash red before they strike: ${icon('roll')} to dodge, hold ${icon('block')} to block` : 'Enemies flash red before they strike: <kbd>Space</kbd> to dodge, hold <kbd>Q</kbd> to block', done: () => tut.defended },
-  { html: () => mobile ? `Tap ${icon('menu')} for your gear, map and quests` : 'Press <kbd>Esc</kbd> for your gear, map and quests', done: () => tut.menu },
+  { html: () => mobile ? 'Put your <b>left thumb</b> down anywhere low on the left and slide to walk' : `Walk with ${caps('up')} ${caps('left')} ${caps('down')} ${caps('right')} or ${mouseCap('l')} <b>click the ground</b>  ·  hold ${caps('sprint')} to sprint`, done: () => tut.moved > 8 },
+  { html: () => mobile ? '<b>Drag the screen</b> to look around' : `Turn the camera: drag with the ${mouseCap('m')} <b>middle button</b>, or ${caps('camLeft')} ${caps('camRight')}`, done: () => tut.looked > 1.2 },
+  { html: () => `Follow the <b class="gold">golden light</b> to Elder Maren, then ${mobile ? `tap ${icon('talk')}` : `press ${caps('interact')}`} to talk`, done: () => stage >= 1 },
+  { html: () => mobile ? `Tap ${icon('attack')} to attack, hold it to keep swinging. The <b>3rd hit</b> is the strongest!` : `${mouseCap('l')} <b>Click</b> a monster or press ${caps('attack')} to attack. Hold to keep swinging. The <b>3rd hit</b> is the strongest!`, done: () => tut.swings >= 3 },
+  { html: () => mobile ? `Enemies flash red before they strike: ${icon('roll')} to dodge, hold ${icon('block')} to block` : `Enemies flash red before they strike: ${caps('dodge')} to dodge, hold ${caps('block')} or ${mouseCap('r')} to block`, done: () => tut.defended },
+  { html: () => mobile ? `Tap ${icon('menu')} for your gear, map and quests` : 'Press <kbd>Esc</kbd> for your gear, map, quests and controls', done: () => tut.menu },
 ];
 const tutEl = $('tutorial');
 function updateTutorial(dt: number) {
@@ -2864,7 +2910,7 @@ function updateShowcase(dt: number) {
   else if (heroK.current === '') heroK.play('Idle');
   heroK.update(dt);
   if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
-  if (HERO_X) heroGear.update(hero.root.position.y);
+  if (HERO_X) { updateHeroLook(hero.root, heroK.model, camera, night, false); heroGear.update(hero.root.position.y); }
   if (Math.random() < 0.5) sparks.burst(SHOW.x + rand(-3, 3), worldGroundY(SHOW.x, SHOW.z) + rand(0, 1), SHOW.z + rand(-2, 3), '#ff9a3a', 1, 0.4, 0.045, 3, 0, 0.7);
 }
 
@@ -2882,9 +2928,10 @@ function openMenu(tab = menuTab) {
   menuEl.querySelector<HTMLElement>('.panel')?.focus(); // so Tab starts inside the menu, not on the HUD behind it
 }
 function closeMenu() {
+  cancelListening();
   menuEl.hidden = true;
   mode = 'play';
-  sfx.ui();
+  sfx.uiCancel();
 }
 const MENU_TITLES: Record<string, string> = { hero: 'Hero', journal: 'Journal', map: 'Map', online: 'Online', settings: 'Settings' };
 // ---------- Hero tab: stats, equipment, bag ----------
@@ -3005,7 +3052,7 @@ function renderHero(body: HTMLElement) {
   }
   const list = body.querySelector<HTMLElement>('.baglist');
   if (list) list.scrollTop = listScroll; // the list is rebuilt on every pick: keep its place
-  body.querySelectorAll<HTMLElement>('[data-hv]').forEach((b) => { b.onclick = () => { heroView = b.dataset.hv as 'bag' | 'stats'; sfx.ui(); renderMenu(); body.scrollTop = 0; }; });
+  body.querySelectorAll<HTMLElement>('[data-hv]').forEach((b) => { b.onclick = () => { heroView = b.dataset.hv as 'bag' | 'stats'; sfx.uiTab(); renderMenu(); body.scrollTop = 0; }; });
   body.querySelectorAll<HTMLElement>('[data-bag]').forEach((b) => { b.onclick = () => { selItem = selItem === b.dataset.bag ? null : b.dataset.bag!; sfx.ui(); renderMenu(); }; });
   body.querySelectorAll<HTMLElement>('[data-gear]').forEach((b) => { b.onclick = () => { const it = gear[b.dataset.gear as Slot]; if (it) { selItem = selItem === it.id ? null : it.id; sfx.ui(); renderMenu(); } }; });
   const cl = body.querySelector<HTMLButtonElement>('#iv-close');
@@ -3038,7 +3085,7 @@ function equip(it: Item) {
   if (old) bag.push(old);
   gear[it.slot] = it;
   applyGear();
-  sfx.level();
+  sfx.uiEquip();
   selItem = it.id;
   save();
   renderMenu();
@@ -3198,7 +3245,7 @@ function closeShop() {
   shopEl.hidden = true;
   mode = 'play';
   talkingTo = null;
-  sfx.ui();
+  sfx.uiCancel();
   save();
 }
 function renderShop() {
@@ -3255,7 +3302,7 @@ function renderShop() {
   if (shelf) shelf.scrollTop = shelfScroll; // rebuilt on every pick: keep its place
   $('sh-close').onclick = closeShop;
   $('sh-done').onclick = closeShop;
-  shopEl.querySelectorAll<HTMLElement>('[data-st]').forEach((b) => { b.onclick = () => { shopTab = b.dataset.st as 'buy' | 'sell'; shopSel = ''; sfx.ui(); renderShop(); }; });
+  shopEl.querySelectorAll<HTMLElement>('[data-st]').forEach((b) => { b.onclick = () => { shopTab = b.dataset.st as 'buy' | 'sell'; shopSel = ''; sfx.uiTab(); renderShop(); }; });
   shopEl.querySelectorAll<HTMLElement>('[data-w]').forEach((b) => { b.onclick = () => { shopSel = b.dataset.w!; sfx.ui(); renderShop(); }; });
   shopEl.querySelectorAll<HTMLElement>('[data-s]').forEach((b) => { b.onclick = () => { shopSel = b.dataset.s!; sfx.ui(); renderShop(); }; });
   const buyB = shopEl.querySelector<HTMLButtonElement>('#sh-buy');
@@ -3366,6 +3413,7 @@ function renderMenu() {
         <div class="setting"><span>Music and sound</span><button id="s-sound" class="toggle ${isMuted() ? '' : 'on'}" role="switch" aria-checked="${!isMuted()}">${isMuted() ? 'Off' : 'On'}</button></div>
         <div class="setting"><label for="s-cam">Camera speed</label><input id="s-cam" type="range" min="0.4" max="2" step="0.1" value="${camSens}"></div>
         <div class="setting"><label for="s-gfx">Graphics</label><span class="pick"><select id="s-gfx">${[['auto', `Auto (now ${['lowest', 'low', 'medium', 'high'][gfx]})`], ['3', 'High'], ['2', 'Medium'], ['1', 'Low'], ['0', 'Lowest']].map(([v, l]) => `<option value="${v}" ${gfxPick === v ? 'selected' : ''}>${l}</option>`).join('')}</select></span></div>
+        ${PIXEL_LOOK ? `<div class="setting"><label for="s-pic">Picture</label><span class="pick"><select id="s-pic">${[['chunky', 'Chunky'], ['crisp', 'Crisp'], ['sharp', 'Sharp']].map(([v, l]) => `<option value="${v}" ${picture === v ? 'selected' : ''}>${l}</option>`).join('')}</select></span></div>` : ''}
         <p class="hint">Lower graphics if the game stutters on your device.</p>
         <div class="label">Save</div>
         <p class="hint">The game saves by itself as you play${online.signedIn ? `, and to the cloud as ${online.name}` : ''}.</p>
@@ -3373,11 +3421,21 @@ function renderMenu() {
       </section>
       <section>
         <div class="label">Controls</div>
-        ${controlsHTML()}
+        ${mobile ? controlsHTML() : controlsEditorHTML(skillNames())}
       </section>
     </div>`;
+    // Controls: rebind any action; the page is rebuilt after each change and keeps the scroll place
+    if (!mobile) wireControlsEditor(body, (note) => {
+      const top = body.scrollTop, focusRow = (document.activeElement as HTMLElement | null)?.dataset?.ca;
+      renderMenu();
+      body.scrollTop = top;
+      if (note) { const n = document.getElementById('ctl-note'); if (n) n.textContent = note; }
+      if (focusRow) body.querySelector<HTMLElement>(`[data-row="${focusRow}"] .ctl-key`)?.focus();
+    });
     $('s-sound').onclick = () => { toggleMute(); renderMenu(); };
     ($('s-cam') as HTMLInputElement).oninput = (e) => { camSens = Number((e.target as HTMLInputElement).value); };
+    const sPic = document.getElementById('s-pic') as HTMLSelectElement | null;
+    if (sPic) sPic.onchange = () => setPicture(sPic.value as Picture);
     ($('s-gfx') as HTMLSelectElement).onchange = (e) => {
       gfxPick = (e.target as HTMLSelectElement).value as typeof gfxPick;
       try { localStorage.setItem(GFX_KEY, gfxPick); } catch { /* ignore */ }
@@ -3390,7 +3448,7 @@ function renderMenu() {
   }
 }
 document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => {
-  b.onclick = () => { menuTab = b.dataset.tab!; sfx.ui(); renderMenu(); $('menubody').scrollTop = 0; };
+  b.onclick = () => { menuTab = b.dataset.tab!; sfx.uiTab(); renderMenu(); $('menubody').scrollTop = 0; };
 });
 $('menuclose').onclick = closeMenu;
 $('resume').onclick = closeMenu;
@@ -3516,7 +3574,12 @@ function updateClickControl() {
   clickMat.opacity = Math.max(0, clickMat.opacity - 0.03);
   clickRing.scale.multiplyScalar(1.015);
   if (mode !== 'play' || P.state === 'dead') return;
-  if (mouseHeld && !attackTarget) clickAt(mouseX, mouseY, false);
+  // Held attack: the attack key, the touch attack button, or Shift + left button keep swinging (the combo chains on)
+  if ((isDown('attack', keys) || attackHeld || (mouseHeld && mouseForce)) && (P.state === 'idle' || P.state === 'attack')) {
+    if (mouseHeld && mouseForce) facePointer();
+    attack();
+  }
+  if (mouseHeld && !mouseForce && !attackTarget) clickAt(mouseX, mouseY, false);
   if (attackTarget) {
     const gone = attackTarget === 'boss' ? B.beaten || B.state === 'dead' || B.state === 'sleep' : attackTarget.state === 'dead' || !enemies.includes(attackTarget);
     if (gone) { attackTarget = null; return; }
@@ -3538,11 +3601,19 @@ function updateClickControl() {
 // =====================================================================
 // Top-down action-RPG camera: high and angled. Wheel zooms, right-drag still turns it.
 let camYaw = 0, camPitch = 0.7, camDist = 11.5, camSens = 1; // lower and closer: the hero and the world fill the screen
+// Keys come from the player's own map (controls.ts): Z attack, X block, Space or C dodge, 1-4 skills, Q or V potion,
+// E or F talk, B / I / Tab bag, M map, J journal, Esc menu. Old keys still work where nothing else took them.
+const KEY_ACTS: Partial<Record<Action, () => void>> = {
+  attack: () => attack(), dodge: () => roll(), skill1: () => fire(), skill2: () => useSkill('whirl'), skill3: () => useSkill('cry'), skill4: () => useSkill('charge'),
+  potion: () => drinkPotion(), interact: () => interact(),
+};
 addEventListener('keydown', (e) => {
+  if (isListening()) return; // the Controls page is waiting for a key
   // Typing in a text box (player name, party code) or moving a slider is not a game command.
   const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
   if (field && e.code !== 'Escape') return;
-  // Tab opens the journal while you play; inside a menu it moves keyboard focus like anywhere else.
+  const act = actionOf(e.code);
+  // Tab opens the bag while you play; inside a menu it moves keyboard focus like anywhere else.
   const menuTabKey = e.code === 'Tab' && mode !== 'play' && mode !== 'intro';
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && !menuTabKey) e.preventDefault();
   if (menuTabKey) return;
@@ -3550,55 +3621,69 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   audioStart();
   if (mode === 'intro') { endIntro(); return; }
-  if (e.code === 'KeyM') { toast(toggleMute() ? 'Sound off' : 'Sound on'); return; }
   if (e.code === 'Escape' && mode === 'shop') { closeShop(); return; }
-  if ((e.code === 'KeyI' || e.code === 'KeyB') && (mode === 'play' || mode === 'menu') && !e.repeat) { openBag(); return; }
-  if ((e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Tab') && (mode === 'play' || mode === 'menu')) {
-    if (mode === 'menu') closeMenu(); else openMenu(e.code === 'Tab' ? 'journal' : menuTab);
+  if (act === 'bag' && (mode === 'play' || mode === 'menu')) { openBag(); return; }
+  if ((act === 'map' || act === 'journal') && (mode === 'play' || mode === 'menu')) {
+    if (mode === 'menu' && menuTab === act) closeMenu();
+    else if (mode === 'menu') { menuTab = act; renderMenu(); } else openMenu(act);
+    return;
+  }
+  if ((e.code === 'Escape' || (e.code === 'KeyP' && !act)) && (mode === 'play' || mode === 'menu')) {
+    if (mode === 'menu') closeMenu(); else openMenu(menuTab);
     return;
   }
   if (mode === 'dialog' && dlg) {
     const n = dlg.d.choices?.length ?? 0;
     const choosing = n && dlg.i === dlg.d.lines.length - 1 && dlg.shown >= dlg.d.lines[dlg.i].length;
-    if (choosing && (e.code === 'KeyW' || e.code === 'ArrowUp')) { dlg.sel = (dlg.sel + n - 1) % n; renderChoices(); return; }
-    if (choosing && (e.code === 'KeyS' || e.code === 'ArrowDown')) { dlg.sel = (dlg.sel + 1) % n; renderChoices(); return; }
+    if (choosing && act === 'up') { dlg.sel = (dlg.sel + n - 1) % n; renderChoices(); return; }
+    if (choosing && act === 'down') { dlg.sel = (dlg.sel + 1) % n; renderChoices(); return; }
     if (choosing && /^Digit[1-9]$/.test(e.code)) { const k = Number(e.code.slice(5)) - 1; if (k < n) choose(k); return; }
-    if (['KeyE', 'Enter', 'Space', 'KeyJ'].includes(e.code)) advance();
+    if (act === 'interact' || act === 'attack' || e.code === 'Enter' || e.code === 'Space') advance();
     if (e.code === 'Escape' && !dlg.d.choices) closeDialog();
     return;
   }
-  if (mode !== 'play') return;
-  if (e.code === 'KeyJ') attack();
-  else if (e.code === 'Space' || e.code === 'KeyK') roll();
-  else if (e.code === 'KeyF' || e.code === 'KeyL') fire();
-  else if (e.code === 'KeyR' || e.code === 'Digit1') drinkPotion();
-  else if (e.code === 'Digit2') useSkill('whirl');
-  else if (e.code === 'Digit3') useSkill('cry');
-  else if (e.code === 'Digit4') useSkill('charge');
-  else if (e.code === 'KeyE' || e.code === 'Enter') interact();
+  if (mode !== 'play' || !act) return;
+  KEY_ACTS[act]?.();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { keys.clear(); mouseBlock = false; mouseHeld = false; attackHeld = false; blockHeld = false; });
 
-let drag: { id: number; x: number; y: number } | null = null;
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// Mouse: the left button walks or attacks (Shift + click attacks where you point), the right button blocks while held,
+// the middle button drags the camera round. Touch drags on the open screen turn the camera too.
+let drag: { id: number; x: number; y: number; mouse: boolean } | null = null;
+let mouseForce = false; // this left press began with Shift: swing in place toward the pointer
+// No browser menu on a right click anywhere in the game (only on text boxes, where copy and paste live).
+addEventListener('contextmenu', (e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); });
+function facePointer() {
+  const g = mouseSeen ? groundAt(mouseX, mouseY) : null;
+  if (g && P.state === 'idle') P.face = Math.atan2(g.x - P.x, g.z - P.z);
+}
+function leftDown(e: PointerEvent) {
+  if (mode !== 'play') return;
+  mouseHeld = true; mouseX = e.clientX; mouseY = e.clientY; mouseSeen = true;
+  mouseForce = e.shiftKey;
+  if (mouseForce) { clearClick(); facePointer(); attack(); } else clickAt(e.clientX, e.clientY, true);
+}
 canvas.addEventListener('pointerdown', (e) => {
   audioStart();
   if (mode === 'intro') { endIntro(); return; }
   if (mode === 'dialog') { advance(); return; }
-  if (e.pointerType === 'mouse' && e.button === 0) {
-    if (mode !== 'play') return;
-    mouseHeld = true; mouseX = e.clientX; mouseY = e.clientY;
-    if (e.shiftKey) { clearClick(); attack(); } else clickAt(e.clientX, e.clientY, true);
-    return;
+  if (e.pointerType === 'mouse') {
+    if (e.button === 0) { leftDown(e); return; }
+    if (e.button === 2) { if (mode === 'play') mouseBlock = true; return; }
+    if (e.button !== 1) return;
+    e.preventDefault(); // middle button: no auto-scroll, drag the camera instead
   }
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') {
     mouseX = e.clientX; mouseY = e.clientY; mouseSeen = true;
     canvas.style.cursor = mode === 'play' && enemyAt(mouseX, mouseY) ? 'crosshair' : '';
+    // a second button pressed while one is held arrives as a move ("chord")
+    if (e.button === 2 && e.buttons & 2 && mode === 'play') mouseBlock = true;
+    if (e.button === 0 && e.buttons & 1 && !mouseHeld) leftDown(e);
   }
   if (!drag || drag.id !== e.pointerId) return;
   camYaw -= (e.clientX - drag.x) * 0.006 * camSens;
@@ -3606,25 +3691,41 @@ canvas.addEventListener('pointermove', (e) => {
   camPitch = clamp(camPitch + (e.clientY - drag.y) * 0.004 * camSens, 0.12, 1.1);
   drag.x = e.clientX; drag.y = e.clientY;
 });
-const endDrag = (e: PointerEvent) => { if (drag?.id === e.pointerId) drag = null; };
+const endDrag = (e: PointerEvent) => { if (drag?.id === e.pointerId && (!drag.mouse || !(e.buttons & 4))) drag = null; };
 canvas.addEventListener('pointerup', endDrag);
-addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 0) mouseHeld = false; });
+const mouseRelease = (e: PointerEvent) => {
+  if (e.pointerType !== 'mouse') return;
+  if (!(e.buttons & 1)) mouseHeld = false;
+  if (!(e.buttons & 2)) mouseBlock = false;
+};
+addEventListener('pointerup', mouseRelease);
+addEventListener('pointermove', mouseRelease);
 canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.01, 6, 22); }, { passive: true });
 dlgEl.addEventListener('pointerdown', () => { if (!dlg?.d.choices || dlg.i < dlg.d.lines.length - 1) advance(); });
 
-// Touch joystick: it appears wherever your left thumb lands (anywhere in the lower left), so you never miss it
+// Touch joystick: it appears wherever your left thumb lands (anywhere in the lower left), so you never miss it.
+// At rest a faint ring shows where it lives; the ring jumps under the thumb and follows it if the thumb runs past the rim.
 const stickEl = $('stick'), knob = $('knob'), stickZone = $('stickzone');
 let stickId = -1, sx0 = 0, sy0 = 0;
+const STICK_MAX = 46; // knob travel in px
+function placeStick() {
+  stickEl.style.left = `${sx0 - stickEl.offsetWidth / 2}px`;
+  stickEl.style.top = `${sy0 - stickEl.offsetHeight / 2}px`;
+  stickEl.style.bottom = 'auto';
+}
 function stickStart(e: PointerEvent, floating: boolean) {
+  if (stickId !== -1) return;
+  e.preventDefault();
   audioStart();
   stickId = e.pointerId;
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   if (floating) {
-    sx0 = e.clientX; sy0 = e.clientY;
-    stickEl.style.left = `${sx0 - stickEl.offsetWidth / 2}px`;
-    stickEl.style.top = `${sy0 - stickEl.offsetHeight / 2}px`;
-    stickEl.style.bottom = 'auto';
+    // keep the whole ring on screen and off the screen edges the system owns
+    const half = stickEl.offsetWidth / 2 + 4;
+    sx0 = clamp(e.clientX, half, innerWidth - half);
+    sy0 = clamp(e.clientY, half, innerHeight - half - 10);
+    placeStick();
   } else {
     const r = stickEl.getBoundingClientRect();
     sx0 = r.left + r.width / 2; sy0 = r.top + r.height / 2;
@@ -3635,12 +3736,14 @@ function stickStart(e: PointerEvent, floating: boolean) {
 function moveStick(e: PointerEvent) {
   if (e.pointerId !== stickId) return;
   let dx = e.clientX - sx0, dy = e.clientY - sy0;
-  const l = Math.hypot(dx, dy), max = 48;
-  if (l > max) { dx = (dx / l) * max; dy = (dy / l) * max; }
+  let l = Math.hypot(dx, dy);
+  // the thumb ran past the rim: drag the ring along so turning back is instant
+  if (l > STICK_MAX * 1.6) { const k = (l - STICK_MAX * 1.6) / l; sx0 += dx * k; sy0 += dy * k; placeStick(); dx = e.clientX - sx0; dy = e.clientY - sy0; l = Math.hypot(dx, dy); }
+  if (l > STICK_MAX) { dx = (dx / l) * STICK_MAX; dy = (dy / l) * STICK_MAX; }
   knob.style.transform = `translate(${dx}px, ${dy}px)`;
   // small dead zone so a resting thumb doesn't drift
-  const k = l < 6 ? 0 : 1;
-  stick.x = (dx / max) * k; stick.y = (dy / max) * k;
+  const k = l < 7 ? 0 : 1;
+  stick.x = (dx / STICK_MAX) * k; stick.y = (dy / STICK_MAX) * k;
 }
 const stickEnd = (e: PointerEvent) => {
   if (e.pointerId !== stickId) return;
@@ -3654,18 +3757,51 @@ for (const el of [stickEl, stickZone]) {
   el.addEventListener('pointermove', moveStick);
   el.addEventListener('pointerup', stickEnd);
   el.addEventListener('pointercancel', stickEnd);
+  el.addEventListener('lostpointercapture', stickEnd);
 }
 const ACTIONS: Record<string, () => void> = {
   attack, roll, fire, potion: drinkPotion, talk: () => (mode === 'dialog' ? advance() : interact()),
   whirl: () => useSkill('whirl'), cry: () => useSkill('cry'), charge: () => useSkill('charge'),
 };
-for (const blockBtn of [$('blockbtn'), $('blockslot')]) {
-  blockBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); blockBtn.setPointerCapture(e.pointerId); blockHeld = true; });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) blockBtn.addEventListener(ev, () => { blockHeld = false; });
+// Buttons (touch and the action bar): each finger is its own pointer, so stick + attack + dodge work together.
+// A button shows .down while pressed; attack and block act for as long as they are held.
+function pressable(b: HTMLElement, down: () => void, up?: () => void) {
+  const release = (e: PointerEvent) => {
+    if (!b.classList.contains('down')) return;
+    if (b.dataset.pid && Number(b.dataset.pid) !== e.pointerId) return;
+    b.classList.remove('down'); delete b.dataset.pid;
+    up?.();
+  };
+  b.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    try { b.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    b.classList.add('down'); b.dataset.pid = String(e.pointerId);
+    audioStart();
+    down();
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) b.addEventListener(ev, release);
 }
+for (const blockBtn of [$('blockbtn'), $('blockslot')]) pressable(blockBtn, () => { blockHeld = true; }, () => { blockHeld = false; });
 document.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => {
-  b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); audioStart(); ACTIONS[b.dataset.act!](); });
+  const act = b.dataset.act!;
+  if (act === 'attack') pressable(b, () => { attackHeld = true; attack(); }, () => { attackHeld = false; });
+  else pressable(b, () => ACTIONS[act]());
 });
+// Key caps on the action bar and the dialog follow the player's keys
+function paintKeys() {
+  document.querySelectorAll<HTMLElement>('#actionbar [data-key]').forEach((el) => {
+    const a = el.dataset.key as Action, kbd = el.querySelector('kbd');
+    const k = keysOf(a)[0];
+    if (kbd) { kbd.textContent = k ? keyShort(k) : '–'; kbd.classList.toggle('none', !k); }
+  });
+  const dn = document.querySelector('#dnext kbd');
+  if (dn) dn.textContent = firstKey('interact') || 'Enter';
+  promptKey = '';
+}
+let promptKey = '';
+onKeysChanged(paintKeys);
+paintKeys();
 
 // =====================================================================
 // HUD, minimap, sky, camera
@@ -3733,7 +3869,8 @@ function updateHUD(dt: number) {
   const prompt = $('prompt');
   if (it) {
     prompt.hidden = false;
-    prompt.innerHTML = `<kbd>E</kbd><span>${it.label}</span>`;
+    const html = `${caps('interact')}<span>${it.label}</span>`;
+    if (html !== promptKey) { promptKey = html; prompt.innerHTML = html; }
   } else prompt.hidden = true;
   $('talkbtn').classList.toggle('ready', !!it || mode === 'dialog');
   slotTalk.classList.toggle('active', !!it);
@@ -3843,9 +3980,9 @@ function drawMap(g: CanvasRenderingContext2D, S: number) {
 }
 
 // grim look: a cold, low overcast; a dull ember dusk; a blue-black night
-const skyDay = new THREE.Color(HERO_X ? '#7f8791' : '#9fd3f2'), skyDusk = new THREE.Color(HERO_X ? '#a06040' : '#f2a36b'), skyNight = new THREE.Color(HERO_X ? '#0b101c' : '#0c1330');
-const skyTopDay = new THREE.Color(HERO_X ? '#444b56' : '#3a7ed6'), skyTopDusk = new THREE.Color(HERO_X ? '#3c3340' : '#5a5aa0');
-const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
+const skyDay = new THREE.Color(HERO_X ? '#7c838b' : '#9fd3f2'), skyDusk = new THREE.Color(HERO_X ? '#9a4a24' : '#f2a36b'), skyNight = new THREE.Color(HERO_X ? '#090e19' : '#0c1330');
+const skyTopDay = new THREE.Color(HERO_X ? '#444b56' : '#3a7ed6'), skyTopDusk = new THREE.Color(HERO_X ? '#2a1f2a' : '#5a5aa0');
+const tmpC = new THREE.Color(), tmpC2 = new THREE.Color(), tmpV = new THREE.Vector3();
 let night = 0;
 function updateSky(dt: number) {
   dayT = (dayT + dt / DAY_LEN) % 1;
@@ -3857,24 +3994,27 @@ function updateSky(dt: number) {
     fog.color.copy(tmpC);
     fog.near = 8; fog.far = 46;
     sun.intensity = 0;
-    hemi.intensity = 0.55;
-    hemi.color.set('#8a96c8');
+    hemi.intensity = HERO_X ? 0.9 : 0.55; // grim look: a cold fill so the stone reads to the screen edges; the torches stay the warm accent
+    hemi.color.set(HERO_X ? '#7d88a4' : '#8a96c8');
+    if (HERO_X) hemi.groundColor.set('#2a2622');
     villageLight.intensity = 0;
     playerLight.position.set(P.x, P.y + 3.2, P.z);
-    playerLight.intensity = 26;
+    playerLight.intensity = HERO_X ? 30 : 26;
+    playerLight.distance = HERO_X ? 24 : 18;
     const near = d.torches.slice().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
     torchLights.forEach((l, i) => {
       const t = near[i];
       if (!t) { l.intensity = 0; return; }
       l.position.set(t.x, t.y, t.z);
       l.color.set(d.def.torch);
-      l.intensity = 22 + Math.sin(time * 13 + i * 2) * 3 + Math.sin(time * 7.3 + i) * 3;
+      if (HERO_X) l.distance = 20;
+      l.intensity = (HERO_X ? 26 : 22) + Math.sin(time * 13 + i * 2) * 3 + Math.sin(time * 7.3 + i) * 3;
     });
     for (const t of d.torches) t.flame.scale.setScalar(1 + Math.sin(time * 15 + t.x * 3) * 0.15);
     if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
     skyDome.visible = false;
-    scene.environmentIntensity = 0.3;
-    grade.uniforms.uVig.value = 0.55;
+    scene.environmentIntensity = HERO_X ? 0.45 : 0.3; // grim look: a wet sheen on the stone
+    grade.uniforms.uVig.value = HERO_X ? 0.3 : 0.55;
     return;
   }
   skyDome.visible = true;
@@ -3901,24 +4041,35 @@ function updateSky(dt: number) {
   skyMat.uniforms.sunColor.value.set(day > 0.3 ? (dusk > 0.3 ? '#ffb070' : '#fff2d0') : '#c8d8ff').multiplyScalar(day > 0.3 ? 1 : 0.35);
   sun.target.position.set(P.x, P.y, P.z);
   if (HERO_X) {
-    // a weak sun behind cloud, a rust-red last light, a cold moon; the sky light is grey-blue so shadows go cold
-    skyMat.uniforms.sunColor.value.set(day > 0.3 ? (dusk > 0.3 ? '#d9743a' : '#cfc8ba') : '#8fa3cc').multiplyScalar(day > 0.3 ? (dusk > 0.3 ? 0.7 : 0.4) : 0.25);
-    const ember = Math.min(1, dusk * 2.2) * day;
-    sun.intensity = 0.55 + 1.75 * day + ember * 2.2;
-    sun.color.set('#8ea6e6').lerp(tmpC2.set('#efe2cc'), day).lerp(tmpC2.set('#ff8444'), ember * 0.85);
-    hemi.intensity = 0.5 + 0.45 * day;
-    hemi.color.set('#52649a').lerp(tmpC2.set('#aeb9cc'), day).lerp(tmpC2.set('#9a8090'), ember * 0.8);
-    hemi.groundColor.set('#3b352e');
+    // noon: a flat, readable overcast. dusk: a low rust-orange sun, long shadows, plum-dark shade, a rust fog.
+    // night: a cold blue moon and blue-black fog; the lantern and window pools are the only warm light.
+    const ember = (1 - THREE.MathUtils.smoothstep(elev, 0.08, 0.5)) * THREE.MathUtils.smoothstep(elev, -0.2, 0.02) * (dayT > 0.35 ? 1 : 0.45);
+    // at dusk the sun swings round to the west so the long shadows rake across the screen and the square stays in the light
+    const lowDir = tmpV.set(Math.cos(ang), Math.max(0.34, Math.abs(Math.sin(ang))), 0.5 - ember * 0.42).normalize();
+    sun.position.set(P.x + lowDir.x * 70, P.y + lowDir.y * 70, P.z + lowDir.z * 70);
+    tmpC.copy(skyNight).lerp(skyDay, day).lerp(skyDusk, ember * 0.9);
+    (scene.background as THREE.Color).copy(tmpC);
+    fog.color.copy(tmpC);
+    skyMat.uniforms.horizon.value.copy(tmpC);
+    skyMat.uniforms.top.value.set('#04060c').lerp(skyTopDay, day).lerp(skyTopDusk, ember * 0.8);
+    skyMat.uniforms.sunColor.value.set(day > 0.3 ? (ember > 0.3 ? '#ff7a3a' : '#cfc8ba') : '#8fa3cc').multiplyScalar(day > 0.3 ? (ember > 0.3 ? 1.1 : 0.4) : 0.25);
+    sun.intensity = 0.75 + 1.45 * day + ember * 2.4;
+    sun.color.set('#7d93cc').lerp(tmpC2.set('#e6dccb'), day).lerp(tmpC2.set('#ff5a1e'), ember * 0.92);
+    hemi.intensity = 0.62 + 0.4 * day - ember * 0.42;
+    hemi.color.set('#2c3c66').lerp(tmpC2.set('#a9b3c2'), day).lerp(tmpC2.set('#5a4652'), ember * 0.85);
+    hemi.groundColor.set('#151820').lerp(tmpC2.set('#3b352e'), day).lerp(tmpC2.set('#3a2a22'), ember);
+    scene.environmentIntensity = 0.16 + 0.38 * day - ember * 0.12;
+    playerLight.distance = 18;
   } else {
   sun.intensity = 0.3 + 2.4 * day;
   sun.color.set(day > 0.5 ? (dusk > 0.3 ? '#ffc890' : '#fff1d6') : '#9db4ff');
   hemi.intensity = 0.25 + 0.4 * day;
   hemi.color.set(day > 0.5 ? '#d6ecff' : '#4a5a8a');
   }
-  villageLight.intensity = night * 80;
+  villageLight.intensity = HERO_X ? night * 28 : night * 80; // grim look: the lamp pools carry the village at night
   playerLight.position.set(P.x, P.y + 3, P.z);
   playerLight.intensity = mode === 'title' ? 0 : HERO_X ? 3.5 + night * 9 : night * 10; // grim look: a faint pool of light keeps the dark hero off the dark ground
-  world.setNight(night);
+  world.setNight(night, fog.color);
   if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
 }
 
@@ -3934,11 +4085,11 @@ function updateCamera(dt: number) {
     if (c.focus) cineLens(c.focus, c.ap ?? 0.00022);
     return;
   }
-  if (keys.has('ArrowLeft') || keys.has('ArrowRight')) tut.looked += dt * 2.2;
-  if (keys.has('ArrowLeft')) camYaw += dt * 2.2;
-  if (keys.has('ArrowRight')) camYaw -= dt * 2.2;
-  if (keys.has('ArrowUp')) camPitch = clamp(camPitch - dt * 0.8, 0.12, 1.1);
-  if (keys.has('ArrowDown')) camPitch = clamp(camPitch + dt * 0.8, 0.12, 1.1);
+  // camera turn keys (the arrows walk now; the middle mouse button or touch drag turn it too)
+  const camL = mode === 'play' && isDown('camLeft', keys), camR = mode === 'play' && isDown('camRight', keys);
+  if (camL || camR) tut.looked += dt * 2.2;
+  if (camL) camYaw += dt * 2.2 * camSens;
+  if (camR) camYaw -= dt * 2.2 * camSens;
   if (mode === 'title') {
     // Close-up of the hero, framed to the right of the menu
     const hy = worldGroundY(SHOW.x, SHOW.z);
@@ -4664,7 +4815,9 @@ if (new URLSearchParams(location.search).has('debug')) {
       P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady, toast, floatText,
       openMenu, closeMenu, renderMenu, showDeath, victory, showHowTo, showTitle, online, setHeroView: (v: 'bag' | 'stats') => { heroView = v; }, pick: (id: string | null) => { selItem = id; },
-      cine, step: (ms: number) => loop(last + ms), groundY, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), tierCanvases,attack, roll, fire, sparks, scene,
+      cine, step: (ms: number) => loop(last + ms), groundY,
+      /** game.picture('chunky' | 'crisp' | 'sharp') sets the Picture setting; game.picture() reports the chunky-pixel fit. */
+      picture: (p?: Picture) => { if (p) setPicture(p); const b = renderer.getDrawingBufferSize(new THREE.Vector2()); return { picture, on: PIXEL_LOOK, gfx, ...(PIXEL_LOOK ? pictureFit() : {}), pr: renderer.getPixelRatio(), buf: [b.x, b.y], samples: composer?.renderTarget1.samples ?? 0 }; }, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), tierCanvases,attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       kit, vfxStats, clearVfx, setHeroClass, classAsset, CLASSES, CLASS_IDS, GRIP_TUNE, MOVE_TIMING, newGame, get heroClass() { return heroClass; }, get reaperBody() { return reaperBody; }, get freeze() { return freeze; }, get shake() { return shake; },
