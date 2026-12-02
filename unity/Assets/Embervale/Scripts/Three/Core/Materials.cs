@@ -65,6 +65,8 @@ public static partial class THREE
         public bool flipY = true;
         public bool generateMipmaps = true;
         public double anisotropy = 1;
+        /// <summary>Which uv set the texture reads (three.js `channel`; 0 = `uv`). Kept so ported code can copy it; the Unity shaders use uv 0.</summary>
+        public int channel = 0;
         public Vector2 repeat = new Vector2(1, 1), offset = new Vector2(0, 0);
         public Dictionary<string, object> userData = new Dictionary<string, object>();
         public int version;
@@ -76,7 +78,7 @@ public static partial class THREE
         public Texture copy(Texture s)
         {
             name = s.name; image = s.image; wrapS = s.wrapS; wrapT = s.wrapT; magFilter = s.magFilter; minFilter = s.minFilter; colorSpace = s.colorSpace;
-            flipY = s.flipY; generateMipmaps = s.generateMipmaps; anisotropy = s.anisotropy; repeat.copy(s.repeat); offset.copy(s.offset);
+            flipY = s.flipY; generateMipmaps = s.generateMipmaps; anisotropy = s.anisotropy; channel = s.channel; repeat.copy(s.repeat); offset.copy(s.offset);
             userData = new Dictionary<string, object>(s.userData); version++;
             return this;
         }
@@ -113,6 +115,8 @@ public static partial class THREE
         public double? clearcoat, clearcoatRoughness, transmission, thickness, ior;
         public bool? transparent, flatShading, vertexColors, depthWrite, depthTest, toneMapped, fog, sizeAttenuation, wireframe, visible;
         public int? side, blending;
+        /// <summary>three.js bumpMap / bumpScale (hair strands in anime.ts). Kept as data; the Unity shaders do not use them.</summary>
+        public Texture bumpMap; public double? bumpScale;
         /// <summary>A copy of this with everything set in `extra` laid over it.</summary>
         public MaterialParameters with(MaterialParameters e)
         {
@@ -130,6 +134,7 @@ public static partial class THREE
             p.depthWrite = e.depthWrite ?? p.depthWrite; p.depthTest = e.depthTest ?? p.depthTest; p.toneMapped = e.toneMapped ?? p.toneMapped; p.fog = e.fog ?? p.fog;
             p.sizeAttenuation = e.sizeAttenuation ?? p.sizeAttenuation; p.wireframe = e.wireframe ?? p.wireframe; p.visible = e.visible ?? p.visible;
             p.side = e.side ?? p.side; p.blending = e.blending ?? p.blending;
+            if (e.bumpMap != null) p.bumpMap = e.bumpMap; p.bumpScale = e.bumpScale ?? p.bumpScale;
             return p;
         }
     }
@@ -205,6 +210,7 @@ public static partial class THREE
         public double envMapIntensity = 1;
         /// <summary>Kept so ported code can clear them; the Unity shaders do not use these maps.</summary>
         public Texture normalMap, roughnessMap, metalnessMap, alphaMap, aoMap;
+        public Texture bumpMap; public double bumpScale = 1;
         public MeshStandardMaterial(MaterialParameters p = null) { type = "MeshStandardMaterial"; setValues(p); }
         protected override Material _new() { return new MeshStandardMaterial(); }
         public override void setValues(MaterialParameters p)
@@ -217,6 +223,7 @@ public static partial class THREE
             if (p.metalnessMap != null) metalnessMap = p.metalnessMap; if (p.alphaMap != null) alphaMap = p.alphaMap;
             emissiveIntensity = p.emissiveIntensity ?? emissiveIntensity; metalness = p.metalness ?? metalness; roughness = p.roughness ?? roughness;
             envMapIntensity = p.envMapIntensity ?? envMapIntensity;
+            if (p.bumpMap != null) bumpMap = p.bumpMap; bumpScale = p.bumpScale ?? bumpScale;
         }
         public override Material copy(Material src)
         {
@@ -226,6 +233,7 @@ public static partial class THREE
             {
                 emissive.copy(s.emissive); emissiveIntensity = s.emissiveIntensity; emissiveMap = s.emissiveMap; metalness = s.metalness; roughness = s.roughness;
                 envMapIntensity = s.envMapIntensity; normalMap = s.normalMap; roughnessMap = s.roughnessMap; metalnessMap = s.metalnessMap; alphaMap = s.alphaMap; aoMap = s.aoMap;
+                bumpMap = s.bumpMap; bumpScale = s.bumpScale;
             }
             return this;
         }
