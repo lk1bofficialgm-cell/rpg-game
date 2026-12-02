@@ -68,8 +68,9 @@ public static partial class THREE
         /// <summary>The white space JavaScript's \s matches.</summary>
         static bool isJsSpace(char c)
         {
-            return c == ' ' || (c >= '\t' && c <= '\r') || c == ' ' || c == ' ' || (c >= ' ' && c <= ' ')
-                || c == ' ' || c == ' ' || c == ' ' || c == ' ' || c == '　' || c == '﻿';
+            int u = c;
+            return u == 0x20 || (u >= 0x09 && u <= 0x0D) || u == 0xA0 || u == 0x1680 || (u >= 0x2000 && u <= 0x200A)
+                || u == 0x2028 || u == 0x2029 || u == 0x202F || u == 0x205F || u == 0x3000 || u == 0xFEFF;
         }
 
         /// <summary>

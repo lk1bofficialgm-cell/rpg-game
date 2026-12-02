@@ -46,7 +46,9 @@ namespace Embervale
         // =====================================================================
         // Renderer, scene, lights
         // =====================================================================
-        public static HTMLCanvasElement canvas;
+        // PORT: in the Dom layer a <canvas> tag is an HTMLElement (its pixels are `.canvas`); the game canvas is only used as an element
+        // (events, getBoundingClientRect, style.cursor), so `canvas` is typed HTMLElement.
+        public static HTMLElement canvas;
         public static bool mobile;
         // Engine Lab: ?gpu=webgpu runs the next-gen WebGPU engine; otherwise (or if unsupported) the classic WebGL one
         // PORT: WebGPU is not ported: the renderer is always the WebGL one and `engine` is always "webgl".
@@ -411,7 +413,7 @@ namespace Embervale
             installIconVars();
             hydrateIcons();
 
-            canvas = byId("c") as HTMLCanvasElement;
+            canvas = byId("c");
             mobile = window.matchMedia("(pointer: coarse)").matches;
             renderer = new THREE.WebGLRenderer(); // PORT: makeRenderer(canvas, mobile) → the WebGL renderer, engine "webgl"
             document.documentElement.dataset["engine"] = engine;

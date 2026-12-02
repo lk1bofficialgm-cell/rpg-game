@@ -321,8 +321,8 @@ namespace Embervale
             sfx.boom();
             sparks.burst(x, 1, z, "#ff8c1a", 30, 7, 0.14, 0.5);
             sparks.ring(x, 0.4, z, "#ffb347", 24, 6, 0.1, 0.4);
-            // PORT: a for-loop by index instead of for..of: damageEnemy → killEnemy can add drops but never changes `enemies` itself,
-            // so this visits the same enemies as the TS loop.
+            // PORT: a for-loop by index instead of for..of: damageEnemy → killEnemy → (miniBossDefeated, quests …) may add enemies,
+            // which would break a C# foreach; JS for..of over an array also visits items appended during the loop, like this does.
             for (int i = 0; i < enemies.Count; i++)
             {
                 var e = enemies[i];

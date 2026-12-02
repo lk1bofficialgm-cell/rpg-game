@@ -49,7 +49,140 @@ namespace Embervale
             boltMat = new THREE.MeshBasicMaterial(new THREE.MaterialParameters { color = new THREE.Color("#ff8a2a").multiplyScalar(2.5), toneMapped = false });
 
             // ---- NPCs ----
-            init_B_npcs();
+            elder = knightModel("elder", 0.92, "elder");
+            addNPC("elder", "Elder Maren", elder, -3.2, 74.5, Math.PI * 0.75, () =>
+            {
+                var E = "Elder Maren";
+                if (stage == 0) return new Dialog
+                {
+                    name = E, lines = new List<string> {
+                        "Ah, a knight! The stars said you would come.",
+                        "Long ago, our ancestors sealed the Stone Warden beneath Warden Pass, in the northern mountains.",
+                        "Last night the mountain shook. The seal is breaking, and monsters are pouring into our fields.",
+                        "Before anything else, you must grow stronger. Clear out the monsters in the fields beyond the village.",
+                        "Tip: hit fast with your sword, and roll through attacks when monsters flash red!",
+                    }, onEnd = () => setStage(1),
+                };
+                if (stage == 1) return new Dialog { name = E, lines = new List<string> { $"You have defeated {JS.str(kills - killsAtStage)} of 6 monsters. The fields are south-west and south-east, before the bridge." } };
+                if (stage == 2) return new Dialog
+                {
+                    name = E, lines = new List<string> {
+                        "You fought bravely! Take this. It is all the village could spare.",
+                        "You received 60 gold and 2 potions!",
+                        "Now listen. The Warden Seal on the pass can only be opened with two Ember Shards.",
+                        "One lies in the Mossy Crypt in the western woods. The other is deep in the Ember Mines to the east.",
+                        "Both are guarded. Visit Bram the blacksmith first, and get yourself a real blade.",
+                    }, onEnd = () => { P.gold += 60; P.potions += 2; sfx.coin(); setStage(3); },
+                };
+                if (stage <= 4) return new Dialog { name = E, lines = new List<string> { $"Ember Shards found: {JS.str(shards)} of 2.", "The Mossy Crypt is west, past the slime fields. The Ember Mines are east, beyond the goblin camps.", "Dungeons hide many secrets. If a wall looks cracked... hit it." } };
+                if (stage < 7) return new Dialog { name = E, lines = new List<string> { "The shards will open the Seal. The Warden waits beyond it.", "When it slams the ground, leave the red circle! When it glows, roll!" } };
+                return new Dialog { name = E, lines = new List<string> { "The Warden sleeps once more. The whole valley sings your name, hero!", $"They say there are still secrets out there. You have found {JS.str(secretCount())} of {JS.str(SECRET_TOTAL)}." } };
+            });
+            addNPC("healer", "Healer Lysa", knightModel("healer", 0.88, "healer"), 9.5, 70.5, Math.PI, () => new Dialog
+            {
+                name = "Healer Lysa", lines = new List<string> { "Hold still... let the light mend you.", "Your HP and MP are fully restored!" },
+                onEnd = () => { P.hp = P.maxHp; P.mp = P.maxMp; sfx.heal(); sparks.burst(P.x, P.y + 1, P.z, "#5dff8a", 30, 3, 0.1, 1, -1, 3); },
+            });
+            addNPC("shop", "Pip the Merchant", knightModel("merchant", 0.88, "merchant"), -6.5, 83.5, Math.PI, () => null);
+            npcById("shop").shop = "pip";
+            addNPC("smith", "Bram the Blacksmith", knightModel("smith", 1.0, "smith"), 4.8, 81.6, Math.PI * 0.8, () => null);
+            npcById("smith").shop = "bram";
+            addNPC("guard", "Guard Tomas", knightModel("guard", 0.92, "guard"), 4.6, 32, Math.PI, () => new Dialog
+            {
+                name = "Guard Tomas", lines = P.lvl < 4
+                    ? new List<string> { "Across this bridge the goblins get nasty.", $"You're level {JS.str(P.lvl)}. I'd train to at least level 4 before heading into the mines." }
+                    : new List<string> { "You look ready for anything.", "The crypt is in the western woods, the mines are in the eastern hills. Bring torches. Well, you have a lantern. Good." },
+            });
+            addNPC("kid", "Wren", knightModel("kid", 0.6, "kid"), 3, 76, 0, () => new Dialog
+            {
+                name = "Wren", lines = new List<List<string>> {
+                    new List<string> { "There is a giant cracked boulder in the north-west woods, near the mountains.", "Grandpa says fire makes rocks go BOOM." },
+                    new List<string> { "Have you seen the glowing stones? They tell old stories if you read them.", "I found one by the south road!" },
+                    new List<string> { "My sister swears there is a fairy fountain in the far south-east corner.", "Nobody believes her. I do!" },
+                    new List<string> { "Rolling makes you invincible for a moment. Roll over spike traps!", "Hold Shift to sprint. Grown-ups are so slow." },
+                }[(int)Math.floor(Math.random() * 4)],
+            }, true);
+
+            // Anime-style villagers (made by the Brain crew)
+            kaito = animeVillager("Kaito", new Look
+            {
+                hair = "spiky", outfit = "coat", extra = "none", accent = 0xff3a4a, hairColor = 0x9ba4c4,
+                colors = new LookColors { cloth = 0x1c2233, cloth2 = 0x2a3350 },
+            }, 1.25, (c) => backSword(c, 0xff3a4a));
+            addNPC("kaito", "Kaito the Wanderer", kaito, -4.2, 89, Math.PI, () =>
+            {
+                var K = "Kaito the Wanderer";
+                if (!flags.Contains("kaitoGift")) return new Dialog
+                {
+                    name = K, lines = new List<string> {
+                        "You carry yourself like a fighter. Good.",
+                        "In my homeland we say a blade shows its owner's heart. Yours looks... borrowed.",
+                        "Take this. It is light and curved, made for fast cuts. Strike first, strike often.",
+                    }, onEnd = () =>
+                    {
+                        if (bag.Count >= BAG_MAX) { toast("Your bag is full. Come back for Kaito's gift."); return; }
+                        var it = makeItem(itemLevel() + 1, new MakeItemOpts { slot = "weapon", minRarity = 2 });
+                        for (int i = 0; i < 60 && !it.name.Contains("Sabre"); i++) it = makeItem(itemLevel() + 1, new MakeItemOpts { slot = "weapon", minRarity = 2 });
+                        it.rarity = 2;
+                        bag.Add(it);
+                        flags.Add("kaitoGift");
+                        sfx.level();
+                        toast($"Kaito gave you {it.name}! Equip it in the menu.");
+                        save();
+                    },
+                };
+                return null;
+            });
+            npcById("kaito").shop = "kaito";
+            addNPC("mira", "Mira the Star Mage", animeVillager("Mira", new Look
+            {
+                hair = "long", outfit = "jacket", extra = "none", accent = 0x6fd3ff, hairColor = 0x2b2f7a,
+                colors = new LookColors { top = 0xeef2ff, cloth = 0x2b2f5a, cloth2 = 0x3a4080 },
+            }, 1.2), 11, 77.5, Math.PI * 1.2, () => null);
+            npcById("mira").shop = "mira";
+            addNPC("juno", "Juno", animeVillager("Juno", new Look
+            {
+                hair = "buns", outfit = "vest", extra = "scarf", accent = 0xffb020, hairColor = 0xc9a27a,
+                colors = new LookColors { top = 0xf2e6d0, cloth = 0x5a3a2a, cloth2 = 0x6b4a36 },
+            }, 0.95), -1, 78, 0, () => new Dialog
+            {
+                name = "Juno", lines = new List<List<string>> {
+                    new List<string> { "Kaito says he walked here from across the sea. On foot!", "I think he is lying. He is cool though." },
+                    new List<string> { "Mira lets me look through her star glass sometimes.", "Last night I saw a shooting star land in the Depths!" },
+                }[(int)Math.floor(Math.random() * 2)],
+            }, true);
+
+            // The villagers' anime models (made in Higgsfield) arrive in the background and take over from the stand-ins.
+            AI_NPCS = new Dictionary<string, (string, double)>
+            {
+                // heights: grim look (adults near the hero's 2.45) : old look
+                { "elder", ("elder", HERO_X ? 2.0 : 1.75) }, { "healer", ("lysa", HERO_X ? 2.2 : 1.85) }, { "shop", ("pip", HERO_X ? 2.05 : 1.8) }, { "smith", ("bram", HERO_X ? 2.5 : 2.15) }, { "guard", ("guard", HERO_X ? 2.4 : 2.0) },
+                { "kid", ("wren", HERO_X ? 1.5 : 1.45) }, { "kaito", ("kaito", HERO_X ? 2.4 : 2.05) }, { "mira", ("mira", HERO_X ? 2.3 : 1.95) }, { "juno", ("juno", HERO_X ? 2.05 : 1.6) },
+            };
+            foreach (var kv in AI_NPCS)
+            {
+                var id = kv.Key; var (file, h) = kv.Value;
+                // void loadAi(...).then((a) => {...}).catch(() => {})
+                async Task then_()
+                {
+                    try
+                    {
+                        var a = await loadAi(file, new List<KnightAsset> { knightAsset }, new AiOpts { height = h, post = HERO_X ? (inner, _r) => grimCast(inner, file) : (Action<THREE.Object3D, THREE.Group>)null });
+                        var n = npcs.Find((x) => x.id == id);
+                        if (n == null) return;
+                        var m = new Knight(a, new Dictionary<string, PaletteEntry>(), 1).asModel();
+                        m.root.position.copy(n.m.root.position);
+                        m.root.rotation.y = n.m.root.rotation.y;
+                        m.root.visible = n.m.root.visible;
+                        scene.remove(n.m.root);
+                        scene.add(m.root);
+                        n.m = m;
+                        m.anim.play("Idle");
+                    }
+                    catch { }
+                }
+                Engine.fire(then_());
+            }
 
             // ---- Chests ----
             addChest("c1", -48, 36, 0, 2);

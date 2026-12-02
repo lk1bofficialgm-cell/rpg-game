@@ -296,6 +296,7 @@ public static partial class THREE
             readonly Dictionary<int, Object3D> nodeCache = new Dictionary<int, Object3D>();     // _loadNodeShallow
             readonly Dictionary<int, Object3D> nodeDependency = new Dictionary<int, Object3D>(); // getDependency('node')
             readonly Dictionary<int, Skeleton> skinCache = new Dictionary<int, Skeleton>();
+            readonly HashSet<int> nodesLoading = new HashSet<int>();
             readonly HashSet<int> boneNodes = new HashSet<int>();
             readonly HashSet<int> skinnedMeshes = new HashSet<int>();
 
@@ -448,7 +449,6 @@ public static partial class THREE
                 dependency = (nodeIndex, depth) =>
                 {
                     if (nodeIndex < 0 || nodeIndex >= nodeDefs.Count) throw new GLTFException("THREE.GLTFLoader: node " + nodeIndex + " does not exist.");
-                    if (depth > nodeDefs.Count) throw new GLTFException("THREE.GLTFLoader: the node hierarchy loops.");
                     if (dependencySeen[nodeIndex]) return;
                     dependencySeen[nodeIndex] = true;
                     var nodeDef = nodeDefs[nodeIndex];
@@ -1369,9 +1369,10 @@ public static partial class THREE
                 var nodeDef = json["nodes"][nodeIndex];
                 if (!nodeDef.isObject) throw new GLTFException("THREE.GLTFLoader: node " + nodeIndex + " does not exist.");
 
+                // (three.js would wait for ever on a hierarchy that loops)
+                if (!nodesLoading.Add(nodeIndex)) throw new GLTFException("THREE.GLTFLoader: the node hierarchy loops at node " + nodeIndex + ".");
+
                 var node = _loadNodeShallow(nodeIndex);
-                // (cached before the children are loaded: a node hierarchy that loops ends here instead of never)
-                nodeDependency[nodeIndex] = node;
 
                 var children = new List<Object3D>();
                 foreach (var child in nodeDef["children"].items) children.Add(loadNode((int)child.num));
@@ -1395,6 +1396,8 @@ public static partial class THREE
                     node.add(children[i]);
                 }
 
+                nodesLoading.Remove(nodeIndex);
+                nodeDependency[nodeIndex] = node;
                 return node;
             }
 
