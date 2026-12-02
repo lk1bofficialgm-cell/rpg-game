@@ -313,7 +313,20 @@ public static partial class THREE
         }
         public Bone getBoneByName(string name) { foreach (var b in bones) if (b != null && b.name == name) return b; return null; }
         public Skeleton clone() { return new Skeleton(bones, boneInverses); }
-        public void update() { }
+        /// <summary>16 numbers per bone: bone.matrixWorld * boneInverse, as of the last update() (a Float32Array in three.js, so single precision).</summary>
+        public double[] boneMatrices;
+        /// <summary>Refresh boneMatrices from the bones' current world matrices.</summary>
+        public void update()
+        {
+            if (boneMatrices == null || boneMatrices.Length != bones.Count * 16) boneMatrices = new double[bones.Count * 16];
+            var offsetMatrix = new Matrix4(); var identityMatrix = new Matrix4();
+            for (int i = 0, il = bones.Count; i < il; i++)
+            {
+                var matrix = bones[i] != null ? bones[i].matrixWorld : identityMatrix;
+                offsetMatrix.multiplyMatrices(matrix, boneInverses[i]);
+                for (int k = 0; k < 16; k++) boneMatrices[i * 16 + k] = (double)(float)offsetMatrix.elements[k];
+            }
+        }
         public void dispose() { }
     }
 

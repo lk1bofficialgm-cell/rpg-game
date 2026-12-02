@@ -1,0 +1,129 @@
+<!-- The body of the web game's index.html, built into the UI by Dom.boot() (Scripts/Dom).
+     <canvas id="c"> stays as a see-through element behind everything: it is the target of pointer events on the
+     open 3D view, exactly as on the web page. The 3D picture itself is Unity's camera. The module script is gone. -->
+    <canvas id="c"></canvas>
+    <div id="loading">
+      <div class="lcard">
+        <div class="emblem small"><div class="etext">EMBERVALE</div></div>
+        <div class="lbar"><div class="llabel">Loading</div><div class="ltrack"><i id="loadbar"></i></div></div>
+        <div id="loadtext">Waking the hero…</div>
+      </div>
+    </div>
+    <div id="vignette"></div>
+    <div id="floaters"></div>
+
+    <div id="hud" hidden>
+      <!-- Left column: status plate, elixirs, objective, tip, party. Everything you read sits here. -->
+      <div id="lcol">
+        <div id="unit" class="slab">
+          <div class="lv"><span>Lv</span><b id="lvl">1</b></div>
+          <div class="vitals">
+            <div class="vital"><abbr title="Health">HP</abbr><div class="bar hp" id="hp"><i></i></div><span id="hpt"></span></div>
+            <div class="vital"><abbr title="Magic">MP</abbr><div class="bar mp" id="mp"><i></i></div><span id="mpt"></span></div>
+            <div class="vital"><abbr title="Stamina">ST</abbr><div class="bar st" id="st"><i></i></div></div>
+          </div>
+          <div class="purse">
+            <span class="item" title="Gold"><span data-ico="gold"></span><b id="gold">0</b></span>
+            <span class="item" title="Potions"><span data-ico="potion"></span><b id="pots">0</b></span>
+            <span class="item" id="keybox" title="Keys" hidden><span data-ico="key"></span><b id="keys">0</b></span>
+            <span class="item" id="shardbox" title="Ember shards" hidden><span data-ico="shard"></span><b id="shards">0/2</b></span>
+          </div>
+        </div>
+        <div id="buffs" aria-label="Active elixirs"></div>
+        <div id="quest">
+          <div class="qhead tag">Objective</div>
+          <div class="qbody"><div id="qtext"></div></div>
+        </div>
+        <div id="tutorial" hidden></div>
+        <div id="party" hidden></div>
+      </div>
+
+      <!-- Action bar (keyboard and mouse) -->
+      <div id="actionbar">
+        <button tabindex="-1" class="slot" data-act="attack" title="Attack"><span data-ico="attack"></span><kbd>J</kbd></button>
+        <button tabindex="-1" class="slot" id="blockslot" title="Block (hold)"><span data-ico="block"></span><kbd>Q</kbd></button>
+        <button tabindex="-1" class="slot" data-act="roll" id="slot-roll" title="Dodge"><span data-ico="roll"></span><kbd>Spc</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot gap" data-act="fire" id="slot-fire" title="Fireball (12 MP)"><span data-ico="fire"></span><kbd>F</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot" data-act="potion" id="slot-potion" title="Drink a potion"><span data-ico="potion"></span><kbd>R</kbd><em id="potslot">0</em></button>
+        <button tabindex="-1" class="slot skill gap" data-act="whirl" id="slot-whirl" title="Whirlwind (15 MP)"><span data-ico="whirl"></span><kbd>2</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot skill" data-act="cry" id="slot-cry" title="War cry: +30% damage and armor for 8s"><span data-ico="cry"></span><kbd>3</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot skill" data-act="charge" id="slot-charge" title="Charge (10 MP)"><span data-ico="charge"></span><kbd>4</kbd><i class="cd"></i></button>
+        <button tabindex="-1" class="slot gap" data-act="talk" id="slot-talk" title="Talk or open"><span data-ico="talk"></span><kbd>E</kbd></button>
+        <button tabindex="-1" class="slot" id="slot-bag" title="Open your bag (I)"><span data-ico="bag"></span><kbd>I</kbd><b class="bagdot" hidden></b></button>
+      </div>
+      <div id="xpwrap"><abbr title="Experience">XP</abbr><div class="bar xp" id="xp"><i></i></div><span id="xpt"></span></div>
+
+      <!-- Minimap -->
+      <div id="mapframe" class="slab">
+        <div id="zone">Embervale Village</div>
+        <canvas id="minimap" width="150" height="150"></canvas>
+        <button tabindex="-1" id="menubtn" aria-label="Open menu"><span data-ico="menu"></span></button>
+        <button tabindex="-1" id="bagbtn" aria-label="Open your bag"><span data-ico="bag"></span><b id="bagdot" hidden></b></button>
+      </div>
+      <div id="qarrow" hidden><div class="tip"></div><span id="qdist"></span></div>
+
+      <!-- Boss health -->
+      <div id="bossbar" hidden>
+        <span class="tportrait" data-ico="skull"></span>
+        <div class="tmain"><div class="name">The Stone Warden</div><div class="track"><i></i></div></div>
+      </div>
+      <div id="prompt" hidden></div>
+      <div id="toast"></div>
+
+      <div id="touch">
+        <div id="stickzone" aria-hidden="true"></div>
+        <div id="stick"><div id="knob"></div></div>
+        <div class="acts">
+          <button tabindex="-1" data-act="attack" class="big" aria-label="Attack"><span data-ico="attack"></span></button>
+          <button tabindex="-1" data-act="roll" aria-label="Dodge"><span data-ico="roll"></span></button>
+          <button tabindex="-1" data-act="fire" aria-label="Fireball"><span data-ico="fire"></span></button>
+          <button tabindex="-1" data-act="potion" aria-label="Drink a potion"><span data-ico="potion"></span><em id="potbadge">0</em></button>
+          <button tabindex="-1" data-act="talk" id="talkbtn" aria-label="Talk"><span data-ico="talk"></span></button>
+          <button tabindex="-1" data-act="whirl" class="skill" aria-label="Whirlwind"><span data-ico="whirl"></span><i class="cd"></i></button>
+          <button tabindex="-1" data-act="cry" class="skill" aria-label="War cry"><span data-ico="cry"></span><i class="cd"></i></button>
+          <button tabindex="-1" data-act="charge" class="skill" aria-label="Charge"><span data-ico="charge"></span><i class="cd"></i></button>
+          <button tabindex="-1" id="blockbtn" aria-label="Block (hold)"><span data-ico="block"></span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Talk: a name plate stamped on the top edge of a slab, the line, then choices or "continue" -->
+    <div id="dialog" hidden>
+      <div class="win">
+        <div class="dplate tag"><span id="dname"></span></div>
+        <div class="wbody">
+          <div id="dtext" aria-live="polite"></div>
+          <div id="dchoices"></div>
+          <div id="dnext"><kbd>E</kbd><span class="k">Continue</span><span class="t">Tap to continue</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause menu: the tabs are the title strip -->
+    <div id="menu" hidden>
+      <div class="panel win" role="dialog" aria-label="Game menu, paused" tabindex="-1">
+        <div class="wtitle">
+          <nav class="tabs" role="tablist" aria-label="Menu pages">
+            <button role="tab" data-tab="hero" aria-label="Hero"><span data-ico="helm"></span><b>Hero</b></button>
+            <button role="tab" data-tab="journal" aria-label="Journal"><span data-ico="quest"></span><b>Journal</b></button>
+            <button role="tab" data-tab="map" aria-label="Map"><span data-ico="map"></span><b>Map</b></button>
+            <button role="tab" data-tab="online" aria-label="Online"><span data-ico="people"></span><b>Online</b></button>
+            <button role="tab" data-tab="settings" aria-label="Settings"><span data-ico="gear"></span><b>Settings</b></button>
+          </nav>
+          <span id="menutitle">Hero</span>
+          <button id="menuclose" class="wclose" aria-label="Close menu and resume">Close</button>
+        </div>
+        <div id="menubody"></div>
+        <footer><span class="hint"><span class="tag dim">Paused</span></span><button id="resume" class="rbtn primary">Resume</button></footer>
+      </div>
+    </div>
+
+    <div id="shop" hidden></div>
+    <div id="screen" hidden></div>
+    <div id="howto" hidden></div>
+    <div id="letterbox" hidden>
+      <div class="bar top"></div>
+      <div class="caption"><div class="c1">The Valley of Embervale</div><div class="c2">Beneath the northern mountains, the Stone Warden stirs…</div></div>
+      <div class="bar bottom"><span>Press any key or tap to skip</span></div>
+    </div>
+    <div id="fade"></div>

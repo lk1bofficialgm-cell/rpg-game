@@ -134,6 +134,8 @@ namespace Embervale
         public static Func<double> clock = () => Environment.TickCount / 1000.0;
         /// <summary>performance.now(): milliseconds.</summary>
         public static double now() { return clock() * 1000.0; }
+        /// <summary>Date.now(): wall-clock milliseconds since 1970-01-01 UTC (whole numbers, like JS).</summary>
+        public static double dateNow() { return (double)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }
         public static Action<string> log = (s) => Console.WriteLine(s);
         public static Action<string> warn = (s) => Console.WriteLine("WARN " + s);
     }

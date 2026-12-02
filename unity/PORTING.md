@@ -187,7 +187,7 @@ the web code. Maths types use `double`. Things that differ from three.js:
   Model textures come from the glTF loader. There is no `TextureLoader`: load files with
   `new THREE.Texture(new THREE.EncodedImage(Assets.bytes("Gear/axe.png")))`.
 - **Models**: `var gltf = THREE.GLTFLoader.parse(Assets.bytes("Models/knight.glb"));` → `gltf.scene`, `gltf.animations`.
-  Files are `Resources/Models/**.glb.bytes`, already unpacked (no meshopt, no quantization, PNG textures), so no
+  Files are `Resources/Models/**.glb.bytes`, already unpacked (no meshopt, no quantization, JPEG textures), so no
   decoder is needed and `at.getX()` returns plain numbers. `THREE.SkeletonUtils.clone(obj)`,
   `THREE.AnimationMixer`, `AnimationClip`, `QuaternionKeyframeTrack`, `VectorKeyframeTrack`, `AnimationAction`
   (`reset`, `setLoop`, `clampWhenFinished`, `setEffectiveWeight`, `play`, `crossFadeTo`, `fadeIn`, `timeScale`, `time`)
