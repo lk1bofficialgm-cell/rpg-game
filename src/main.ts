@@ -2795,24 +2795,40 @@ function renderHero(body: HTMLElement) {
     const row = (k: string, v: string | number, note = '') => `<div><dt>${k}</dt><dd>${v}${note ? `<small>${note}</small>` : ''}</dd></div>`;
     body.innerHTML = `${seg}
     <div class="statwrap">
-      <div class="hero-top">
-        <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
-        <div class="grow"><div class="label">Experience <b class="count">${P.xp} / ${need}</b></div><div class="meter xp" style="--cuts:20"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${need - P.xp} XP to level ${P.lvl + 1}${depthBest ? ` · deepest floor ${depthBest}` : ''}</small></div>
-      </div>
-      <div class="label">Strength</div>
-      <dl class="statgrid">
-        ${row('Health', `${Math.ceil(P.hp)} / ${P.maxHp}`)}
-        ${row('Magic', `${Math.floor(P.mp)} / ${P.maxMp}`)}
-        ${row('Attack', atk())}
-        ${row('Armor', G.armor, `blocks ${pct(armorCut() * 100)}`)}
-        ${row('Critical chance', pct(critChance() * 100))}
-        ${row('Critical damage', `×${critMult().toFixed(2)}`)}
-        ${row('Attack speed', `+${G.atkSpeed}%`)}
-        ${row('Move speed', `+${G.move}%`)}
-        ${row('Better loot', `+${G.find}%`)}
-      </dl>
-      <div class="label">Carrying</div>
-      ${treasures}
+      <section>
+        <div class="hero-top">
+          <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
+          <div class="grow"><div class="label">Experience <b class="count">${P.xp} / ${need}</b></div><div class="meter xp" style="--cuts:20"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${need - P.xp} XP to level ${P.lvl + 1}</small></div>
+        </div>
+        <div class="label">Strength</div>
+        <dl class="statgrid">
+          ${row('Health', `${Math.ceil(P.hp)} / ${P.maxHp}`)}
+          ${row('Magic', `${Math.floor(P.mp)} / ${P.maxMp}`)}
+          ${row('Attack', atk())}
+          ${row('Armor', G.armor, `blocks ${pct(armorCut() * 100)}`)}
+          ${row('Critical chance', pct(critChance() * 100))}
+          ${row('Critical damage', `×${critMult().toFixed(2)}`)}
+          ${row('Attack speed', `+${G.atkSpeed}%`)}
+          ${row('Move speed', `+${G.move}%`)}
+          ${row('Better loot', `+${G.find}%`)}
+          ${row('Gold found', `+${G.gold}%`)}
+        </dl>
+      </section>
+      <section>
+        <div class="label">Carrying</div>
+        <dl class="statgrid one">
+          ${row('<i class="ic coin"></i>Gold', P.gold)}
+          ${row('<i class="ic flask"></i>Potions', P.potions)}
+          ${row('<i class="ic key"></i>Keys', P.keys)}
+          ${row(`<i class="ic shard${shards ? '' : ' dim'}"></i>Ember shards`, `${shards} / 2`)}
+        </dl>
+        <div class="label">So far</div>
+        <dl class="statgrid one">
+          ${row('Monsters slain', kills)}
+          ${row('Deepest floor', depthBest || 'None yet')}
+          ${row('Time played', `${Math.floor(playTime / 3600)}h ${String(Math.floor((playTime % 3600) / 60)).padStart(2, '0')}m`)}
+        </dl>
+      </section>
     </div>`;
   } else {
     const upCount = bag.filter((i) => score(i) > score(gear[i.slot])).length;
@@ -3174,7 +3190,7 @@ function renderMenu() {
       <section>
         <div class="label">Quest</div>
         <div class="quest-now"><span class="tag">Now</span><p>${QUESTS[stage].text()}</p></div>
-        <ol class="quest-log">${QUEST_TITLES.map((t, i) => `<li class="${i < stage ? 'done' : i === stage ? 'now' : 'later'}">${i < stage ? icon('check', 12) : i === stage ? icon('right', 12) : '<i></i>'}<span>${i <= stage ? t : 'Not yet known'}</span></li>`).join('')}</ol>
+        <ol class="quest-log">${QUEST_TITLES.slice(0, stage + 1).map((t, i) => `<li class="${i < stage ? 'done' : 'now'}">${icon(i < stage ? 'check' : 'right', 12)}<span>${t}</span></li>`).join('')}${stage < QUEST_TITLES.length - 1 ? `<li class="later"><i></i><span>${QUEST_TITLES.length - 1 - stage} more ${QUEST_TITLES.length - 1 - stage === 1 ? 'step' : 'steps'}, not yet known</span></li>` : ''}</ol>
       </section>
       <section>
         <div class="label">Secrets <b class="count">${secretCount()} / ${SECRET_TOTAL}</b></div>
@@ -4503,6 +4519,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       },
       P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady, toast, floatText,
+      openMenu, closeMenu, renderMenu, showDeath, victory, showHowTo, showTitle, online, setHeroView: (v: 'bag' | 'stats') => { heroView = v; }, pick: (id: string | null) => { selItem = id; },
       cine, step: (ms: number) => loop(last + ms), groundY, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), tierCanvases,attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },

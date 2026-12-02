@@ -5,9 +5,9 @@
 
 import * as THREE from 'three';
 
-export type WeaponKind = 'short' | 'long' | 'great' | 'ember' | 'axe' | 'star' | 'staff';
+export type WeaponKind = 'short' | 'long' | 'great' | 'ember' | 'axe' | 'star' | 'staff' | 'scythe';
 export type ShieldKind = 'round' | 'kite';
-type Art = 'short' | 'long' | 'great' | 'staff' | 'axe' | 'star' | 'round' | 'kite';
+type Art = 'short' | 'long' | 'great' | 'staff' | 'axe' | 'star' | 'round' | 'kite' | 'scythe';
 type Meta = { grip: [number, number]; gw: number; w: number; h: number; outline: [number, number][]; holes: [number, number][][]; rim: number[]; glow: boolean };
 
 /** How each prop is built. `len` is the full painted length in hero units (the hero is 2.45 tall); `depth` the slab thickness. */
@@ -19,6 +19,7 @@ const SPEC: Record<WeaponKind | ShieldKind, { art: Art; len: number; depth: numb
   axe: { art: 'axe', len: 1.55, depth: 0.05, bevel: 0.014 },
   star: { art: 'star', len: 1.72, depth: 0.03, bevel: 0.012, glow: true },
   staff: { art: 'staff', len: 2.3, depth: 0.05, bevel: 0.012, glow: true },
+  scythe: { art: 'scythe', len: 2.6, depth: 0.05, bevel: 0.012, glow: true }, // the Gravewarden's two-handed scythe (cut with tools/gearcut.py add)
   round: { art: 'round', len: 0.8, depth: 0.03, bevel: 0.035 },
   kite: { art: 'kite', len: 1.22, depth: 0.03, bevel: 0.035 },
 };
