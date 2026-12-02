@@ -273,7 +273,7 @@ export function updateVfx(dt: number) {
     f.draw(f.t / f.life, f, dt);
   }
   for (const t of trails) t.draw(dt);
-  if (aimT) { const c = rgb(aimHex), r = aimT.r + 0.45, spin = clock * 1.8; for (let i = 0; i < 4; i++) ringGround(aimT.x, aimT.z, r, 0.11, 3, c, spin + i * 1.5708, 0, 0, 0.08, 0, 0.75); aimT = null; }
+  if (aimT) { const c = rgb(aimHex), r = aimT.r + 0.45, spin = clock * 1.8; for (let i = 0; i < 4; i++) ringGround(aimT.x, aimT.z, r, 0.2, 3, c, spin + i * 1.5708, 0, 0, 0.12, 0, 0.8); aimT = null; }
   for (let i = 0; i < nowN; i++) { const o = i * 6; ringGround(nowRings[o], nowRings[o + 1], nowRings[o + 2], nowRings[o + 3], nowRings[o + 4], nowCols[i], nowRings[o + 5]); }
   nowN = 0;
   drawShards(dt);
@@ -412,23 +412,23 @@ export function groundCrack(x: number, z: number, radius: number, pal: Pal, life
       for (let s = 0; s < n; s++) {
         const u0 = s / n, u1 = (s + 1) / n;
         if (u0 > grow) break;
-        const w0 = 0.2 * (1 - u0) * close + 0.02, w1 = s === n - 1 ? 0 : 0.2 * (1 - u1) * close + 0.02;
+        const w0 = 0.17 * (1 - u0) * close + 0.02, w1 = s === n - 1 ? 0 : 0.17 * (1 - u1) * close + 0.02;
         stripGround(pts[s * 2], pts[s * 2 + 1], pts[s * 2 + 2], pts[s * 2 + 3], w0, w1, dark);
-        if (cool < 1) stripGround(pts[s * 2], pts[s * 2 + 1], pts[s * 2 + 2], pts[s * 2 + 3], w0 * 0.42 * (1 - cool * 0.6), w1 * 0.42 * (1 - cool * 0.6), seam, 0.085);
+        if (cool < 1) stripGround(pts[s * 2], pts[s * 2 + 1], pts[s * 2 + 2], pts[s * 2 + 3], w0 * 0.3 * (1 - cool * 0.6), w1 * 0.3 * (1 - cool * 0.6), seam, 0.085);
       }
     }
   });
 }
 
 /** Slabs of earth that jump up in a ring and sink back (ground slam, leap cleave). */
-export function rockSpikes(x: number, z: number, radius: number, count: number, hexA = '#5d4a3a', hexB = '#2e241c', life = 1.1) {
+export function rockSpikes(x: number, z: number, radius: number, count: number, hexA = '#9a8168', hexB = '#6b5644', life = 1.1) {
   const a = rgb(hexA), b = rgb(hexB), seed = Math.floor(Math.random() * 1000);
   add(life, (k, f) => {
     const up = easeOut(f.t / 0.09) * (1 - clamp01((k - 0.55) / 0.45) ** 2);
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + hash(seed + i) * 0.6, d = radius * (0.5 + 0.5 * hash(seed + i * 3));
       const bx = x + Math.sin(ang) * d, bz = z + Math.cos(ang) * d, by = gy(bx, bz) - 0.05;
-      const h = (0.5 + 0.9 * hash(seed + i * 7)) * up, lean = 0.45;
+      const h = (0.4 + 0.7 * hash(seed + i * 7)) * up, lean = 0.5;
       spike(bx, by, bz, bx + Math.sin(ang) * h * lean, by + h, bz + Math.cos(ang) * h * lean, 0.2 + 0.16 * hash(seed + i * 13), 3, i % 2 ? a : b, hash(seed + i) * 6);
     }
   });
@@ -448,33 +448,36 @@ export function groundTrail(pos: () => { x: number; z: number }, running: () => 
     for (let i = 0; i + 3 < pts.length; i += 3) {
       const w0 = width * (1 - clamp01((f.t - pts[i + 2]) / fade)), w1 = width * (1 - clamp01((f.t - pts[i + 5]) / fade));
       if (w0 <= 0 && w1 <= 0) continue;
-      stripGround(pts[i], pts[i + 1], pts[i + 3], pts[i + 4], Math.max(0, w0), Math.max(0, w1), c);
+      // two scuffed rails, like heels dragged through the dirt
+      const dx = pts[i + 3] - pts[i], dz = pts[i + 4] - pts[i + 1], l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * width * 0.55, nz = (dx / l) * width * 0.55;
+      for (const s of [-1, 1]) stripGround(pts[i] + nx * s, pts[i + 1] + nz * s, pts[i + 3] + nx * s, pts[i + 4] + nz * s, Math.max(0, w0) * 0.3, Math.max(0, w1) * 0.3, c);
     }
   });
 }
 
-/** The warrior's whirl: three bands of steel turning around him and a rough ring on the ground. */
+/** The warrior's whirl: short streaks of steel racing round him at several heights, an ember streak among them, and a rough ring of grit on the ground. */
 export function cyclone(pos: () => { x: number; y: number; z: number }, life: number, radius: number, pal: Pal) {
-  const main = rgb(pal.main), pale = rgb(pal.pale), dust = rgb('#6d5d4c'), seed = Math.random() * 100;
+  const steel = rgb(pal.main), pale = rgb(pal.pale), hot = rgb(pal.hot), dust = rgb('#7a6a57'), seed = Math.floor(Math.random() * 100);
+  const N = 7;
   add(life, (k, f) => {
     const p = pos(), inn = easeOut(f.t / 0.1), out = 1 - clamp01((k - 0.72) / 0.28);
-    const SEG = 14;
-    for (let b = 0; b < 3; b++) {
-      const dir = b === 1 ? -1 : 1, rot = dir * f.t * (15 + b * 3) + b * 2.1, r = radius * (0.66 + b * 0.16) * (0.6 + 0.4 * inn);
-      const y0 = p.y + 0.55 + b * 0.62, arc = Math.PI * 1.25, wide = (0.42 - b * 0.07) * out * inn;
+    const SEG = 9;
+    for (let b = 0; b < N; b++) {
+      const dir = 1, speed = 13 + hash(seed + b) * 7, rot = dir * f.t * speed + b * 2.4;
+      const r = radius * (0.5 + 0.5 * hash(seed + b * 3)) * (0.6 + 0.4 * inn);
+      const y0 = p.y + 0.35 + 1.75 * hash(seed + b * 5), arc = Math.PI * (0.45 + 0.4 * hash(seed + b * 7));
+      const wide = (0.07 + 0.1 * hash(seed + b * 11)) * out * inn, tilt = (hash(seed + b * 13) - 0.5) * 0.5;
+      const body = b === 2 ? hot : mul(steel, 0.55 + 0.45 * hash(seed + b * 17));
       let px = 0, py = 0, pz = 0, ph = 0;
       for (let i = 0; i <= SEG; i++) {
         const u = i / SEG, a = rot - dir * arc * u;
-        const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r, y = y0 + Math.sin(a * 1 + b) * 0.16, h = wide * (1 - u) ** 0.8;
-        if (i > 0) {
-          const c = i <= 2 ? pale : mul(main, 0.5 + 0.5 * (1 - u));
-          air.quad(px, py - ph, pz, x, y - h, z, x, y + h, z, px, py + ph, pz, c);
-        }
+        const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r, y = y0 + Math.sin(a) * tilt, h = wide * (1 - u) ** 0.6;
+        if (i > 0) air.quad(px, py - ph, pz, x, y - h, z, x, y + h, z, px, py + ph, pz, i === 1 ? pale : mul(body, 1 - u * 0.45));
         px = x; py = y; pz = z; ph = h;
       }
     }
-    ringGround(p.x, p.z, radius * (0.75 + 0.25 * inn), 0.3 * out, 16, dust, f.t * 5, 0.28, seed);
-    ringGround(p.x, p.z, radius * (0.45 + 0.15 * inn), 0.14 * out, 12, mul(main, 0.6), -f.t * 7, 0.2, seed + 9);
+    ringGround(p.x, p.z, radius * (0.75 + 0.25 * inn), 0.26 * out, 16, dust, f.t * 5, 0.3, seed);
+    ringGround(p.x, p.z, radius * (0.42 + 0.15 * inn), 0.1 * out, 12, mul(steel, 0.5), -f.t * 7, 0.2, seed + 9);
   });
 }
 
@@ -544,14 +547,14 @@ export function mote(x: number, y: number, z: number, to: () => { x: number; y: 
 export interface BoltFx { x: number; y: number; z: number; dx: number; dz: number; size: number; end(): void }
 /** A cinder bolt: a hot pointed core with three ragged fins behind it and embers falling off. */
 export function boltFx(pal: Pal, size = 1): BoltFx {
-  const hot = mul(rgb(pal.hot), 1.35), main = rgb(pal.main), dark = mul(rgb(pal.main), 0.45), seed = Math.random() * 100;
+  const hot = mix(rgb(pal.hot), rgb(pal.main), 0.25), main = rgb(pal.main), dark = mul(rgb(pal.main), 0.45), seed = Math.random() * 100;
   const h: BoltFx = { x: 0, y: 0, z: 0, dx: 0, dz: 1, size, end() { f.dead = true; } };
   let drip = 0;
   const f = add(12, (_k, fx, dt) => {
     const s = h.size, L = 0.62 * s, fx0 = h.x + h.dx * L, fz0 = h.z + h.dz * L;
     spike(h.x - h.dx * L * 0.5, h.y, h.z - h.dz * L * 0.5, fx0, h.y, fz0, 0.2 * s, 4, hot, fx.t * 14, true, 0.3);
     for (let i = 0; i < 3; i++) {
-      const a = fx.t * 9 + i * 2.094, len = (1.0 + 0.5 * Math.sin(fx.t * 31 + i * 2 + seed)) * s, r = 0.26 * s;
+      const a = fx.t * 9 + i * 2.094, len = (1.5 + 0.6 * Math.sin(fx.t * 31 + i * 2 + seed)) * s, r = 0.34 * s;
       const ox = -h.dz * Math.cos(a) * r, oy = Math.sin(a) * r, oz = h.dx * Math.cos(a) * r;
       air.tri(h.x + ox, h.y + oy, h.z + oz, h.x - ox * 0.2, h.y - oy * 0.2, h.z - oz * 0.2, h.x - h.dx * len + ox * 0.5, h.y + oy * 0.5, h.z - h.dz * len + oz * 0.5, i === 0 ? main : i === 1 ? dark : mul(main, 0.75));
     }
@@ -630,18 +633,18 @@ export function lance(x: number, y: number, z: number, dx: number, dz: number, l
   const main = rgb(pal.main), hot = mul(rgb(pal.hot), 1.4), seed = Math.floor(Math.random() * 100);
   add(0.42, (k, f) => {
     const out = easeOut(f.t / 0.07), thin = 1 - clamp01((k - 0.35) / 0.65), L = len * out;
-    spike(x, y, z, x + dx * L, y, z + dz * L, 0.26 * thin, 4, hot, 0.785, true, 0.06);
+    spike(x, y, z, x + dx * L, y, z + dz * L, 0.4 * thin, 4, hot, 0.785, true, 0.06);
     for (let i = 0; i < 3; i++) {
-      const a = i * 2.094 + f.t * 20, r = 0.42 * thin, ox = -dz * Math.cos(a) * r, oy = Math.sin(a) * r, oz = dx * Math.cos(a) * r, u = 0.08 + 0.1 * i;
+      const a = i * 2.094 + f.t * 20, r = 0.75 * thin, ox = -dz * Math.cos(a) * r, oy = Math.sin(a) * r, oz = dx * Math.cos(a) * r, u = 0.08 + 0.1 * i;
       air.tri(x + dx * L * u + ox, y + oy, z + dz * L * u + oz, x + dx * L * u, y, z + dz * L * u, x + dx * L * (0.6 + 0.12 * i) + ox * 0.3, y + oy * 0.3, z + dz * L * (0.6 + 0.12 * i) + oz * 0.3, i === 1 ? mul(main, 0.6) : main);
     }
   });
   // the seam it burns into the ground
   add(1.5, (k, f) => {
-    const w = 0.34 * (1 - k), n = Math.max(3, Math.floor(len / 1.4));
+    const w = 0.5 * (1 - k), n = Math.max(3, Math.floor(len / 1.1));
     stripGround(x + dx * 0.8, z + dz * 0.8, x + dx * len, z + dz * len, w, w * 0.4, rgb('#0d0907'));
     if (k < 0.6) stripGround(x + dx * 0.8, z + dz * 0.8, x + dx * len, z + dz * len, w * 0.4, w * 0.1, mul(main, 1 - k * 1.5), 0.085);
-    for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, px = x + dx * len * u, pz = z + dz * len * u; tongues(px, gy(px, pz), pz, 0.12, 0.95 * (1 - k) * Math.min(1, f.t * 12), 2, i * 1.3, seed + i * 4, main, hot, 1.6); }
+    for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, px = x + dx * len * u, pz = z + dz * len * u; tongues(px, gy(px, pz), pz, 0.2, 1.3 * (1 - k) * Math.min(1, f.t * 12), 3, i * 1.3, seed + i * 4, main, hot, 1.8); }
   });
   shards(x + dx * 1.2, y, z + dz * 1.2, pal.main, 12, 14, 0.1, 0.4, { dx, dz, spread: 0.3, up: 1.5 });
 }
@@ -712,9 +715,9 @@ export function wardPlates(pos: () => { x: number; y: number; z: number }, on: (
     up = clamp01(up + (on() ? dt * 9 : -dt * 7));
     flashT = Math.max(0, flashT - dt);
     if (up <= 0) return;
-    const p = pos(), N = 6, R = 1.25, h = 1.9 * easeOut(up), spin = clock * 1.4;
+    const p = pos(), N = 6, R = 1.3, h = 1.55 * easeOut(up), spin = clock * 1.4;
     for (let i = 0; i < N; i++) {
-      const a = spin + (i / N) * 6.283, s = Math.sin(a), c = Math.cos(a), hw = 0.46;
+      const a = spin + (i / N) * 6.283, s = Math.sin(a), c = Math.cos(a), hw = 0.36;
       const cx = p.x + s * R, cz = p.z + c * R, tx = c * hw, tz = -s * hw, y0 = p.y + 0.2 + 0.08 * Math.sin(clock * 3 + i), y1 = y0 + h;
       const body = flashT > 0 ? hot : i % 2 ? dark : mid;
       // a tall six-cornered plate

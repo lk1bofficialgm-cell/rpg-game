@@ -104,8 +104,11 @@ export class HeroKit<E extends Foe> {
   private els: Partial<Record<SlotId, HTMLElement[]>> = {};
   private cdEls: Partial<Record<SlotId, HTMLElement[]>> = {};
 
-  constructor(ctx: KitCtx<E>, kind: HeroClass) {
+  /** `live` false: the old look (?look=old) keeps its own warrior and its own action bar; the kit then stays out of the way */
+  private live: boolean;
+  constructor(ctx: KitCtx<E>, kind: HeroClass, live = true) {
     this.c = ctx;
+    this.live = live;
     this.setClass(kind);
   }
   get kind(): HeroClass { return this.cls.id; }
@@ -136,7 +139,7 @@ export class HeroKit<E extends Foe> {
    * Play the first clip of `want` this model has. The animator's clips bring their own length and hit moments
    * (MOVE_TIMING); a borrowed knight clip uses the fallback numbers `fb` (its play speed, the action's length and hits).
    */
-  private play(want: string[], fb: { speed: number; dur: number; hits: number[] }, rate = 1, loop = false): { dur: number; hits: number[]; own: boolean } {
+  private play(want: string[], fb: { speed: number; dur: number; hits: number[] }, rate = 1, loop = false, keep = false): { dur: number; hits: number[]; own: boolean } {
     const K = this.c.heroK, tm = MOVE_TIMING[this.kind] as Record<string, MoveTiming | undefined>;
     for (const n of want) {
       if (!K.has(n)) continue;
@@ -144,7 +147,8 @@ export class HeroKit<E extends Foe> {
       if (t) {
         K.play(n, { restart: true, once: !t.loop && !loop, speed: t.speed * rate, fade: 0.06 });
         const real = t.duration / t.speed;
-        const hits = t.hits.length ? t.hits.map((h) => h / t.speed / rate) : fb.hits.map((h) => ((h / fb.dur) * real) / rate);
+        // `keep`: the skill sets its own hit moments (several blows inside one clip); they are spread over the clip's real length
+        const hits = t.hits.length && !keep ? t.hits.map((h) => h / t.speed / rate) : fb.hits.map((h) => ((h / fb.dur) * real) / rate);
         return { dur: real / rate, hits, own: true };
       }
       K.play(n, { restart: true, once: !loop, speed: fb.speed * rate, fade: 0.06 });
@@ -332,7 +336,7 @@ export class HeroKit<E extends Foe> {
     const t = this.aim(4.5);
     if (t) this.faceTo(t.x, t.z);
     const m = fin ? this.play(['uppercut', 'Spin'], { speed: 2.6, dur: 0.74, hits: [0.34] }, rate)
-      : this.play([i === 0 ? 'slash1' : 'slash2', 'Slash'], { speed: 2.8, dur: 0.5, hits: [0.22] }, rate);
+      : this.play(i === 0 ? ['slash1', 'Slash'] : ['slash2', 'Slash2', 'Slash'], { speed: 2.8, dur: 0.5, hits: [0.22] }, rate);
     c.sfx.swing();
     const hitAt = m.hits[0] ?? m.dur * 0.45;
     this.trail.start(this.bladeTint(), this.pal.pale, fin ? 0.24 : 0.18);
@@ -356,7 +360,7 @@ export class HeroKit<E extends Foe> {
     });
   }
   /** The trail takes the colour of a glowing weapon, else plain steel. */
-  private bladeTint() { const w = this.c.gear.weapon; return w === 'ember' ? '#ff8a2a' : w === 'star' ? '#9fd0ff' : this.pal.main; }
+  private bladeTint() { const w = this.c.gear.weapon; return w === 'ember' ? '#ff8a2a' : w === 'star' ? '#9fd0ff' : '#8f877b'; }
   private chain() {
     const P = this.c.P;
     P.lastAttack = this.c.time();
@@ -366,7 +370,7 @@ export class HeroKit<E extends Foe> {
     const c = this.c, P = c.P;
     P.face = Math.atan2(dx, dz);
     P.iframes = 0.42;
-    const m = this.play(['Roll'], { speed: 3, dur: 0.45, hits: [] });
+    const m = this.play(['roll', 'Roll'], { speed: 3, dur: 0.45, hits: [] });
     c.sfx.roll();
     V.shards(P.x, P.y + 0.2, P.z, '#6d5d4c', 6, 2.5, 0.11, 0.4, { up: 1.5, grav: -6 });
     this.begin({ slot: 'roll', state: 'roll', dur: Math.max(0.4, Math.min(0.5, m.dur)), hits: [], own: m.own, ax: dx, az: dz, speed: (_t, k) => 13 * (1 - k * 0.6) });
@@ -374,7 +378,7 @@ export class HeroKit<E extends Foe> {
   private slam() {
     const c = this.c, P = c.P, t = this.aim(7);
     if (t) this.faceTo(t.x, t.z);
-    const m = this.play(['ground_slam', 'slam', 'Spin'], { speed: 2.3, dur: 0.78, hits: [0.46] });
+    const m = this.play(['ground_slam', 'Spin'], { speed: 2.3, dur: 0.78, hits: [0.46] });
     const hitAt = m.hits[0], wide = c.G().powers.has('cinderCrown') ? 1.35 : 1, R = 4 * wide;
     const dist = t ? clamp(Math.hypot(t.x - P.x, t.z - P.z) - t.r - 1.6, 0, 4.2) : 3.2;
     c.sfx.swing();
@@ -400,9 +404,9 @@ export class HeroKit<E extends Foe> {
   }
   private whirl() {
     const c = this.c, P = c.P, R = c.G().powers.has('ironGrip') ? 5.2 : 4.4;
-    const m = this.play(['whirl', 'Spin'], { speed: 2.6, dur: 0.95, hits: [0.16, 0.44, 0.72] }, 1, true);
+    const m = this.play(['spin', 'Spin'], { speed: 2.6, dur: 0.8, hits: [0.2, 0.42, 0.62] }, 1, false, true);
     c.sfx.swing();
-    this.later(0.3, () => c.sfx.swing()); this.later(0.58, () => c.sfx.swing());
+    this.later(0.26, () => c.sfx.swing()); this.later(0.5, () => c.sfx.swing());
     V.cyclone(() => ({ x: P.x, y: P.y, z: P.z }), m.dur + 0.12, R * 0.82, { ...this.pal, main: this.bladeTint() });
     this.trail.start(this.bladeTint(), this.pal.pale, 0.3);
     let emit = 0;
@@ -420,10 +424,10 @@ export class HeroKit<E extends Foe> {
   }
   private warCry() {
     const c = this.c, P = c.P;
-    const m = this.play(['war_cry', 'WarCry'], { speed: 2, dur: 0.5, hits: [0.14] });
+    const m = this.play(['warcry', 'WarCry'], { speed: 2, dur: 0.5, hits: [0.14] });
     c.sfx.roar();
     this.begin({
-      slot: 'cry', state: 'cast', dur: m.dur, hits: m.hits, own: m.own,
+      slot: 'cry', state: 'cast', dur: m.own ? 0.72 : m.dur, hits: m.own ? [0.42] : m.hits, own: m.own, // his own clip gathers first: the shout breaks as the arms fly wide
       onHit: () => {
         c.setWarCry(8);
         c.floatText('WAR CRY', P.x, P.y + 2.8, P.z, 'crit');
@@ -451,7 +455,7 @@ export class HeroKit<E extends Foe> {
     const dur = clamp(m.dur, 0.4, 0.55);
     c.sfx.roll();
     let going = true;
-    V.groundTrail(() => ({ x: P.x, z: P.z }), () => going, '#5a4c3e', 0.55, 0.7);
+    V.groundTrail(() => ({ x: P.x, z: P.z }), () => going, '#3a3029', 0.6, 0.8);
     this.begin({
       slot: 'charge', state: 'roll', dur, hits: [], own: m.own,
       speed: (_t, k) => 20.8 * (1 - k * 0.6),
@@ -494,7 +498,7 @@ export class HeroKit<E extends Foe> {
     const c = this.c, P = c.P, heavy = P.combo === 2, rate = this.castRate();
     const t = this.aim(13.5);
     if (t) this.faceTo(t.x, t.z);
-    const m = this.play(heavy ? ['cast_bolt_heavy', 'cast_bolt', 'Slash'] : ['cast_bolt', 'Slash'], heavy ? { speed: 2.4, dur: 0.56, hits: [0.24] } : { speed: 3.1, dur: 0.42, hits: [0.17] }, rate);
+    const m = this.play(['cast_bolt', 'Slash'], heavy ? { speed: 2.4, dur: 0.56, hits: [0.24] } : { speed: 3.1, dur: 0.42, hits: [0.17] }, heavy ? rate * 0.76 : rate); // the third cast is the same throw, wound up longer
     this.begin({
       slot: 'attack', state: 'cast', dur: m.dur, hits: m.hits.slice(0, 1), own: m.own,
       onHit: () => {
@@ -553,9 +557,11 @@ export class HeroKit<E extends Foe> {
     }
   }
   private pyre() {
-    const c = this.c, P = c.P, s = this.spot(13, 6), R = 3.2 * (c.G().powers.has('cinderCrown') ? 1.35 : 1), TELL = 0.75;
+    const c = this.c, s = this.spot(13, 6), R = 3.2 * (c.G().powers.has('cinderCrown') ? 1.35 : 1);
     this.faceTo(s.x, s.z);
-    const m = this.play(['channel_pyre', 'WarCry'], { speed: 1.7, dur: 0.6, hits: [] }, this.castRate());
+    const m = this.play(['channel_pyre', 'WarCry'], { speed: 1.7, dur: 0.75, hits: [] }, this.castRate() * 1.4, false, true);
+    // his own clip channels with both arms up, then throws the fire down three quarters of the way through: the pillar lands on that beat
+    const TELL = m.own ? m.dur * 0.76 : 0.75;
     V.tellCircle(s.x, s.z, R, TELL, this.pal);
     c.sfx.fire();
     const tip = this.weaponTip(0.9, _a);
@@ -569,11 +575,11 @@ export class HeroKit<E extends Foe> {
       V.vfxHooks.shake(0.55); V.vfxHooks.stop(r.hits ? 0.1 : 0.04);
       if (r.hits) c.sfx.hit();
     });
-    this.begin({ slot: 'fire', state: 'cast', dur: Math.min(m.dur, 0.7), hits: [], own: m.own });
+    this.begin({ slot: 'fire', state: 'cast', dur: m.own ? m.dur * 0.9 : 0.6, hits: [], own: m.own, each: (_dt, a) => { if (a.t < TELL && Math.random() < 0.35) { const q = this.weaponTip(0.9, _a); V.shards(q.x, q.y, q.z, this.pal.main, 1, 2, 0.07, 0.4, { up: 3, grav: 1 }); } } });
   }
   private nova() {
     const c = this.c, P = c.P, R = 4.6;
-    const m = this.play(['cast_nova', 'Spin'], { speed: 2.8, dur: 0.55, hits: [0.2] }, this.castRate());
+    const m = this.play(['cast_nova', 'Spin'], { speed: 2.8, dur: 0.55, hits: [0.2] }, this.castRate() * 1.25);
     c.sfx.swing();
     this.begin({
       slot: 'whirl', state: 'cast', dur: m.dur, hits: m.hits.slice(0, 1), own: m.own,
@@ -589,9 +595,9 @@ export class HeroKit<E extends Foe> {
   }
   private kindle() {
     const c = this.c, P = c.P;
-    const m = this.play(['kindle', 'WarCry'], { speed: 2.2, dur: 0.45, hits: [0.12] });
+    const m = this.play(['channel_pyre', 'WarCry'], { speed: 2.2, dur: 0.45, hits: [0.12] }, 1.2); // the first beat of the channel: both arms rise
     this.begin({
-      slot: 'cry', state: 'cast', dur: m.dur, hits: m.hits.slice(0, 1), own: m.own,
+      slot: 'cry', state: 'cast', dur: m.own ? 0.5 : m.dur, hits: m.own ? [0.3] : m.hits.slice(0, 1), own: m.own,
       onHit: () => {
         this.kindleT = 8;
         c.sfx.fire(); c.light(P.x, P.y + 1.5, P.z, 40);
@@ -605,7 +611,7 @@ export class HeroKit<E extends Foe> {
   private lance() {
     const c = this.c, P = c.P, t = this.aim(15);
     if (t) this.faceTo(t.x, t.z);
-    const m = this.play(['cast_lance', 'cast_bolt', 'Slash'], { speed: 2.6, dur: 0.52, hits: [0.2] }, this.castRate());
+    const m = this.play(['cast_bolt', 'Slash'], { speed: 2.6, dur: 0.52, hits: [0.2] }, this.castRate() * 0.72);
     this.begin({
       slot: 'charge', state: 'cast', dur: m.dur, hits: m.hits.slice(0, 1), own: m.own,
       onHit: () => {
@@ -639,18 +645,18 @@ export class HeroKit<E extends Foe> {
     const x1 = x0 + dx * far, z1 = z0 + dz * far;
     P.face = Math.atan2(dx, dz);
     P.iframes = 0.42;
-    const m = this.play(['blink_out', 'dodge', 'Roll'], { speed: 4, dur: 0.3, hits: [] });
+    const m = this.play(['blink_out', 'dodge', 'Roll'], { speed: 4, dur: 0.3, hits: [] }, 1.6);
     V.blinkOut(x0, P.y, z0, this.pal);
     c.sfx.fire();
     let moved = false;
+    const GO = 0.13; // he folds into himself, is gone for a moment, and unfolds at the far end
     this.begin({
-      slot: 'roll', state: 'roll', dur: 0.3, hits: [0.1], own: m.own, ax: dx, az: dz,
-      each: (_dt, a) => { this.hidden = a.t > 0.03 && a.t < 0.14; },
+      slot: 'roll', state: 'roll', dur: 0.32, hits: [GO], own: m.own, ax: dx, az: dz,
+      each: (_dt, a) => { this.hidden = a.t > GO - 0.04 && a.t < GO + 0.03; },
       onHit: () => {
         moved = true;
         P.x = x1; P.z = z1; P.kbx = P.kbz = 0;
-        this.hidden = false;
-        if (c.heroK.has('blink_in')) this.play(['blink_in'], { speed: 1, dur: 0.2, hits: [] });
+        if (c.heroK.has('blink_in')) this.play(['blink_in'], { speed: 1, dur: 0.2, hits: [] }, 1.5);
         V.blinkIn(x1, c.groundY(x1, z1), z1, this.pal);
         if (far > 0.8) {
           V.burnLine(x0, z0, x1, z1, 1.7, this.pal);
@@ -670,8 +676,9 @@ export class HeroKit<E extends Foe> {
     const c = this.c, P = c.P, i = P.combo, fin = i === 2, rate = c.atkSpeed();
     const t = this.aim(5.5);
     if (t) this.faceTo(t.x, t.z);
-    const m = fin ? this.play(['sweep3', 'Spin'], { speed: 2.2, dur: 0.88, hits: [0.42] }, rate)
-      : this.play([i === 0 ? 'sweep1' : 'sweep2', 'Slash'], { speed: 2.25, dur: 0.62, hits: [0.3] }, rate);
+    const slow = rate * 0.85; // the scythe is heavy: her cuts run a little under the clip's own pace
+    const m = fin ? this.play(['combo3', 'Slash3', 'Spin'], { speed: 2.2, dur: 0.88, hits: [0.42] }, slow)
+      : this.play(i === 0 ? ['combo1', 'Slash'] : ['combo2', 'Slash2', 'Slash'], { speed: 2.25, dur: 0.62, hits: [0.3] }, slow);
     c.sfx.swing();
     const hitAt = m.hits[0] ?? m.dur * 0.45;
     this.trail.start(this.pal.main, this.pal.hot, fin ? 0.3 : 0.24);
@@ -698,13 +705,11 @@ export class HeroKit<E extends Foe> {
     if (l > 0.1) { dx = ix / l; dz = iz / l; }
     else { this.stepSide = -this.stepSide; dx = Math.cos(P.face) * this.stepSide; dz = -Math.sin(P.face) * this.stepSide; } // no direction held: step aside, left then right
     P.iframes = 0.32;
-    const m = this.play(['sidestep', 'dodge', 'Roll'], { speed: 4.6, dur: 0.26, hits: [] });
+    const m = this.play(['dodge', 'Roll'], { speed: 4.6, dur: 0.26, hits: [] }, 1.5);
     if (!m.own) P.face = Math.atan2(dx, dz);
     c.sfx.roll();
     V.shards(P.x, P.y + 0.2, P.z, this.pal.dark, 5, 2.5, 0.1, 0.35, { up: 1.2, grav: -5 });
-    let going = true;
-    V.groundTrail(() => ({ x: P.x, z: P.z }), () => going, this.pal.dark, 0.3, 0.35);
-    this.begin({ slot: 'roll', state: 'roll', dur: clamp(m.dur, 0.22, 0.34), hits: [], own: m.own, ax: dx, az: dz, speed: (_t, k) => 19 * (1 - k * 0.55), cut: () => { going = false; }, done: () => { going = false; } });
+    this.begin({ slot: 'roll', state: 'roll', dur: clamp(m.dur, 0.22, 0.34), hits: [], own: m.own, ax: dx, az: dz, speed: (_t, k) => 19 * (1 - k * 0.55) });
   }
   private reap() {
     const c = this.c, P = c.P, R = 4.6 * (c.G().powers.has('cinderCrown') ? 1.25 : 1);
@@ -732,7 +737,7 @@ export class HeroKit<E extends Foe> {
     const m = this.play(['hook_pull', 'Slash'], { speed: 2.4, dur: 0.6, hits: [0.2] });
     c.sfx.swing();
     this.begin({
-      slot: 'whirl', state: 'cast', dur: m.dur, hits: m.hits.slice(0, 1), own: m.own,
+      slot: 'whirl', state: 'cast', dur: m.dur, hits: m.hits.slice(0, 1), own: m.own, // the blade bites on the first beat and the drag starts at once (her clip rips it back a moment later)
       onHit: () => {
         const fx = Math.sin(P.face), fz = Math.cos(P.face), cos = Math.cos(HALF);
         V.groundFan(P.x, P.z, P.face, RANGE, HALF, 0.3, this.pal);
@@ -762,9 +767,9 @@ export class HeroKit<E extends Foe> {
   }
   private lantern() {
     const c = this.c, P = c.P;
-    const m = this.play(['grave_lantern', 'WarCry'], { speed: 2, dur: 0.5, hits: [0.16] });
+    const m = this.play(['howl', 'WarCry'], { speed: 2, dur: 0.5, hits: [0.16] });
     this.begin({
-      slot: 'cry', state: 'cast', dur: m.dur, hits: m.hits.slice(0, 1), own: m.own,
+      slot: 'cry', state: 'cast', dur: m.own ? 0.72 : m.dur, hits: m.own ? [0.42] : m.hits.slice(0, 1), own: m.own,
       onHit: () => {
         this.lanternT = 9; this.lanternTick = 0.25;
         c.sfx.heal();
@@ -794,8 +799,8 @@ export class HeroKit<E extends Foe> {
       },
       onHit: () => {
         const r = this.area(P.x, P.z, R, this.cls.skills.charge.dmg, 10, { stagger: 0.6 });
-        V.groundCrack(P.x, P.z, R, this.pal, 2.4, 7);
-        V.rockSpikes(P.x, P.z, R * 0.6, 7, '#4a5856', '#22302f');
+        V.groundCrack(P.x, P.z, R, { ...this.pal, hot: '#a6eadc' }, 2.4, 7);
+        V.rockSpikes(P.x, P.z, R * 0.6, 7, '#7f918c', '#55645f');
         V.groundRing(P.x, P.z, { r0: 0.5, r1: R, w0: 0.6, life: 0.3, color: this.pal.main, edge: this.pal.hot, sides: 14, jag: 0.3 });
         V.shards(P.x, P.y + 0.3, P.z, this.pal.main, 16, 9, 0.1, 0.5, { up: 5 });
         c.sfx.boom();
@@ -907,7 +912,7 @@ export class HeroKit<E extends Foe> {
     const blade = this.c.gear.blade, w = this.c.gear.weapon;
     if (!blade || !w) return;
     blade.updateWorldMatrix(true, false);
-    if (w === 'scythe') { _a.set(0.1, 1.72, 0); _b.set(1.12, 1.09, 0); } // the root and the point of the scythe blade, in the prop's own space
+    if (w === 'scythe') { _a.set(0, 1.15, 0); _b.set(1.12, 1.09, 0); } // from the shaft under the blade out to its point (the prop's own space): the whole reach of the hook
     else { const r = reachOf(w); _a.set(0, r * 0.28, 0); _b.set(0, r, 0); }
     this.trail.sample(blade.localToWorld(_a), blade.localToWorld(_b));
   }
@@ -935,6 +940,7 @@ export class HeroKit<E extends Foe> {
   // -------------------------------------------------------------------------------------------------------
   /** Put this class's glyphs and names on the action bar and the touch buttons. */
   paintHud() {
+    if (!this.live) return;
     this.els = {}; this.cdEls = {};
     for (const s of SLOT_IDS) {
       const sk = this.cls.skills[s];

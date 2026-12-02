@@ -13,6 +13,12 @@ import { Knight, PALETTES, loadKnight, type KnightAsset, type Outfit } from './k
 import { animateBlade, bladeFor, makeBlade } from './swords';
 import { closeFists } from './herohands';
 import { GearRig, GEAR_TUNE, loadGear, shieldFor, weaponFor } from './gear';
+import { CLASSES, CLASS_IDS, classFromQuery, classOfSave, type HeroClass } from './classes';
+import { addGrips, accentTier, GRIP_TUNE } from './grips';
+import { heroMoves, MOVE_TIMING } from './moves';
+import { HeroKit } from './heroskills';
+import { initVfx, updateVfx, clearVfx, vfxHooks, vfxStats, hitSpark, shards as fxShards } from './vfx';
+import { openClassPicker } from './classpick';
 import { paintTier, HERO_TIERS, tierCanvases } from './herotiers';
 import { grimCast } from './castlook';
 import { animeVillager, backSword } from './anime';
@@ -209,15 +215,45 @@ const TIERS = [
 // The rust-knight hero and the grim low-render look are the game's look now. ?look=old brings the earlier one back.
 const HERO_X = new URLSearchParams(location.search).get('look') !== 'old';
 if (HERO_X) grade.uniforms.uRust.value = 1;
-// test flag for now: ?class=mage plays as the ash mage (same man, other path). A proper class choice comes next.
-const HERO_MAGE = HERO_X && new URLSearchParams(location.search).get('class') === 'mage';
-if (HERO_X) TIERS.forEach((t, i) => { t.name = HERO_TIERS[i].name; t.note = HERO_TIERS[i].note; });
-const tierAssets = new Map<number, Promise<KnightAsset>>();
-function tierAsset(t: number): Promise<KnightAsset> {
-  // the anime hero (made in Higgsfield) for this armor tier; the old knight is the backup if a file is missing
-  if (!tierAssets.has(t)) tierAssets.set(t, loadAi(HERO_MAGE ? 'herom' : HERO_X ? 'herox' : `hero${t}`, [trainAsset], HERO_MAGE ? { height: 2.45, lift: 0.5, key: `herom-t${t}` } : HERO_X ? { height: 2.45, lift: 0.5, key: `herox-t${t}`, post: (inner) => { closeFists(inner); paintTier(inner, t); } } : { height: 2.1 }).catch(() => (t > 0 ? tierAsset(t - 1) : loadKnight(() => {}, TIERS[t].file))));
-  return tierAssets.get(t)!;
+// ---------- Hero classes (classes.ts): Rust Knight, Ash Mage, Gravewarden ----------
+// The class is chosen when a new game starts and is kept in the save ("cls"; saves without it are warriors).
+// ?class=warrior|mage|reaper forces one for testing. The old look (?look=old) is always the warrior.
+const CLASS_FORCED: HeroClass | null = HERO_X ? classFromQuery() : null;
+const bootSave = (() => { try { return JSON.parse(localStorage.getItem('embervale-save-v1') ?? 'null') as Record<string, unknown> | null; } catch { return null; } })();
+let heroClass: HeroClass = HERO_X ? (CLASS_FORCED ?? classOfSave(bootSave)) : 'warrior';
+/** The armour-tier names follow the class (the warrior's come with his painted plate). */
+function nameTiers() {
+  if (!HERO_X) return;
+  const own = CLASSES[heroClass].tiers;
+  TIERS.forEach((t, i) => { const src = own[i] ?? HERO_TIERS[i]; t.name = src.name; t.note = src.note; });
 }
+nameTiers();
+/** True once the scythe fighter's own model (public/models/ai/heror.glb) has loaded: only then can she be chosen. */
+let reaperBody = false;
+const classAssets = new Map<string, Promise<KnightAsset>>();
+function classAsset(cls: HeroClass, t: number): Promise<KnightAsset> {
+  const key = `${cls}:${t}`;
+  if (!classAssets.has(key)) {
+    const C = CLASSES[cls];
+    let p: Promise<KnightAsset>;
+    // the anime hero (made in Higgsfield) for this armor tier; the old knight is the backup if a file is missing
+    if (!HERO_X) p = loadAi(`hero${t}`, [trainAsset], { height: 2.1 });
+    else if (cls === 'warrior') p = loadAi(C.model, [trainAsset], { height: C.height, lift: 0.5, key: `herox-t${t}`, post: (inner) => { closeFists(inner); paintTier(inner, t); }, moves: (inner) => heroMoves('warrior', inner) });
+    else {
+      // these two arrive with closed fists: measure them for grip sockets; armour tiers make their painted accents glow stronger
+      const opts = (file: string) => ({ height: C.height, lift: 0.5, key: `${file}-${cls}-t${t}`, post: (inner: THREE.Object3D) => { addGrips(inner); accentTier(inner, C.accent, t); }, moves: (inner: THREE.Object3D) => heroMoves(cls, inner) });
+      p = loadAi(C.model, [trainAsset], opts(C.model));
+      if (cls === 'reaper') {
+        p = p.then((a) => { reaperBody = true; return a; });
+        // her model is not made yet: for testing only (?class=reaper) she borrows the mage's body
+        if (CLASS_FORCED === 'reaper') p = p.catch(() => loadAi('herom', [trainAsset], opts('herom')));
+      }
+    }
+    classAssets.set(key, p.catch(() => (t > 0 ? classAsset(cls, t - 1) : cls === 'warrior' ? loadKnight(() => {}, TIERS[t].file) : Promise.reject(new Error(`no model for ${cls}`)))));
+  }
+  return classAssets.get(key)!;
+}
+const tierAsset = (t: number): Promise<KnightAsset> => classAsset(heroClass, t);
 /** The tier your saved armor gives (read straight from storage, before the rest of the save loads). */
 function savedTier(): number {
   try {
@@ -228,7 +264,11 @@ function savedTier(): number {
 }
 let heroTier = savedTier();
 $('loadtext').textContent = `Summoning the ${TIERS[heroTier].name}…`;
-const heroStartAsset = await tierAsset(heroTier).catch(() => { heroTier = -1; return knightAsset; });
+const heroStartAsset = await tierAsset(heroTier).catch(async () => {
+  // a saved class whose model is gone: fall back to the warrior rather than to nothing
+  if (heroClass !== 'warrior') { heroClass = 'warrior'; nameTiers(); try { return await tierAsset(heroTier); } catch { /* fall through */ } }
+  heroTier = -1; return knightAsset;
+});
 $('loading').classList.add('done');
 const knightModel = (palette: string, scale: number, outfit: Outfit = 'none') => new Knight(knightAsset, PALETTES[palette], scale, outfit).asModel();
 
@@ -382,7 +422,11 @@ function setSwordGlow() {
   const w = gear.weapon;
   // legendary and rare weapons glow in their rarity color; otherwise the forge tier's glow
   const g = w && w.rarity >= 2 ? RARITY[w.rarity].color : SWORDS[P.sword].glow;
-  if (HERO_X && heroGear.set(heroK.model, weaponFor(w?.name, w?.power, P.sword), shieldFor(heroTier))) {
+  const C = CLASSES[heroClass];
+  // the warrior shows what he has equipped and a shield; the mage always carries his staff, the scythe fighter her scythe
+  const held = C.weapon === 'equipped' ? weaponFor(w?.name, w?.power, P.sword) : C.weapon;
+  if (HERO_X && heroGear.set(heroK.model, held, C.shield ? shieldFor(heroTier) : null)) {
+    if (held === 'scythe' && heroGear.blade) heroGear.blade.rotation.set(0, 0, 0); // her blade lies along the socket's +X, where the animator expects the edge
     trailMat.color.set(g === '#000000' ? '#b9b2a6' : g); // plain iron leaves a dull grey streak, not a neon one
     spinMat.color.copy(trailMat.color);
     return;
@@ -543,16 +587,19 @@ function spawn(zone: Zone) {
 
 function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: number, kb = 7) {
   if (e.state === 'dead') return;
+  const soft = kb < 0; // a burn or drain tick: it hurts but never staggers or shoves
+  if (soft) kb = 0;
   if (e.mods?.includes('Armored')) dmg = Math.max(1, Math.round(dmg * 0.6));
   if (e.T.boss && partyBossHere()) { online.bossDmg += Math.max(0, Math.min(dmg, e.hp)); online.bossBase = e.T.hp; }
   e.hp -= dmg;
   e.flash = 0.15;
   floatText(String(dmg), e.x, e.y + 1.8, e.z, crit ? 'crit' : 'dmg');
-  sparks.burst(e.x, e.y + 0.8, e.z, crit ? '#ffd23f' : '#ffffff', crit ? 18 : 10, 6, 0.08, 0.35);
+  if (!HERO_X) sparks.burst(e.x, e.y + 0.8, e.z, crit ? '#ffd23f' : '#ffffff', crit ? 18 : 10, 6, 0.08, 0.35);
+  else if (!soft) hitSpark(e.x, e.y + Math.min(1.3, 0.5 + e.T.r), e.z, kx, kz, kit.pal, crit);
   if (e.T.kind === 'slime') dust.burst(e.x, e.y + 0.6, e.z, e.T.name === 'Slime' ? '#3ec46d' : '#9a5ce0', 6, 3, 0.1, 0.5);
   if (e.hp <= 0) { killEnemy(e); return; }
   if (e.T.boss) kb *= 0.12;
-  else if (crit || (e.state !== 'windup' && e.state !== 'strike') || e.T.kind === 'slime') {
+  else if (!soft && (crit || (e.state !== 'windup' && e.state !== 'strike') || e.T.kind === 'slime')) {
     if (e.state === 'recover') e.cdLeft = Math.max(0, e.T.cd - e.t);
     e.state = 'hurt';
     e.t = 0;
@@ -569,8 +616,14 @@ function killEnemy(e: Enemy) {
   e.bar.remove();
   if (e.T.boss) { bossBar.hidden = true; shake = 0.8; sfx.roar(); }
   if (e.mini) miniBossDefeated(e.mini);
+  if (HERO_X) { // grim look: it breaks into bone-pale chips and soot, not gold glitter
+    kit.onKill(e);
+    fxShards(e.x, e.y + 0.8, e.z, '#cfc6b0', e.T.boss ? 40 : 10, e.T.boss ? 10 : 7, 0.11, 0.6, { up: 3 });
+    fxShards(e.x, e.y + 0.6, e.z, '#2e2622', e.T.boss ? 30 : 10, 5, 0.14, 0.8, { up: 2.5, grav: -7 });
+  } else {
   sparks.burst(e.x, e.y + 0.8, e.z, '#ffe08a', e.T.boss ? 80 : 24, e.T.boss ? 10 : 7, 0.1, 0.7);
   dust.burst(e.x, e.y + 0.5, e.z, '#cccccc', 12, 3, 0.15, 0.8, -2, 1);
+  }
   const gold = Math.round(e.T.gold * (1 + (G.gold + (buffs.fortune > 0 ? 50 : 0)) / 100));
   P.gold += gold;
   floatText(`+${e.T.xp} XP`, e.x, e.y + 2.4, e.z, 'xp');
@@ -697,7 +750,7 @@ function gainXp(n: number) {
   while (P.xp >= xpNeed(P.lvl)) {
     P.xp -= xpNeed(P.lvl);
     P.lvl++;
-    P.maxHp += 18; P.maxMp += 8; P.baseAtk += 3;
+    { const C = CLASSES[heroClass]; P.maxHp += C.hpLvl; P.maxMp += C.mpLvl; P.baseAtk += C.atkLvl; }
     P.hp = P.maxHp; P.mp = P.maxMp;
     toast(`You've reached|LEVEL ${P.lvl}`, 'level');
     sfx.level();
@@ -1282,7 +1335,43 @@ function nearestEnemy(range: number, cone = -1) {
   return best;
 }
 
+// The rust look plays through the class kit (heroskills.ts). The code below it is the earlier warrior, kept for ?look=old.
+const kit = new HeroKit<Enemy>({
+  P, heroK, gear: heroGear, enemies,
+  boss: () => (!dungeon && !B.beaten && B.state !== 'sleep' && B.state !== 'dead' && B.state !== 'wake' ? { x: B.x, z: B.z, y: B.y, r: 2.2 } : null),
+  damageEnemy, damageBoss, hitSecrets, atk, critChance, critMult, atkSpeed,
+  G: () => G, walkable, groundY, moveDir,
+  pointer: () => ({ foe: attackTarget ?? (mouseSeen && !mobile ? enemyAt(mouseX, mouseY) : null), ground: mouseSeen && !mobile ? groundAt(mouseX, mouseY) : null }),
+  time: () => time, playing: () => mode === 'play',
+  floatText, sfx,
+  light: (x, y, z, k) => { fireLight.position.set(x, y, z); fireLight.intensity = Math.max(fireLight.intensity, k); },
+  setWarCry: (t) => { warCryT = t; },
+  emberBurst, swung: () => { tut.swings++; }, defended: () => { tut.defended = true; },
+}, heroClass, HERO_X);
+kit.warLeft = () => warCryT;
+initVfx(scene, groundY, camera);
+vfxHooks.shake = (v) => { shake = Math.max(shake, v); };
+vfxHooks.stop = (s) => { freeze = Math.max(freeze, s); };
+/** Become another class: its body, its tools, its skills on the bar. (The numbers are set by whoever starts the game.) */
+async function setHeroClass(cls: HeroClass) {
+  if (!HERO_X) return;
+  const changed = cls !== heroClass;
+  heroClass = cls;
+  nameTiers();
+  kit.setClass(cls);
+  if (!changed) { setSwordGlow(); return; }
+  const t = Math.max(0, tierWanted);
+  try {
+    const a = await classAsset(cls, t);
+    if (heroClass !== cls) return;
+    heroK.setAsset(a);
+    heroTier = t;
+    setSwordGlow();
+  } catch { /* keep the body we have */ }
+}
+
 function attack() {
+  if (HERO_X) { kit.attack(); return; }
   if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.state === 'hurt') return;
   if (P.state === 'attack') { if (P.t > 0.12) P.queued = true; return; }
   P.combo = time - P.lastAttack < 0.5 ? (P.combo + 1) % 3 : 0;
@@ -1338,6 +1427,7 @@ function swingHit() {
   }
 }
 function useSkill(id: SkillId) {
+  if (HERO_X) { kit.skill(id); return; }
   if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.state === 'hurt') return;
   const sk = SKILLS[id];
   if (skillCd[id] > 0) { floatText(`${sk.name}: ${skillCd[id].toFixed(1)}s`, P.x, P.y + 2.4, P.z, 'info'); return; }
@@ -1370,6 +1460,7 @@ function useSkill(id: SkillId) {
   }
 }
 function updateSkills(dt: number) {
+  if (HERO_X) kit.update(dt);
   for (const k of Object.keys(skillCd) as SkillId[]) skillCd[k] = Math.max(0, skillCd[k] - dt);
   whirlT = Math.max(0, whirlT - dt);
   warCryT = Math.max(0, warCryT - dt);
@@ -1392,6 +1483,7 @@ function updateSkills(dt: number) {
   }
 }
 function roll() {
+  if (HERO_X) { kit.dodge(); return; }
   const cost = G.powers.has('galeborn') ? 0 : 22;
   if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.st < cost) return;
   const [ix, iz] = moveDir();
@@ -1412,6 +1504,7 @@ interface Fireball { mesh: THREE.Mesh; x: number; y: number; z: number; vx: numb
 const fireballs: Fireball[] = [];
 const fireMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb347').multiplyScalar(3), toneMapped: false });
 function fire() {
+  if (HERO_X) { kit.skill('fire'); return; }
   if (mode !== 'play' || P.state === 'dead' || P.state === 'roll' || P.castCd > 0) return;
   if (P.mp < 12) { floatText('Not enough MP', P.x, P.y + 2.4, P.z, 'info'); return; }
   P.mp -= 12;
@@ -1463,8 +1556,11 @@ const PARRY_WINDOW = 0.3;
 function parry(src: Enemy, fx: number, fz: number) {
   floatText('PARRY!', P.x, P.y + 2.7, P.z, 'crit');
   sfx.clang();
+  if (HERO_X) kit.onBlock(true);
+  else {
   sparks.burst(P.x + fx * 0.9, P.y + 1.3, P.z + fz * 0.9, '#ffe08a', 34, 8, 0.1, 0.45);
   sparks.ring(P.x + fx * 0.9, P.y + 1.2, P.z + fz * 0.9, '#fff3b0', 18, 3, 0.08, 0.3);
+  }
   freeze = 0.12;
   shake = Math.max(shake, 0.25);
   P.st = Math.min(P.maxSt, P.st + 15); // a clean parry gives stamina back
@@ -1523,16 +1619,17 @@ function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
   if (P.blocking && P.state === 'idle') {
     const fx = Math.sin(P.face), fz = Math.cos(P.face);
     const dx = sx - P.x, dz = sz - P.z, d = Math.hypot(dx, dz) || 1;
-    if (src && (dx * fx + dz * fz) / d > 0.15 && time - P.blockStart < PARRY_WINDOW + (G.powers.has('stoneskin') ? 0.15 : 0)) { parry(src, fx, fz); return; }
-    if ((dx * fx + dz * fz) / d > 0.15) {
+    const stops = HERO_X ? kit.blocks((dx * fx + dz * fz) / d) : (dx * fx + dz * fz) / d > 0.15; // the mage's ash ward stands on every side
+    if (src && stops && time - P.blockStart < PARRY_WINDOW + (G.powers.has('stoneskin') ? 0.15 : 0)) { parry(src, fx, fz); return; }
+    if (stops) {
       if (!G.powers.has('stoneskin')) P.st = Math.max(0, P.st - (10 + dmg * 0.6));
       P.stDelay = 0.9;
       sfx.clang();
-      sparks.burst(P.x + fx * 0.8, P.y + 1.3, P.z + fz * 0.8, '#ffd23f', 18, 6, 0.08, 0.35);
+      if (HERO_X) kit.onBlock(false); else sparks.burst(P.x + fx * 0.8, P.y + 1.3, P.z + fz * 0.8, '#ffd23f', 18, 6, 0.08, 0.35);
       floatText('Blocked', P.x, P.y + 2.6, P.z, 'info');
       P.kbx = -fx * 4; P.kbz = -fz * 4;
       shake = Math.max(shake, 0.15);
-      dmg = Math.round(dmg * 0.15);
+      dmg = Math.round(dmg * (HERO_X ? CLASSES[heroClass].blockLeak : 0.15));
       if (dmg <= 0) return;
       // A blocked hit that would kill you falls through to the normal hit below,
       // so death gets the same sound, red flash and knockback.
@@ -1585,13 +1682,16 @@ function updatePlayer(dt: number) {
   P.castCd = Math.max(0, P.castCd - dt);
   P.stDelay -= dt;
   if (P.stDelay <= 0 && P.state !== 'roll') P.st = Math.min(P.maxSt, P.st + 40 * dt);
-  if (P.state !== 'dead') P.mp = Math.min(P.maxMp, P.mp + 1.6 * dt);
+  if (P.state !== 'dead') P.mp = Math.min(P.maxMp, P.mp + (HERO_X ? CLASSES[heroClass].mpRegen : 1.6) * dt);
   // out of combat for 6s: health comes back slowly (3% per second)
   if (P.state !== 'dead' && time - lastHurtT > 6 && P.hp < P.maxHp) P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.03 * dt);
   let vx = 0, vz = 0;
   const [ix, iz] = mode === 'play' ? moveDir() : [0, 0];
   const il = Math.hypot(ix, iz);
 
+  // attacking, casting or dodging: the class kit runs the move and says how the hero travels
+  if (HERO_X && (P.state === 'attack' || P.state === 'roll' || P.state === 'cast')) [vx, vz] = kit.tick(dt);
+  else
   switch (P.state) {
     case 'idle': {
       const wasBlocking = P.blocking;
@@ -1654,7 +1754,7 @@ function pushOut(x: number, z: number, r: number) {
 }
 
 function animateHero(dt: number) {
-  hero.root.position.set(P.x, P.y, P.z);
+  hero.root.position.set(P.x, P.y + (HERO_X ? kit.lift : 0), P.z);
   hero.root.rotation.y = P.face;
   heroK.model.rotation.x = 0;
   trailMat.opacity = Math.max(0, trailMat.opacity - dt * 5);
@@ -1670,6 +1770,7 @@ function animateHero(dt: number) {
       else heroK.play('Idle', { fade: 0.25 });
       break;
     case 'attack': {
+      if (HERO_X) break; // the kit draws a real blade trail
       const dur = P.combo === 2 ? 0.74 : 0.5;
       if (P.combo < 2 && P.t > dur * 0.3 && P.t < dur * 0.6) {
         trailMat.opacity = 0.7;
@@ -1680,11 +1781,13 @@ function animateHero(dt: number) {
       break;
     }
     case 'roll':
+      if (HERO_X) break;
       if (heroK.current === 'Roll' || heroK.current === 'Charge') heroK.model.rotation.x = 0;
       else { heroK.play('Run', { speed: 2.3, fade: 0.06 }); heroK.model.rotation.x = 0.35; }
       if (Math.random() < 0.6) dust.burst(P.x, P.y + 0.2, P.z, '#c8b48a', 1, 1.5, 0.15, 0.4, -1, 0.5);
       break;
     case 'hurt':
+      if (HERO_X && heroK.has('hit')) heroK.play('hit', { once: true, fade: 0.05 }); else
       heroK.play('Block', { speed: 2.5, fade: 0.06 });
       break;
     case 'dead':
@@ -1695,7 +1798,7 @@ function animateHero(dt: number) {
   if (heroK.blade) animateBlade(heroK.blade.children[0] as THREE.Group, time);
   if (HERO_X) heroGear.update(hero.root.position.y);
   const blink = P.iframes > 0 && P.state !== 'roll' && Math.floor(time * 20) % 2 === 0;
-  hero.root.visible = !blink || cine.manual;
+  hero.root.visible = (!blink || cine.manual) && !(HERO_X && kit.hidden);
 }
 
 // =====================================================================
@@ -2457,7 +2560,7 @@ const SAVE_KEY = 'embervale-save-v1';
 function saveData() {
   return {
       x: dungeon ? returnPos.x : P.x, z: dungeon ? returnPos.z : P.z, hp: P.hp, mp: P.mp, maxHp: P.maxHp - gearHp, maxMp: P.maxMp - gearMp, lvl: P.lvl, xp: P.xp, gold: P.gold, potions: P.potions,
-      gear: Object.values(gear), bag, depthBest,
+      gear: Object.values(gear), bag, depthBest, cls: heroClass,
       baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened && !c.where.startsWith('depths')).map((c) => c.id),
       flags: [...flags].filter((f) => !f.includes('depths-')), shards, keys: P.keys, camSens, tut: tut.step,
       beaten: B.beaten, dayT, playTime,
@@ -2531,11 +2634,11 @@ function showTitle() {
     </div>
     <div class="hero-tag"><span class="tag">Your hero</span><b>The ${TIERS[Math.max(0, heroTier)].name}</b><small>${TIERS[Math.max(0, heroTier)].note}</small></div>`;
   $('b-new').onclick = () => {
-    if (!s) { startGame(null); return; }
+    if (!s) { newGame(); return; }
     sfx.ui();
     $('title-menu').innerHTML = `<p class="confirm">Start over? Your saved game will be erased.</p>
       <button id="b-yes" class="danger"><span>Erase and start over</span></button><button id="b-no" class="primary"><span>Keep my save</span></button>`;
-    $('b-yes').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } startGame(null); };
+    $('b-yes').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } newGame(); };
     $('b-no').onclick = showTitle;
   };
   if (s) $('b-continue').onclick = () => startGame(s);
@@ -2583,13 +2686,48 @@ function controlsHTML() {
   const rows = mobile
     ? [['Left stick', 'Walk'], ['Drag the screen', 'Turn the camera'], [icon('attack'), 'Sword combo. The third hit spins.'], [`${icon('block')} hold`, 'Block. Raise it just before a hit to parry.'], [icon('roll'), 'Dodge'], [icon('fire'), 'Fireball'], [icon('potion'), 'Drink a potion'], [`${icon('whirl')} ${icon('cry')} ${icon('charge')}`, 'Whirlwind, war cry, charge'], [icon('talk'), 'Talk, open, enter'], [icon('bag'), 'Bag and gear'], [icon('menu'), 'Menu']]
     : [['Click', 'Walk there, or attack the enemy you click. Hold to keep going.'], ['W A S D', 'Walk'], ['Shift', 'Sprint'], ['J', 'Sword combo in place. The third hit spins.'], ['2 3 4', 'Whirlwind, war cry, charge'], ['Q hold', 'Block. Tap just before a hit to parry.'], ['Space', 'Dodge'], ['F', 'Fireball'], ['R', 'Drink a potion'], ['E', 'Talk, open, enter'], ['I', 'Bag and gear'], ['Right-drag', 'Turn the camera'], ['Esc', 'Menu'], ['M', 'Sound on or off']];
+  if (HERO_X) {
+    // classes: the same buttons carry each class's own skills (classes.ts), so the glyphs and what they do follow the hero
+    const S = CLASSES[heroClass].skills;
+    const say: Record<string, string> = {
+      'Sword combo. The third hit spins.': `${S.attack.name}. ${S.attack.text}`, 'Sword combo in place. The third hit spins.': `${S.attack.name}. ${S.attack.text}`,
+      Fireball: `${S.fire.name}. ${S.fire.text}`, 'Whirlwind, war cry, charge': `${S.whirl.name}, ${S.cry.name}, ${S.charge.name}`, Dodge: `${S.roll.name}. ${S.roll.text}`,
+      'Block. Raise it just before a hit to parry.': `${S.block.name}. ${S.block.text}`, 'Block. Tap just before a hit to parry.': `${S.block.name}. ${S.block.text}`,
+    };
+    for (const r of rows) {
+      if (say[r[1]]) r[1] = say[r[1]];
+      for (const slot of ['attack', 'block', 'roll', 'fire', 'whirl', 'cry', 'charge'] as const) r[0] = r[0].replace(icon(slot), icon(S[slot].icon as Parameters<typeof icon>[0]));
+    }
+  }
   const cap = (k: string) => k.split(' ').map((t) => t.startsWith('<') || mobile || t === 'hold' ? t : `<kbd>${t}</kbd>`).join(' ');
   return `<dl class="keys">${rows.map(([k, v]) => `<div><dt>${cap(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 }
-function startGame(s: Record<string, unknown> | null) {
+/** "New game" on the title: choose a class first (the rust look), then start. */
+function newGame() {
+  if (!HERO_X || CLASS_FORCED) { startGame(null); return; }
   audioStart();
   sfx.ui();
-  if (s) applySave(s); else { setSwordGlow(); dayT = 0.1; void setHeroTier(0, false); }
+  openClassPicker({
+    host: screen, renderer, webgl: engine === 'webgl', current: heroClass,
+    asset: (cls) => classAsset(cls, 0),
+    // she can be chosen only once her own model has loaded
+    reaperReady: () => classAsset('reaper', 0).then(() => reaperBody, () => false),
+    onPick: (cls) => startGame(null, cls),
+    onBack: showTitle,
+    sound: () => sfx.ui(),
+  });
+}
+function startGame(s: Record<string, unknown> | null, cls?: HeroClass) {
+  audioStart();
+  sfx.ui();
+  if (s) { void setHeroClass(CLASS_FORCED ?? classOfSave(s)); applySave(s); }
+  else {
+    void setHeroClass(CLASS_FORCED ?? cls ?? heroClass);
+    // a new hero starts with his or her class's own numbers
+    const C = CLASSES[heroClass];
+    if (HERO_X) { P.hp = P.maxHp = C.hp; P.mp = P.maxMp = C.mp; P.baseAtk = C.atk; }
+    setSwordGlow(); dayT = 0.1; void setHeroTier(0, false);
+  }
   screen.hidden = true;
   howEl.hidden = true;
   camYaw = P.face + Math.PI;
@@ -2789,7 +2927,7 @@ function renderHero(body: HTMLElement) {
       <span><i class="ic coin"></i><b>${P.gold}</b> gold</span>
       <span><i class="ic flask"></i><b>${P.potions}</b> ${P.potions === 1 ? 'potion' : 'potions'}</span>
       <span><i class="ic key"></i><b>${P.keys}</b> ${P.keys === 1 ? 'key' : 'keys'}</span>
-      <span><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards}/2</b> ember shards</span>
+      <span><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards} / 2</b> shards</span>
     </div>`;
   if (heroView === 'stats') {
     const row = (k: string, v: string | number, note = '') => `<div><dt>${k}</dt><dd>${v}${note ? `<small>${note}</small>` : ''}</dd></div>`;
@@ -2798,7 +2936,7 @@ function renderHero(body: HTMLElement) {
       <section>
         <div class="hero-top">
           <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
-          <div class="grow"><div class="label">Experience <b class="count">${P.xp} / ${need}</b></div><div class="meter xp" style="--cuts:20"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${need - P.xp} XP to level ${P.lvl + 1}</small></div>
+          <div class="grow">${HERO_X ? `<div class="hero-name"><b>${CLASSES[heroClass].name}</b><span>${TIERS[Math.max(0, heroTier)].name}</span></div>` : ''}<div class="label">Experience <b class="count">${P.xp} / ${need}</b></div><div class="meter xp" style="--cuts:20"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${need - P.xp} XP to level ${P.lvl + 1}</small></div>
         </div>
         <div class="label">Strength</div>
         <dl class="statgrid">
@@ -2854,12 +2992,12 @@ function renderHero(body: HTMLElement) {
       <section class="bagcol ${full ? 'full' : ''}">
         <div class="label">Bag <b class="count">${bag.length} / ${BAG_MAX}</b></div>
         <div class="meter bagfill" style="--cuts:${BAG_MAX}"><i style="width:${(bag.length / BAG_MAX) * 100}%"></i></div>
-        ${upCount || bag.some((i) => i.rarity <= 1) ? `<div class="bagtools">${upCount ? `<b class="ups">${icon('up', 12)}${upCount} better than what you wear</b>` : '<span></span>'}${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage common and magic</button>' : ''}</div>` : ''}
+        ${full ? '<p class="hint warn">Your bag is full. Salvage or sell something before you pick up more.</p>' : ''}
+        ${upCount || bag.some((i) => i.rarity <= 1) ? `<div class="bagtools">${upCount ? `<b class="ups" title="Better than what you wear">${icon('up', 12)}${upCount} ${upCount === 1 ? 'upgrade' : 'upgrades'}</b>` : '<span></span>'}${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage common and magic</button>' : ''}</div>` : ''}
         <div class="baglist">${bag.map((it) => {
           const better = score(it) > score(gear[it.slot]);
           return `<button class="brow r${it.rarity} ${it.id === selItem ? 'sel' : ''}" data-bag="${it.id}" aria-label="${it.name}${better ? ', better than what you wear' : ''}"><i>${SLOT_ICON[it.slot]}</i><span>${it.name}</span>${mark(it)}</button>`;
         }).join('')}</div>
-        ${full ? '<p class="hint warn">Your bag is full. Salvage or sell something before you pick up more.</p>' : ''}
         ${sel ? '' : `<p class="hint pick">${hint}</p>`}
       </section>
       <div id="itemview" class="${sel ? 'open' : ''}">${sel ? `<button class="ivclose" id="iv-close" aria-label="Close item"></button>${itemCard(sel, selWhere)}` : `<div class="ivempty"><p>${hint}</p><div class="rarkey"><span class="tag rar r0">Common</span><span class="tag rar r1">Magic</span><span class="tag rar r2">Rare</span><span class="tag rar r3">Legendary</span></div></div>`}</div>
@@ -2867,7 +3005,7 @@ function renderHero(body: HTMLElement) {
   }
   const list = body.querySelector<HTMLElement>('.baglist');
   if (list) list.scrollTop = listScroll; // the list is rebuilt on every pick: keep its place
-  body.querySelectorAll<HTMLElement>('[data-hv]').forEach((b) => { b.onclick = () => { heroView = b.dataset.hv as 'bag' | 'stats'; sfx.ui(); renderMenu(); }; });
+  body.querySelectorAll<HTMLElement>('[data-hv]').forEach((b) => { b.onclick = () => { heroView = b.dataset.hv as 'bag' | 'stats'; sfx.ui(); renderMenu(); body.scrollTop = 0; }; });
   body.querySelectorAll<HTMLElement>('[data-bag]').forEach((b) => { b.onclick = () => { selItem = selItem === b.dataset.bag ? null : b.dataset.bag!; sfx.ui(); renderMenu(); }; });
   body.querySelectorAll<HTMLElement>('[data-gear]').forEach((b) => { b.onclick = () => { const it = gear[b.dataset.gear as Slot]; if (it) { selItem = selItem === it.id ? null : it.id; sfx.ui(); renderMenu(); } }; });
   const cl = body.querySelector<HTMLButtonElement>('#iv-close');
@@ -3252,7 +3390,7 @@ function renderMenu() {
   }
 }
 document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => {
-  b.onclick = () => { menuTab = b.dataset.tab!; sfx.ui(); renderMenu(); };
+  b.onclick = () => { menuTab = b.dataset.tab!; sfx.ui(); renderMenu(); $('menubody').scrollTop = 0; };
 });
 $('menuclose').onclick = closeMenu;
 $('resume').onclick = closeMenu;
@@ -3284,6 +3422,7 @@ function showDeath() {
     camPos.set(P.x, P.y + 10, P.z + 8);
     P.hp = P.maxHp; P.mp = P.maxMp; P.st = P.maxSt;
     P.state = 'idle'; P.iframes = 2;
+    kit.reset();
     screen.hidden = true;
     mode = 'play';
     if (lost) toast(`Lost ${lost} gold`);
@@ -3298,7 +3437,7 @@ function victory() {
     screen.className = 'victory';
     screen.innerHTML = `<div class="card"><div class="kicker tag">Victory</div><h1>The valley is saved</h1>
       <div class="sub">The Stone Warden sleeps again. You earned 300 gold and 500 XP.</div>
-      <div class="stats"><div><b>${P.lvl}</b>Level</div><div><b>${kills}</b>Monsters slain</div><div><b>${mins}m</b>Time played</div><div><b>${chests.filter((c) => c.opened).length}/${chests.length}</b>Chests opened</div></div>
+      <div class="stats"><div><b>${P.lvl}</b>Level</div><div><b>${kills}</b>Monsters slain</div><div><b>${mins}m</b>Time played</div><div><b>${chests.filter((c) => c.opened).length}<small>of ${chests.length}</small></b>Chests opened</div></div>
       <div class="btns"><button id="b-keep" class="primary">Keep exploring</button></div>
       <div class="note">${SECRET_TOTAL - secretCount() > 0 ? `The Endless Depths and ${SECRET_TOTAL - secretCount()} hidden secrets are still out there.` : 'The Endless Depths go down forever. See how far you get.'}</div></div>`;
     $('b-keep').onclick = () => { screen.hidden = true; mode = 'play'; save(); };
@@ -3313,7 +3452,7 @@ const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const hitV = new THREE.Vector3();
-let mouseHeld = false, mouseX = 0, mouseY = 0;
+let mouseHeld = false, mouseX = 0, mouseY = 0, mouseSeen = false;
 let moveTarget: { x: number; z: number } | null = null;
 let attackTarget: Enemy | 'boss' | null = null;
 let spotTarget: Spot | null = null;
@@ -3358,7 +3497,7 @@ function clickAt(cx: number, cy: number, fresh: boolean) {
     clickMat.opacity = 0.9;
   }
 }
-const clickReach = (t: Enemy | 'boss') => (t === 'boss' ? 4.4 : 2.1 + t.T.r);
+const clickReach = (t: Enemy | 'boss') => (!HERO_X ? (t === 'boss' ? 4.4 : 2.1 + t.T.r) : t === 'boss' ? Math.max(4.4, kit.reach + 2) : kit.reach + t.T.r); // the mage stops at casting range
 const targetPos = (t: Enemy | 'boss'): [number, number] => (t === 'boss' ? [B.x, B.z] : [t.x, t.z]);
 function clickDir(): [number, number] {
   if (attackTarget) {
@@ -3458,7 +3597,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') {
-    mouseX = e.clientX; mouseY = e.clientY;
+    mouseX = e.clientX; mouseY = e.clientY; mouseSeen = true;
     canvas.style.cursor = mode === 'play' && enemyAt(mouseX, mouseY) ? 'crosshair' : '';
   }
   if (!drag || drag.id !== e.pointerId) return;
@@ -3570,6 +3709,8 @@ function updateHUD(dt: number) {
     $('potbadge').textContent = String(P.potions);
   }
   // Action bar: cooldowns, costs and counts
+  if (HERO_X) kit.hud(warCryT > 0); // each class has its own skills on the same buttons
+  else {
   slotFire.classList.toggle('off', P.mp < 12);
   slotFireCd.style.height = `${(P.castCd / 0.55) * 100}%`;
   for (const id of Object.keys(SKILLS) as SkillId[]) {
@@ -3578,9 +3719,10 @@ function updateHUD(dt: number) {
   }
   touchFire.classList.toggle('off', P.mp < 12);
   touchRoll.classList.toggle('off', P.st < 22);
-  touchPotion.classList.toggle('off', P.potions <= 0);
   $('slot-cry').classList.toggle('warcry', warCryT > 0);
   slotRoll.classList.toggle('off', P.st < 22);
+  }
+  touchPotion.classList.toggle('off', P.potions <= 0);
   slotPotion.classList.toggle('off', P.potions <= 0);
   potSlot.textContent = String(P.potions);
   blockSlot.classList.toggle('active', P.blocking);
@@ -4006,11 +4148,12 @@ function renderOnlineTab(body: HTMLElement) {
         ${p ? '' : `
         <div class="label">Join a party</div>
         <div class="setting"><input id="o-code" class="tin" placeholder="Party code" aria-label="Party code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="o-join" class="rbtn">Join</button></div>
+        <p class="formmsg" id="o-msg" role="status">${online.error}</p>
         <p class="hint">Ask a friend for their party code and type it here.</p>
         <div class="label">Or start one</div>
         <p class="hint">A party fights the boss of the Mossy Crypt together. You get a code to share.</p>
         <div class="setting-btns"><button id="o-make" class="rbtn primary">Start a party</button></div>`}
-        <p class="formmsg" id="o-msg" role="status">${online.error}</p>
+        ${p ? `<p class="formmsg" id="o-msg" role="status">${online.error}</p>` : ''}
       </section>
       ${p ? `
       <section>
@@ -4465,6 +4608,7 @@ function loop(now: number) {
   updateSky(realDt);
   setMusic(mode === 'title' ? 'adventure' : !bossBar.hidden ? 'boss' : dungeon ? 'dungeon' : night > 0.6 ? 'night' : 'adventure');
   musicTick();
+  updateVfx(realDt);
   sparks.update(realDt);
   dust.update(realDt);
   updateCamera(realDt);
@@ -4523,6 +4667,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       cine, step: (ms: number) => loop(last + ms), groundY, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), tierCanvases,attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
+      kit, vfxStats, clearVfx, setHeroClass, classAsset, CLASSES, CLASS_IDS, GRIP_TUNE, MOVE_TIMING, newGame, get heroClass() { return heroClass; }, get reaperBody() { return reaperBody; }, get freeze() { return freeze; }, get shake() { return shake; },
       drops, bag, gear, heroGear, GEAR_TUNE, setSwordGlow, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
       openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, advance, hitSecrets, get secretTotal() { return SECRET_TOTAL; }, secretCount, LORE, saveData, save, interact, spots, drinkPotion, BAG_MAX, TYPES, zones, gainXp, xpNeed, armorCut, sellPrice, itemPrice, navRoute, setDay: (v: number) => { dayT = v; }, get boulderPosV() { return boulderPos; }, get FOUNTAINV() { return FOUNTAIN; }, QUESTS, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },

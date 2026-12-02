@@ -94,7 +94,7 @@ export const CLASSES: Record<HeroClass, ClassDef> = {
       { name: 'Ember-Crowned', note: 'Legendary armor · The coat is lit from within' },
     ],
     skills: {
-      attack: sk('Cinder Bolt', 'bolt', 0, 0, 0, 0.8, 'Throws a cinder at your target. Every third one bursts.'),
+      attack: sk('Cinder Bolt', 'cinder', 0, 0, 0, 0.8, 'Throws a cinder at your target. Every third one bursts.'),
       block: sk('Ash Ward', 'ward', 0, 0, 0, 0, 'Hold for a wall of ash on every side. It eats stamina fast.'),
       roll: sk('Ember Step', 'blink', 0, 24, 0, 0.4, 'Blink a short way and leave the path burning.'),
       fire: sk('Pyre', 'pyre', 26, 0, 9, 3.2, 'After a short tell, a pillar of fire at the target.'),
