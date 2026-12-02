@@ -86,6 +86,51 @@ addition in your final report. For anything bigger than a few methods, put it in
 Keep comments from the TypeScript (they explain game design decisions). Keep the same function order as the
 TS file so the two can be read side by side.
 
+### Module and type names (fixed, so files written by different people fit together)
+
+| TypeScript module | C# static class | file |
+|---|---|---|
+| `world.ts` | `World` | `Game/World.cs` |
+| `places.ts` | `Places` | `Game/Places.cs` |
+| `models.ts` | `Models` | `Game/Models.cs` |
+| `malgrath.ts` | `Malgrath` (its exported function `malgrath(...)` keeps its name) | `Game/Malgrath.cs` |
+| `swords.ts` | `Swords` | `Game/Swords.cs` |
+| `cd/weather.ts`, `cd/mobs.ts`, `cd/props.ts` | `CdWeather`, `CdMobKit`, `CdProps` | `Game/Cd/*.cs` |
+| `cdmobs.ts` | `Cdmobs` | `Game/Cdmobs.cs` |
+| `knight.ts` | `KnightModule` (because the class `Knight` has the plain name) | `Game/Knight.cs` |
+| `aimodels.ts` | `Aimodels` | `Game/Aimodels.cs` |
+| `herohands.ts`, `herotiers.ts`, `castlook.ts`, `gear.ts`, `anime.ts` | `Herohands`, `Herotiers`, `Castlook`, `Gear`, `Anime` | `Game/<Name>.cs` |
+| `fx.ts`, `icons.ts`, `loot.ts`, `online.ts` | `Fx`, `Icons`, `Loot`, `Online` | `Game/<Name>.cs` |
+| `main.ts` | `Game` (a `static partial class` spread over several files) | `Game/Main/*.cs` |
+
+- Exported classes and interfaces (`Knight`, `KnightAsset`, `Model`, `GearRig`, `Dungeon`, `Level`, `Item`, `Beast`, `Particles` …) are
+  **top-level public classes in `namespace Embervale`**, written in the file of the module that defines them, with exactly
+  the TS name. So any file can say `Model m`, `new Knight(...)`, `Dictionary<string, THREE.Object3D> parts` without a prefix.
+  (Types already written as nested classes of a module class are also reachable through `using static`.)
+- A module's exported `const` object (for example `export const online = {...}` or `export const sfx = {...}`) is a
+  `public static` field or nested static class with the same name inside the module class.
+- If a module-level name would clash with a C# keyword or with a type (`class`, `event`, `params`, `Knight` …) add a
+  trailing underscore (`class_`) or `@` and say so in your report.
+- Other modules are being ported at the same time by other people. When you call into another module, use the
+  obvious faithful C# signature (same name, same parameter order, `double` numbers, the types above) and list it in
+  your report; do not write stubs for other people's modules.
+- The shared model type from `models.ts`:
+
+```csharp
+public class Model {
+    public THREE.Group root;
+    public List<THREE.MeshStandardMaterial> mats = new List<THREE.MeshStandardMaterial>();
+    public Dictionary<string, THREE.Object3D> parts = new Dictionary<string, THREE.Object3D>();
+    public Knight anim;            // rigged model: its animation driver
+    public double? top;            // height of the health bar above the feet (AI-made characters)
+    public Beast beast;            // skeleton-free AI creature, animated in its shader
+    public CdModel cd;             // Claude Design monster: class CdModel { string id; Action<string, double> update; Dictionary<string, THREE.Object3D> rig; }
+}
+```
+  (`Models.cs` owns `Model` and `CdModel`; `Aimodels.cs` owns `Beast`; `Knight.cs` owns `Knight` and `KnightAsset`.)
+- `location.param("look")`: several modules read `new URLSearchParams(location.search).get('look') !== 'old'`
+  into a module constant (`GRIM`, `HERO_X`); port it as `location.param("look") != "old"`.
+
 ## 3. The THREE layer (`Scripts/Three/`)
 
 `THREE` is a **static class**, so `new THREE.Vector3()`, `THREE.MathUtils.clamp`, `THREE.DoubleSide` all read as in
