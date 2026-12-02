@@ -31,6 +31,7 @@ namespace Embervale
             localStorage.backendGet = (k) => UE.PlayerPrefs.HasKey(k) ? UE.PlayerPrefs.GetString(k) : null;
             localStorage.backendSet = (k, v) => { UE.PlayerPrefs.SetString(k, v); if (prefsDirtyAt < 0) prefsDirtyAt = UE.Time.realtimeSinceStartup; };
             localStorage.backendRemove = (k) => { UE.PlayerPrefs.DeleteKey(k); if (prefsDirtyAt < 0) prefsDirtyAt = UE.Time.realtimeSinceStartup; };
+            localStorage.backendClear = () => { UE.PlayerPrefs.DeleteAll(); if (prefsDirtyAt < 0) prefsDirtyAt = UE.Time.realtimeSinceStartup; };
             Assets.readBytes = (p) => { var t = UE.Resources.Load<UE.TextAsset>(p); return t != null ? t.bytes : null; };
             Assets.readText = (p) => { var t = UE.Resources.Load<UE.TextAsset>(p); return t != null ? t.text : null; };
             THREE.Platform.decodeImage = DecodeImage;

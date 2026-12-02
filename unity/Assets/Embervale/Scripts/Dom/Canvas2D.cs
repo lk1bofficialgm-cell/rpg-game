@@ -616,9 +616,10 @@ namespace Embervale
             if (!fin(x, y, radiusX, radiusY) || !fin(rotation, startAngle) || !fin(endAngle)) return;
             if (radiusX < 0 || radiusY < 0) throw new ArgumentException("arc: the radius is negative");
             const double TAU = 2 * SM.PI;
+            // the same rule as Chromium: a full turn or more is the whole circle, and so is arc(x, y, r, 0, 2 * Math.PI, true)
             double sweep = endAngle - startAngle;
-            if (!counterclockwise) { if (sweep >= TAU) sweep = TAU; else { sweep %= TAU; if (sweep < 0) sweep += TAU; } }
-            else { if (sweep <= -TAU) sweep = -TAU; else { sweep %= TAU; if (sweep > 0) sweep -= TAU; } }
+            if (!counterclockwise) { if (sweep >= TAU) sweep = TAU; else if (sweep < 0) sweep = TAU - (-sweep % TAU); }
+            else { if (sweep <= -TAU) sweep = -TAU; else if (sweep > 0) sweep = -(TAU - sweep % TAU); }
             double cr = SM.Cos(rotation), sr = SM.Sin(rotation);
             double R = SM.Max(radiusX, radiusY) * CtmScale();
             int n = 1;
@@ -704,9 +705,10 @@ namespace Embervale
         public void clearRect(double x, double y, double w, double h)
         {
             if (!fin(x, y, w, h)) return;
+            // like Chromium, without soft edges: the pixels whose middle lies inside are wiped
             int op = _op;
             _op = OP_DST_OUT; _pKind = 0; _pr = _pg = _pb = 0; _pa = 1;
-            FillUserRect(x, y, w, h);
+            FillUserRect(x, y, w, h, true);
             _op = op;
             Touch();
         }
@@ -761,17 +763,17 @@ namespace Embervale
             _m0 = _ia * ux; _m2 = _ic * ux; _m4 = (_ie - dx) * ux + sx;
             _m1 = _ib * uy; _m3 = _id * uy; _m5 = (_if - dy) * uy + sy;
             _img = src; _imgW = iw; _imgH = ih;
-            _cx0 = (int)SM.Floor(sx + 1e-9); _cx1 = (int)SM.Ceiling(sx + sw - 1e-9) - 1;
-            _cy0 = (int)SM.Floor(sy + 1e-9); _cy1 = (int)SM.Ceiling(sy + sh - 1e-9) - 1;
-            if (_cx0 < 0) _cx0 = 0; if (_cy0 < 0) _cy0 = 0; if (_cx1 > iw - 1) _cx1 = iw - 1; if (_cy1 > ih - 1) _cy1 = ih - 1;
-            if (_cx1 < _cx0) _cx1 = _cx0; if (_cy1 < _cy0) _cy1 = _cy0;
+            // as in Chromium, smoothing at the rim of a part of a picture mixes in the pixels just outside that part
+            _cx0 = 0; _cy0 = 0; _cx1 = iw - 1; _cy1 = ih - 1;
             _pKind = 3; _pAlpha = _ga; _pGrad = null; _imgSmooth = _smooth;
             // same size and on whole pixels: a plain copy
             double rx = SM.Round(_m4), ry = SM.Round(_m5);
             _imgDirect = SM.Abs(_m0 - 1) < 1e-12 && SM.Abs(_m3 - 1) < 1e-12 && _m1 == 0 && _m2 == 0 && SM.Abs(_m4 - rx) < 1e-9 && SM.Abs(_m5 - ry) < 1e-9;
             _imgOx = (int)rx; _imgOy = (int)ry;
             if (_op == OP_OVER && !(_ga > 0)) { _img = null; return; }
-            FillUserRect(dx, dy, dw, dh);
+            // as in Chromium: a picture that stays upright gets hard edges (unless it is under a pixel in size), a turned one soft edges
+            bool hard = _b == 0 && _c == 0 && SM.Abs(dw * _a) >= 1 && SM.Abs(dh * _d) >= 1;
+            FillUserRect(dx, dy, dw, dh, hard);
             _img = null;
             Touch();
         }
@@ -1129,8 +1131,8 @@ namespace Embervale
 
         static double Snap(double v) { double r = SM.Round(v); return SM.Abs(v - r) < 1e-7 ? r : v; }
 
-        /// <summary>A rectangle in user space, with the current paint.</summary>
-        void FillUserRect(double x, double y, double w, double h)
+        /// <summary>A rectangle in user space, with the current paint. hard: no soft edges (a pixel is in when its middle is).</summary>
+        void FillUserRect(double x, double y, double w, double h, bool hard = false)
         {
             if (w == 0 || h == 0) return;
             if (_b == 0 && _c == 0 && !Unbounded(_op))
@@ -1138,6 +1140,11 @@ namespace Embervale
                 double X0 = _a * x + _e, X1 = _a * (x + w) + _e, Y0 = _d * y + _f, Y1 = _d * (y + h) + _f, t;
                 if (X0 > X1) { t = X0; X0 = X1; X1 = t; }
                 if (Y0 > Y1) { t = Y0; Y0 = Y1; Y1 = t; }
+                if (hard)
+                {
+                    if (!fin(X0, Y0, X1, Y1)) return;
+                    X0 = SM.Floor(SM.Max(X0, -1) + 0.5); Y0 = SM.Floor(SM.Max(Y0, -1) + 0.5); X1 = SM.Floor(SM.Min(X1, W + 1) + 0.5); Y1 = SM.Floor(SM.Min(Y1, H + 1) + 0.5);
+                }
                 FillDeviceRect(X0, Y0, X1, Y1);
                 return;
             }
@@ -1146,9 +1153,35 @@ namespace Embervale
             q[2] = _a * (x + w) + _c * y + _e; q[3] = _b * (x + w) + _d * y + _f;
             q[4] = _a * (x + w) + _c * (y + h) + _e; q[5] = _b * (x + w) + _d * (y + h) + _f;
             q[6] = _a * x + _c * (y + h) + _e; q[7] = _b * x + _d * (y + h) + _f;
+            if (hard && !Unbounded(_op)) { FillQuadHard(q); return; }
             BeginEdges();
             for (int i = 0; i < 4; i++) { int j = (i + 1) & 3; AddEdge(q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1], 1); }
             RasterFill(false);
+        }
+
+        /// <summary>A four-sided convex shape in canvas pixels without soft edges: the pixels whose middle lies inside.</summary>
+        void FillQuadHard(double[] q)
+        {
+            for (int i = 0; i < 8; i++) if (!fin(q[i])) return;
+            double minY = SM.Min(SM.Min(q[1], q[3]), SM.Min(q[5], q[7])), maxY = SM.Max(SM.Max(q[1], q[3]), SM.Max(q[5], q[7]));
+            int y0 = (int)SM.Ceiling(SM.Max(minY, 0) - 0.5), y1 = (int)SM.Ceiling(SM.Min(maxY, H) - 0.5);
+            if (y0 < 0) y0 = 0; if (y1 > H) y1 = H;
+            for (int y = y0; y < y1; y++)
+            {
+                double yc = y + 0.5, xl = double.PositiveInfinity, xr = double.NegativeInfinity;
+                for (int i = 0; i < 4; i++)
+                {
+                    int j = (i + 1) & 3;
+                    double ay = q[i * 2 + 1], by = q[j * 2 + 1];
+                    if ((ay <= yc) == (by <= yc)) continue;
+                    double x = q[i * 2] + (yc - ay) / (by - ay) * (q[j * 2] - q[i * 2]);
+                    if (x < xl) xl = x; if (x > xr) xr = x;
+                }
+                if (!(xr > xl)) continue;
+                int xa = (int)SM.Ceiling(SM.Max(xl, 0) - 0.5), xb = (int)SM.Ceiling(SM.Min(xr, W) - 0.5);
+                if (xa < 0) xa = 0; if (xb > W) xb = W;
+                BlendRow(y, xa, xb, null);
+            }
         }
 
         /// <summary>A rectangle in canvas pixels; edges that fall inside a pixel cover it in part.</summary>

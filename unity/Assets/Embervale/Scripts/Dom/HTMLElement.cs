@@ -658,16 +658,16 @@ namespace Embervale
         }
         internal HTMLCanvasElement canvasOrNull { get { return _canvas; } }
         public CanvasRenderingContext2D getContext(string kind) { return canvas.getContext(kind); }
-        /// <summary>Canvas size in its own pixels (the width / height attributes). Setting makes a new, empty surface.</summary>
+        /// <summary>Canvas size in its own pixels (the width / height attributes). Setting wipes the canvas, like in the browser.</summary>
         public double width
         {
             get { return _canvas != null ? _canvas.width : attrNumber("width", localName == "canvas" ? 300 : 0); }
-            set { setAttribute("width", JS.str(value)); if (_canvas != null && (int)value != (int)_canvas.width) canvas = new HTMLCanvasElement((int)value, (int)_canvas.height); }
+            set { setAttribute("width", JS.str(value)); if (_canvas != null && (int)value != (int)_canvas.width) _canvas.width = (int)value; }
         }
         public double height
         {
             get { return _canvas != null ? _canvas.height : attrNumber("height", localName == "canvas" ? 150 : 0); }
-            set { setAttribute("height", JS.str(value)); if (_canvas != null && (int)value != (int)_canvas.height) canvas = new HTMLCanvasElement((int)_canvas.width, (int)value); }
+            set { setAttribute("height", JS.str(value)); if (_canvas != null && (int)value != (int)_canvas.height) _canvas.height = (int)value; }
         }
 
         // ------------------------------------------------------------------ joining and leaving the page

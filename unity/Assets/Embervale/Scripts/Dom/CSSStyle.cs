@@ -20,12 +20,17 @@ namespace Embervale
         void set(string p, string v)
         {
             if (v == null) v = "";
-            if (props == null) { if (v.Length == 0) return; props = new Dictionary<string, string>(); }
+            // a value set through a fast path (setTranslate, setOpacity…) is not in `props`: never skip over it
+            bool wasFast = false;
+            if (p == "transform" && fastTransform) { fastTransform = false; wasFast = true; }
+            else if (p == "opacity" && fastOpacity) { fastOpacity = false; wasFast = true; }
+            else if (p == "width" && fastW) { fastW = false; wasFast = true; }
+            else if (p == "height" && fastH) { fastH = false; wasFast = true; }
+            if (props == null) { if (v.Length == 0 && !wasFast) return; props = new Dictionary<string, string>(); }
             string old;
-            if (props.TryGetValue(p, out old)) { if (ReferenceEquals(old, v) || old == v) return; }
-            else if (v.Length == 0) return;
+            if (props.TryGetValue(p, out old)) { if (!wasFast && (ReferenceEquals(old, v) || old == v)) return; }
+            else if (v.Length == 0 && !wasFast) return;
             if (v.Length == 0) props.Remove(p); else props[p] = v;
-            if (p == "transform") fastTransform = false;
             applyView(p, v);
         }
 
@@ -44,7 +49,7 @@ namespace Embervale
         public string display { get { return get("display"); } set { set("display", value); } }
         /// <summary>"visible" | "hidden" | "".</summary>
         public string visibility { get { return get("visibility"); } set { set("visibility", value); } }
-        public string opacity { get { return fastOpacity ? JS.str(opacityNow) : get("opacity"); } set { fastOpacity = false; set("opacity", value); } }
+        public string opacity { get { return fastOpacity ? JS.str(opacityNow) : get("opacity"); } set { set("opacity", value); } }
         /// <summary>
         /// translate(…) translateX/Y(…) scale(…) rotate(…) in any mix; px and % for translate, rad / deg / turn
         /// for rotate. "" clears. For per-frame use prefer setTranslate (no text to build or read).

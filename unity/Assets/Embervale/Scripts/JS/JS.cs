@@ -161,6 +161,12 @@ namespace Embervale
         {
             if (backendRemove != null) backendRemove(key); else mem.Remove(key);
         }
+        public static Action backendClear;
+        /// <summary>Removes every key (the bot runner starts from a clean slate).</summary>
+        public static void clear()
+        {
+            if (backendClear != null) backendClear(); else mem.Clear();
+        }
     }
 
     /// <summary>

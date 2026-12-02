@@ -1,4 +1,4 @@
-// Port of src/main.ts lines 2893–3200 (part D): buffs and elixirs (Buff, buffs, BUFF_INFO, tickBuffs), shops (Ware, ShopDef,
+// Port of src/main.ts lines 2930–3162 (part D): buffs and elixirs (Buff, buffs, BUFF_INFO, tickBuffs), shops (Ware, ShopDef,
 // shopStock, RESTOCK, itemPrice, sellPrice, stockOf, itemWare, elixir, gamble, SHOPS, openShop, closeShop, renderShop).
 // The Hero tab, focus helpers, renderMenu and the death / victory screens are in D_Menus.cs; input is in D_Input.cs.
 using System;
@@ -298,7 +298,7 @@ namespace Embervale
             };
         }
 
-        /// <summary>Start-up statements of the shops section (TS 2899–3046), in order. Called from init_D().</summary>
+        /// <summary>Start-up statements of the shops section (TS 2935–3049), in order. Called from init_D().</summary>
         static void init_D_shops()
         {
             BUFF_INFO = new Dictionary<string, BuffInfo>
