@@ -265,12 +265,14 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   const c = new THREE.Color(), t = new THREE.Color();
   // Grim look: dead yellow-grey grass, mud, ash and dark wet rock. (Second colour of each pair: the earlier bright world.)
   const K = (grim: string, old: string) => new THREE.Color(pick(grim, old));
-  const grassDark = K('#494c3d', '#3f7a2e'), grassMid = K('#60624c', '#5f9e3b'), grassSun = K('#7c7959', '#93c255');
-  const forest = K('#363c32', '#2e5a26'), meadow = K('#827a57', '#b3a84c'), clay = K('#4b4138', '#7d6545');
-  const dirtA = K('#6c5847', '#8a6a45'), dirtB = K('#857059', '#a5835a');
-  const rockA = K('#3e4045', '#6f6860'), rockB = K('#595b60', '#8b847b');
-  const sand = K('#4a443a', '#c9b384'), snow = K('#a9adb4', '#e9ecf2');
-  const ash = new THREE.Color('#74777b'), mud = new THREE.Color('#4e423a');
+  // grim values: grass sits mid-dark and cool, paths are clearly lighter bone-grey earth, the bank is a dark wet line
+  const grassDark = K('#3d4035', '#3f7a2e'), grassMid = K('#555846', '#5f9e3b'), grassSun = K('#69684f', '#93c255');
+  const forest = K('#2a3028', '#2e5a26'), meadow = K('#6f6a4f', '#b3a84c'), clay = K('#463c33', '#7d6545');
+  const dirtA = K('#857a69', '#8a6a45'), dirtB = K('#9c907c', '#a5835a');
+  const rockA = K('#45454a', '#6f6860'), rockB = K('#5e5d5f', '#8b847b');
+  const sand = K('#2b2824', '#c9b384'), snow = K('#a9adb4', '#e9ecf2');
+  const ash = new THREE.Color('#85878a'), mud = new THREE.Color('#3b352f'), packed = new THREE.Color('#6a6256'), bankWet = new THREE.Color('#4a443a');
+  const arenaA = new THREE.Color('#4f4e4b'), arenaB = new THREE.Color('#67655f');
   const nrm = geo.attributes.normal;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
@@ -284,20 +286,27 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     const m = fbm(x * 0.045 + 200, z * 0.045 - 80);
     if (m > 0.62) c.lerp(meadow, Math.min(0.35, (m - 0.62) * 3));
     if (m < 0.28) c.lerp(clay, Math.min(0.25, (0.28 - m) * 2.5));
+    const pd = pathDist(x, z);
     if (GRIM) {
-      // drifts of grey ash, and trampled mud in the village square
+      // drifts of pale ash, and in the village: a lighter trodden plaza, dark trampled mud out by the houses and fence
       const a = fbm(x * 0.06 + 300, z * 0.06 + 40);
-      if (a > 0.6) c.lerp(ash, Math.min(0.55, (a - 0.6) * 4));
+      if (a > 0.58) c.lerp(ash, Math.min(0.7, (a - 0.58) * 4.5));
       const vd = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
-      if (vd < 24) c.lerp(mud, (0.3 + n2 * 0.4) * (1 - smooth(14, 24, vd)));
+      if (vd < 24) {
+        const damp = fbm(x * 0.22 + 9, z * 0.22 - 4); // dark damp blotches break up the square
+        c.lerp(mud, (0.55 + n2 * 0.3) * (1 - smooth(16, 24, vd)));
+        c.lerp(t.copy(packed).lerp(mud, Math.max(0, damp - 0.45) * 1.6), 0.85 * (1 - smooth(6, 11, vd)));
+      }
+      // a darker rut line along both edges of every path, so the road reads as a road
+      if (pd > 1.9 && pd < 3.6) c.multiplyScalar(1 - 0.2 * (1 - Math.abs(pd - 2.6) / 1.0));
     }
     // dirt paths with soft edges
-    const pd = pathDist(x, z);
     if (pd < 2.1) c.lerp(t.copy(dirtA).lerp(dirtB, n2), Math.min(1, (2.1 - pd) / 0.7));
-    // sand by the water
+    // sand by the water (grim look: a dark wet bank line, then damp earth above it)
+    if (GRIM && y < WATER_Y + 1.4 && y >= WATER_Y + 0.5) c.lerp(bankWet, Math.min(0.7, (WATER_Y + 1.4 - y) / 0.9 * 0.7));
     if (y < WATER_Y + 0.6) c.lerp(sand, Math.min(1, (WATER_Y + 0.6 - y) / 0.4));
-    // stone arena floor
-    if (arenaD < ARENA.r) c.lerp(t.copy(rockA).lerp(rockB, n2), Math.min(1, (ARENA.r - arenaD) / 2));
+    // stone arena floor (grim look: neutral cold stone, not purple)
+    if (arenaD < ARENA.r) c.lerp(GRIM ? t.copy(arenaA).lerp(arenaB, n2) : t.copy(rockA).lerp(rockB, n2), Math.min(1, (ARENA.r - arenaD) / 2));
     // rock on slopes and heights, snow on peaks
     const rock = Math.max(Math.min(1, (steep - 0.18) * 4), Math.min(1, (y - 3) / 2));
     if (rock > 0) c.lerp(t.copy(rockA).lerp(rockB, n), rock);
@@ -310,14 +319,42 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   const terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, map: groundDetail(), envMapIntensity: 0.35 }));
   terrain.receiveShadow = true;
   scene.add(terrain);
+  /** Grim look: darken the painted ground in a soft disc (grass under trees, mud at the foot of walls). */
+  const colAttr = geo.attributes.color as THREE.BufferAttribute, STEP = SIZE / SEG;
+  const shade = (x: number, z: number, r: number, k: number) => {
+    if (!GRIM) return;
+    const c0 = Math.max(0, Math.floor((x - r + SIZE / 2) / STEP)), c1 = Math.min(SEG, Math.ceil((x + r + SIZE / 2) / STEP));
+    const r0 = Math.max(0, Math.floor((z - r + SIZE / 2) / STEP)), r1 = Math.min(SEG, Math.ceil((z + r + SIZE / 2) / STEP));
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+      const i = row * (SEG + 1) + col;
+      const d = Math.hypot(pos.getX(i) - x, pos.getZ(i) - z);
+      if (d >= r) continue;
+      const f = 1 - k * smooth(0, 1, 1 - d / r);
+      colAttr.setXYZ(i, colAttr.getX(i) * f, colAttr.getY(i) * f, colAttr.getZ(i) * f);
+    }
+  };
 
   // ---------- Water ----------
-  const waterMat = new THREE.MeshStandardMaterial({ color: pick('#14242b', '#155f82'), transparent: true, opacity: 0.9, roughness: pick(0.3, 0.22), metalness: 0.05, envMapIntensity: pick(0.3, 0.22) });
-  const waterOpacity = pick(0.9, 0.76);
+  const waterMat = new THREE.MeshStandardMaterial({ color: pick('#0e181d', '#155f82'), transparent: true, opacity: 0.9, roughness: pick(0.34, 0.22), metalness: 0.05, envMapIntensity: pick(0.45, 0.22) });
+  const waterOpacity = pick(0.93, 0.76);
+  const glintU = { value: 0.25 };
   waterMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = timeU;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed.z += sin(position.x * 0.35 + uTime * 1.3) * 0.09 + cos(position.y * 0.3 + uTime * 1.1) * 0.09;`);
+    sh.uniforms.uGlint = glintU;
+    sh.vertexShader = 'uniform float uTime;\nvarying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed.z += sin(position.x * 0.35 + uTime * 1.3) * 0.09 + cos(position.y * 0.3 + uTime * 1.1) * 0.09;
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+    if (!GRIM) return;
+    // grim look: cold dark water with thin pale glints drifting downstream (no texture, no extra pass)
+    sh.fragmentShader = 'uniform float uTime;\nuniform float uGlint;\nvarying vec3 vWPos;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec2 p = vWPos.xz;
+        float bands = sin(p.y * 2.1 + sin(p.x * 0.23 + uTime * 0.5) * 2.2 + sin(p.x * 0.07) * 3.0);
+        float drift = sin(p.x * 0.42 - uTime * 1.1 + p.y * 0.9) * 0.5 + 0.5;
+        float flick = sin(p.x * 1.7 + p.y * 3.1 - uTime * 2.3) * 0.5 + 0.5;
+        float g = smoothstep(0.82, 0.98, bands) * smoothstep(0.45, 0.95, drift) * (0.55 + 0.45 * flick);
+        totalEmissiveRadiance += vec3(0.42, 0.52, 0.58) * g * uGlint;
+      }`);
   };
   const water = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE, 120, 120), waterMat);
   water.rotation.x = -Math.PI / 2;
@@ -439,6 +476,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
       put(rounds, x - 0.5 * s, y + 2.25 * s, z - 0.4 * s, 0.85 * s, 0.75 * s, 0.85 * s, ry + 2, t2.clone().offsetHSL(0.02, 0, 0.05));
     }
     if (height(x, z) < 2.9) addCircle(x, z, 0.5 * s);
+    shade(x, z, isPine ? 3.4 * s : 2.4 * s, isPine ? 0.34 : 0.2);
   }
   scene.add(trunks, pineLo, pineHi, rounds, pineTop, ...deads);
 
@@ -459,6 +497,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     rocks.setColorAt(rocks.count, GRIM ? new THREE.Color().setHSL(0.6, 0.08, 0.07 + rk * 0.07) : new THREE.Color().setHSL(0.08, 0.06, 0.42 + rk * 0.15));
     rocks.count++;
     if (h < 2.9 && s > 0.5) addCircle(x, z, s * 0.9);
+    if (h < 3) shade(x, z, s * 1.9, 0.28);
   }
   scene.add(rocks);
 
@@ -507,14 +546,45 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
 
   // ---------- Bridge ----------
   const wood = std(pick('#4f4236', '#8b5e34')), darkWood = std(pick('#2b221b', '#5e3d20'));
-  mesh(new THREE.BoxGeometry(BRIDGE.x1 - BRIDGE.x0 + 0.4, 0.3, BRIDGE.z1 - BRIDGE.z0), wood, 0, BRIDGE.y - 0.15, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
-  for (let z = BRIDGE.z0 + 0.5; z < BRIDGE.z1; z += 2.4) {
+  // (grim look: the plank bridge is built below, once the shared village materials exist)
+  else mesh(new THREE.BoxGeometry(BRIDGE.x1 - BRIDGE.x0 + 0.4, 0.3, BRIDGE.z1 - BRIDGE.z0), wood, 0, BRIDGE.y - 0.15, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
+  for (let z = BRIDGE.z0 + 0.5; z < BRIDGE.z1 && !GRIM; z += 2.4) {
     for (const x of [BRIDGE.x0 - 0.1, BRIDGE.x1 + 0.1]) {
       mesh(new THREE.BoxGeometry(0.2, 1.2, 0.2), darkWood, x, BRIDGE.y + 0.4, z, scene);
       mesh(new THREE.BoxGeometry(0.2, 3, 0.2), darkWood, x, BRIDGE.y - 1.5, z, scene);
     }
   }
-  for (const x of [BRIDGE.x0 - 0.1, BRIDGE.x1 + 0.1]) mesh(new THREE.BoxGeometry(0.12, 0.12, BRIDGE.z1 - BRIDGE.z0), wood, x, BRIDGE.y + 0.95, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
+  if (!GRIM) for (const x of [BRIDGE.x0 - 0.1, BRIDGE.x1 + 0.1]) mesh(new THREE.BoxGeometry(0.12, 0.12, BRIDGE.z1 - BRIDGE.z0), wood, x, BRIDGE.y + 0.95, (BRIDGE.z0 + BRIDGE.z1) / 2, scene);
+  /** Grim look: a plank deck with gaps and uneven boards on two dark stringers, posts and a sagging rail, all in three meshes. */
+  function bridgeGrim() {
+    const b = batch(), zc = (BRIDGE.z0 + BRIDGE.z1) / 2, L = BRIDGE.z1 - BRIDGE.z0, W = BRIDGE.x1 - BRIDGE.x0 + 0.5;
+    const pl = [std('#5a4a3b'), std('#4a3d31'), std('#66543f'), std('#3c3129')];
+    for (const sx of [-1, 1]) b.box(0.34, 0.42, L + 0.6, G.beam, sx * (W / 2 - 0.35), BRIDGE.y - 0.36, zc);
+    let k = 0;
+    for (let z = BRIDGE.z0 + 0.2; z < BRIDGE.z1 - 0.1; z += 0.62) {
+      const r1 = lr(), r2 = lr(), r3 = lr();
+      if (r1 < 0.03 && z > BRIDGE.z0 + 3 && z < BRIDGE.z1 - 3) continue; // one board missing
+      b.box(W + (r2 - 0.5) * 0.35, 0.12, 0.52, pl[k++ % 4], (r3 - 0.5) * 0.18, BRIDGE.y - 0.06 + (r2 - 0.5) * 0.03, z, 0, (r1 - 0.5) * 0.06, (r3 - 0.5) * 0.03);
+    }
+    for (let z = BRIDGE.z0 + 0.3; z < BRIDGE.z1; z += 3.15) {
+      for (const sx of [-1, 1]) {
+        const x = sx * (W / 2 + 0.05), tilt = (lr() - 0.5) * 0.08;
+        b.box(0.24, 1.35, 0.24, G.beam, x, BRIDGE.y + 0.55, z, tilt, 0, sx * 0.04);
+        b.box(0.3, 3.2, 0.3, G.beam, x, BRIDGE.y - 1.7, z);
+        b.add(new THREE.ConeGeometry(0.2, 0.22, 4).rotateY(Math.PI / 4), G.beam, x, BRIDGE.y + 1.33, z);
+      }
+    }
+    for (const sx of [-1, 1]) {
+      const x = sx * (W / 2 + 0.05);
+      // the hand rail sags between the posts; a lower rail runs straight
+      for (let z = BRIDGE.z0 + 0.3; z < BRIDGE.z1 - 3; z += 3.15) {
+        b.box(0.12, 0.14, 1.65, pl[1], x, BRIDGE.y + 1.1, z + 0.8, 0.07, 0, 0);
+        b.box(0.12, 0.14, 1.65, pl[1], x, BRIDGE.y + 1.1, z + 2.35, -0.07, 0, 0);
+        b.box(0.1, 0.1, 3.15, pl[3], x, BRIDGE.y + 0.5, z + 1.575);
+      }
+    }
+    b.build(scene);
+  }
 
   // ---------- Village ----------
   const windowMat = new THREE.MeshStandardMaterial({ color: pick('#ffc878', '#ffd27a'), emissive: pick('#ff9a3a', '#ffb347'), emissiveIntensity: 0.1, flatShading: true });
@@ -600,6 +670,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     b.build(g);
     scene.add(g);
     addBox(x, z, 5.4, 4.4);
+    shade(x - 1.6, z, 4.6, 0.32); shade(x + 1.6, z, 4.6, 0.32); // dark trampled mud and soot at the foot of the walls
   };
   const house = (x: number, z: number, faceSouth: boolean, wall: string, roof: string) => {
     const g = new THREE.Group();
@@ -760,6 +831,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     if (fy < 0) continue;
     if (GRIM) {
       const d1 = lr(), d2 = lr(), d3 = lr();
+      shade(fx, fz, 1.8, 0.2);
       if (d1 < 0.1) continue; // a stretch has rotted away
       fb.box(0.16, 1.2 - d2 * 0.25, 0.16, fenceMat, fx, fy + 0.5, fz, (d2 - 0.5) * 0.3, -a, (d3 - 0.5) * 0.3);
       if (d1 > 0.22) fb.box(0.08, 0.1, r * 0.145, fenceMat, fx, fy + 0.8, fz, (d3 - 0.5) * 0.12, -a, 0);

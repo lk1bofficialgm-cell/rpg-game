@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CLASSES, CD_SLOTS, SLOT_IDS, type ClassDef, type HeroClass, type SlotId } from './classes';
 import * as V from './vfx';
+import { kitSound } from './sound';
 import { MOVE_TIMING, type MoveTiming } from './moves';
 import { reachOf, type GearRig } from './gear';
 import { icon, type IconName } from './icons';
@@ -141,6 +142,7 @@ export class HeroKit<E extends Foe> {
    */
   private play(want: string[], fb: { speed: number; dur: number; hits: number[] }, rate = 1, loop = false, keep = false): { dur: number; hits: number[]; own: boolean } {
     const K = this.c.heroK, tm = MOVE_TIMING[this.kind] as Record<string, MoveTiming | undefined>;
+    kitSound.move(this.kind, want[0], this.c.P.combo); // tells the sound router which move is playing
     for (const n of want) {
       if (!K.has(n)) continue;
       const t = tm[n];
@@ -305,7 +307,7 @@ export class HeroKit<E extends Foe> {
     if (!this.canAct()) { this.wait = { slot, t: 0.35 }; return; } // pressed a moment early: it fires as soon as the hero is free
     this.wait = null;
     P.mp -= sk.mp;
-    this.cd[slot] = sk.cd;
+    this.cd[slot] = sk.cd; kitSound.slot(slot);
     const k = this.kind;
     if (k === 'warrior') (slot === 'fire' ? this.slam() : slot === 'whirl' ? this.whirl() : slot === 'cry' ? this.warCry() : this.charge());
     else if (k === 'mage') (slot === 'fire' ? this.pyre() : slot === 'whirl' ? this.nova() : slot === 'cry' ? this.kindle() : this.lance());

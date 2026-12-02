@@ -19,6 +19,7 @@ import { heroMoves, MOVE_TIMING } from './moves';
 import { HeroKit } from './heroskills';
 import { initVfx, updateVfx, clearVfx, vfxHooks, vfxStats, hitSpark, shards as fxShards } from './vfx';
 import { openClassPicker } from './classpick';
+import { actionOf, caps, controlsEditorHTML, controlsListHTML, firstKey, isDown, isListening, keyShort, keysOf, mouseCap, onKeysChanged, wireControlsEditor, cancelListening, type Action, type Names } from './controls';
 import { paintTier, HERO_TIERS, tierCanvases } from './herotiers';
 import { grimCast } from './castlook';
 import { animeVillager, backSword } from './anime';
@@ -1659,14 +1660,16 @@ function hurtPlayer(dmg: number, sx: number, sz: number, kb = 8, src?: Enemy) {
 
 // Input direction in world space (from keys + joystick, relative to camera)
 const keys = new Set<string>();
-let blockHeld = false;
+let blockHeld = false; // the touch block button is held
+let mouseBlock = false; // the right mouse button is held over the game
+let attackHeld = false; // the touch attack button is held: keep swinging
 const stick = { x: 0, y: 0 };
 function moveDir(): [number, number] {
   let f = 0, r = 0;
-  if (keys.has('KeyW')) f += 1;
-  if (keys.has('KeyS')) f -= 1;
-  if (keys.has('KeyA')) r -= 1;
-  if (keys.has('KeyD')) r += 1;
+  if (isDown('up', keys)) f += 1;
+  if (isDown('down', keys)) f -= 1;
+  if (isDown('left', keys)) r -= 1;
+  if (isDown('right', keys)) r += 1;
   f += -stick.y; r += stick.x;
   if (Math.abs(f) + Math.abs(r) > 0.05) { moveTarget = null; attackTarget = null; spotTarget = null; }
   else if (moveTarget || attackTarget) return clickDir();
@@ -1695,9 +1698,9 @@ function updatePlayer(dt: number) {
   switch (P.state) {
     case 'idle': {
       const wasBlocking = P.blocking;
-      P.blocking = (keys.has('KeyQ') || blockHeld) && P.st > 1 && mode === 'play';
+      P.blocking = (isDown('block', keys) || blockHeld || mouseBlock) && P.st > 1 && mode === 'play';
       if (P.blocking && !wasBlocking) P.blockStart = time;
-      const sprint = !P.blocking && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+      const sprint = !P.blocking && isDown('sprint', keys);
       const sp = 6.5 * (sprint && P.st > 1 ? 1.45 : 1) * (P.blocking ? 0.35 : 1) * (1 + (G.move + (buffs.wind > 0 ? 25 : 0)) / 100);
       if (P.blocking && !G.powers.has('stoneskin')) { P.st = Math.max(0, P.st - 6 * dt); P.stDelay = 0.5; }
       if (sprint && il > 0.1) { P.st = Math.max(0, P.st - 18 * dt); P.stDelay = 0.4; }
@@ -2681,24 +2684,21 @@ function showHowTo() {
   $('howclose').onclick = close;
   $('howok').onclick = close;
 }
+/** The names on the action bar for the hero being played (the old look keeps the old warrior's). */
+function skillNames(): Names {
+  if (!HERO_X) return { attack: 'Sword combo', block: 'Block', roll: 'Dodge', fire: 'Fireball', whirl: 'Whirlwind', cry: 'War cry', charge: 'Charge', attackText: 'The third hit spins.', blockText: 'Raise it just before a hit to parry.' };
+  const S = CLASSES[heroClass].skills;
+  return { attack: S.attack.name, block: S.block.name, roll: S.roll.name, fire: S.fire.name, whirl: S.whirl.name, cry: S.cry.name, charge: S.charge.name, attackText: S.attack.text, blockText: S.block.text };
+}
 function controlsHTML() {
-  // Each row: what you press (key caps, or the glyph on the touch button), then what it does.
-  const rows = mobile
-    ? [['Left stick', 'Walk'], ['Drag the screen', 'Turn the camera'], [icon('attack'), 'Sword combo. The third hit spins.'], [`${icon('block')} hold`, 'Block. Raise it just before a hit to parry.'], [icon('roll'), 'Dodge'], [icon('fire'), 'Fireball'], [icon('potion'), 'Drink a potion'], [`${icon('whirl')} ${icon('cry')} ${icon('charge')}`, 'Whirlwind, war cry, charge'], [icon('talk'), 'Talk, open, enter'], [icon('bag'), 'Bag and gear'], [icon('menu'), 'Menu']]
-    : [['Click', 'Walk there, or attack the enemy you click. Hold to keep going.'], ['W A S D', 'Walk'], ['Shift', 'Sprint'], ['J', 'Sword combo in place. The third hit spins.'], ['2 3 4', 'Whirlwind, war cry, charge'], ['Q hold', 'Block. Tap just before a hit to parry.'], ['Space', 'Dodge'], ['F', 'Fireball'], ['R', 'Drink a potion'], ['E', 'Talk, open, enter'], ['I', 'Bag and gear'], ['Right-drag', 'Turn the camera'], ['Esc', 'Menu'], ['M', 'Sound on or off']];
-  if (HERO_X) {
-    // classes: the same buttons carry each class's own skills (classes.ts), so the glyphs and what they do follow the hero
-    const S = CLASSES[heroClass].skills;
-    const say: Record<string, string> = {
-      'Sword combo. The third hit spins.': `${S.attack.name}. ${S.attack.text}`, 'Sword combo in place. The third hit spins.': `${S.attack.name}. ${S.attack.text}`,
-      Fireball: `${S.fire.name}. ${S.fire.text}`, 'Whirlwind, war cry, charge': `${S.whirl.name}, ${S.cry.name}, ${S.charge.name}`, Dodge: `${S.roll.name}. ${S.roll.text}`,
-      'Block. Raise it just before a hit to parry.': `${S.block.name}. ${S.block.text}`, 'Block. Tap just before a hit to parry.': `${S.block.name}. ${S.block.text}`,
-    };
-    for (const r of rows) {
-      if (say[r[1]]) r[1] = say[r[1]];
-      for (const slot of ['attack', 'block', 'roll', 'fire', 'whirl', 'cry', 'charge'] as const) r[0] = r[0].replace(icon(slot), icon(S[slot].icon as Parameters<typeof icon>[0]));
-    }
-  }
+  if (!mobile) return controlsListHTML(skillNames());
+  // Each row: the glyph on the touch button, then what it does (each class carries its own glyphs and names).
+  const N = skillNames();
+  const ic = (slot: 'attack' | 'block' | 'roll' | 'fire' | 'whirl' | 'cry' | 'charge') => icon((HERO_X ? CLASSES[heroClass].skills[slot].icon : slot) as Parameters<typeof icon>[0]);
+  const rows = [['Left thumb', 'Walk: the stick appears where your thumb lands'], ['Drag the screen', 'Turn the camera'],
+    [`${ic('attack')} hold`, `${N.attack}. ${N.attackText ?? ''} Hold to keep swinging.`], [`${ic('block')} hold`, `${N.block}. ${N.blockText ?? ''}`], [ic('roll'), N.roll],
+    [`${ic('fire')} ${ic('whirl')} ${ic('cry')} ${ic('charge')}`, `Skills 1 to 4: ${N.fire}, ${N.whirl}, ${N.cry}, ${N.charge}`], [icon('potion'), 'Drink a potion'],
+    [icon('talk'), 'Talk, open, enter (shows up when something is near)'], [icon('bag'), 'Bag and gear'], [icon('menu'), 'Menu']];
   const cap = (k: string) => k.split(' ').map((t) => t.startsWith('<') || mobile || t === 'hold' ? t : `<kbd>${t}</kbd>`).join(' ');
   return `<dl class="keys">${rows.map(([k, v]) => `<div><dt>${cap(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 }
