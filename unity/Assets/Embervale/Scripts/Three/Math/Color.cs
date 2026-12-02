@@ -120,7 +120,7 @@ public static partial class THREE
         /// <summary>The sRGB hex number of this colour.</summary>
         public int getHex()
         {
-            int R = (int)SM.Round(MathUtils.clamp(LinearToSRGB(r) * 255, 0, 255)), G = (int)SM.Round(MathUtils.clamp(LinearToSRGB(g) * 255, 0, 255)), B = (int)SM.Round(MathUtils.clamp(LinearToSRGB(b) * 255, 0, 255));
+            int R = (int)SM.Floor(MathUtils.clamp(LinearToSRGB(r) * 255, 0, 255) + 0.5), G = (int)SM.Floor(MathUtils.clamp(LinearToSRGB(g) * 255, 0, 255) + 0.5), B = (int)SM.Floor(MathUtils.clamp(LinearToSRGB(b) * 255, 0, 255) + 0.5); // JS Math.round
             return R * 65536 + G * 256 + B;
         }
         public string getHexString() { return getHex().ToString("x6"); }
