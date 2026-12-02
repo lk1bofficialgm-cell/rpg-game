@@ -166,8 +166,8 @@ def wall_torch():
     handle = lib.wood("TorchWood", axis="Z")
     wrap = lib.cloth("TorchCloth", color=(0.045, 0.028, 0.016), var=0.35)
     char = lib.simple("Char", (0.03, 0.02, 0.015), rough=0.9)
-    f_out = lib.glow("FlameOuter", (1.0, 0.38, 0.02), 1.2)
-    f_in = lib.glow("FlameInner", (1.0, 0.68, 0.14), 1.8)
+    f_out = lib.glow("FlameOuter", (1.0, 0.22, 0.0), 0.7)
+    f_in = lib.glow("FlameInner", (1.0, 0.5, 0.03), 1.0)
     pts = [(-0.06, 0), (0.06, 0), (0.075, 0.03), (0.075, 0.19), (0.06, 0.22), (-0.06, 0.22), (-0.075, 0.19),
            (-0.075, 0.03)]
     lib.extrude(pts, 0.016, (0, -0.008, 0), iron, bevel=0.004)
@@ -202,8 +202,8 @@ def campfire():
     cut = lib.simple("LogEnd", (0.45, 0.3, 0.15), rough=0.8)
     burnt = lib.simple("Burnt", (0.025, 0.02, 0.018), rough=0.95)
     ash = lib.stone("Ash", c1=(0.16, 0.15, 0.14), c2=(0.05, 0.045, 0.04), scale=14, bump=0.2)
-    f_out = lib.glow("FlameOuter", (1.0, 0.38, 0.02), 1.3)
-    f_in = lib.glow("FlameInner", (1.0, 0.68, 0.14), 2.0)
+    f_out = lib.glow("FlameOuter", (1.0, 0.22, 0.0), 0.7)
+    f_in = lib.glow("FlameInner", (1.0, 0.5, 0.03), 1.0)
     ember = lib.glow("Ember", (1.0, 0.22, 0.01), 2.0)
     lib.cyl(0.34, 0.025, (0, 0, 0.0125), ash, verts=28, bevel=0.008)
     n = 11
@@ -283,8 +283,8 @@ def lantern():
     brass = lib.metal("Brass", lib.BRONZE_C, 0.3)
     glass = lib.glass("Glass", (1.0, 0.85, 0.6), alpha=0.25)
     wax = lib.simple("Wax", (0.9, 0.84, 0.7), rough=0.5)
-    f_out = lib.glow("Flame", (1.0, 0.45, 0.05), 1.5)
-    f_in = lib.glow("FlameCore", (1.0, 0.75, 0.25), 2.0)
+    f_out = lib.glow("Flame", (1.0, 0.3, 0.0), 0.8)
+    f_in = lib.glow("FlameCore", (1.0, 0.6, 0.1), 1.0)
     lib.box((0.21, 0.21, 0.025), (0, 0, 0.0125), brass, bevel=0.005)
     lib.box((0.19, 0.19, 0.012), (0, 0, 0.031), iron, bevel=0.003)
     for sx in (-1, 1):

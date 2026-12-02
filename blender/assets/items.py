@@ -175,8 +175,8 @@ def coin_objs(mat, loc=(0, 0, 0), rot=(0, 0, 0), r=0.1, t=0.018, emblem=True, st
 
 def potion(name, liquid_color, seed):
     lib.reset(seed)
-    glass = lib.glass("Glass", (0.85, 0.95, 1.0), alpha=0.28)
-    liquid = lib.glow(name + "_Liquid", liquid_color, 0.5)
+    glass = lib.glass("Glass", (0.85, 0.95, 1.0), alpha=0.14)
+    liquid = lib.glow(name + "_Liquid", liquid_color, 0.35)
     cork = streaky("Cork", (0.32, 0.2, 0.1), (0.55, 0.38, 0.2), scale=(14, 14, 14), rough=0.85)
     twine = lib.cloth("Twine", (0.62, 0.48, 0.28), 0.3, 90)
     gold = lib.metal("Gold", lib.GOLD_C, 0.25)
