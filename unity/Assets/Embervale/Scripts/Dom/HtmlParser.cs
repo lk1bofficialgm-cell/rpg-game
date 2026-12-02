@@ -84,7 +84,7 @@ namespace Embervale
                 // comment / doctype
                 if (i + 3 < n && html[i + 1] == '!' )
                 {
-                    int e = html.StartsWith("<!--", i, StringComparison.Ordinal) ? html.IndexOf("-->", i + 4, StringComparison.Ordinal) : -1;
+                    int e = string.CompareOrdinal(html, i, "<!--", 0, 4) == 0 ? html.IndexOf("-->", i + 4, StringComparison.Ordinal) : -1;
                     if (e >= 0) i = e + 3;
                     else { int g = html.IndexOf('>', i); i = g < 0 ? n : g + 1; }
                     continue;

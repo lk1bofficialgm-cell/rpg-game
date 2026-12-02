@@ -7,7 +7,7 @@ using System.Text;
 
 namespace Embervale
 {
-    public abstract class DomNode
+    public abstract class DomNode : EventTarget
     {
         internal HTMLElement parent;
         public HTMLElement parentElement { get { return parent; } }
@@ -98,7 +98,7 @@ namespace Embervale
         public void remove(string key) { owner.removeAttribute(attr(key)); }
     }
 
-    public partial class HTMLElement : EventTarget
+    public partial class HTMLElement : DomNode
     {
         internal static readonly HashSet<string> INLINE_TAGS = new HashSet<string>
         {
@@ -110,7 +110,6 @@ namespace Embervale
         /// <summary>Upper-case tag like the browser ("DIV", "BUTTON"…).</summary>
         public readonly string tagName;
         public string nodeName { get { return tagName; } }
-        internal HTMLElement parent;
         internal readonly List<DomNode> nodes = new List<DomNode>();
         readonly List<HTMLElement> kids = new List<HTMLElement>();
         Dictionary<string, string> attrs;
@@ -155,8 +154,6 @@ namespace Embervale
         }
 
         // ------------------------------------------------------------------ tree: reading
-        public HTMLElement parentElement { get { return parent; } }
-        public HTMLElement parentNode { get { return parent; } }
         /// <summary>Element children, in order. Do not change the list: use append / remove.</summary>
         public IReadOnlyList<HTMLElement> children { get { return kids; } }
         public int childElementCount { get { return kids.Count; } }
@@ -716,6 +713,7 @@ namespace Embervale
         internal bool xFlex, xScroll, xFilter;
         internal DomCss.Anim xAnim;
         internal DomCss.Pseudo xBefore, xAfter;
+        internal string xIcon;
 
         internal void evalExtras(string gainedClasses, bool joining = false)
         {

@@ -9,7 +9,7 @@ public static partial class THREE
     {
         public const double DEG2RAD = SM.PI / 180.0;
         public const double RAD2DEG = 180.0 / SM.PI;
-        public static double clamp(double v, double min, double max) { return v < min ? min : v > max ? max : v; }
+        public static double clamp(double v, double min, double max) { return SM.Max(min, SM.Min(max, v)); } // three.js form: gives min when min > max
         public static double lerp(double x, double y, double t) { return (1 - t) * x + t * y; }
         public static double degToRad(double d) { return d * DEG2RAD; }
         public static double radToDeg(double r) { return r * RAD2DEG; }

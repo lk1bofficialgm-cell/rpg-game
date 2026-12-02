@@ -456,6 +456,13 @@ public static partial class THREE
         public Camera() { type = "Camera"; }
         public override bool isCamera { get { return true; } }
         protected override Object3D _new() { return new Camera(); }
+        public override Object3D copy(Object3D source, bool recursive = true)
+        {
+            base.copy(source, recursive);
+            var c = (Camera)source;
+            matrixWorldInverse.copy(c.matrixWorldInverse); projectionMatrix.copy(c.projectionMatrix); projectionMatrixInverse.copy(c.projectionMatrixInverse);
+            return this;
+        }
         public override Vector3 getWorldDirection(Vector3 target) { return base.getWorldDirection(target).negate(); }
         public override void updateMatrixWorld(bool force = false) { base.updateMatrixWorld(force); matrixWorldInverse.copy(matrixWorld).invert(); }
         public override void updateWorldMatrix(bool updateParents, bool updateChildren) { base.updateWorldMatrix(updateParents, updateChildren); matrixWorldInverse.copy(matrixWorld).invert(); }
@@ -469,6 +476,13 @@ public static partial class THREE
             type = "PerspectiveCamera"; this.fov = fov; this.aspect = aspect; this.near = near; this.far = far; updateProjectionMatrix();
         }
         protected override Object3D _new() { return new PerspectiveCamera(fov, aspect, near, far); }
+        public override Object3D copy(Object3D source, bool recursive = true)
+        {
+            base.copy(source, recursive);
+            var c = (PerspectiveCamera)source;
+            fov = c.fov; zoom = c.zoom; near = c.near; far = c.far; aspect = c.aspect;
+            return this;
+        }
         public void updateProjectionMatrix()
         {
             double top = near * SM.Tan(MathUtils.DEG2RAD * 0.5 * fov) / zoom, height = 2 * top, width = aspect * height, left = -0.5 * width;
