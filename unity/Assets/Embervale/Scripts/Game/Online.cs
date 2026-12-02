@@ -94,11 +94,13 @@ namespace Embervale
         public static async Task signUp(string name, string password)
         {
             var r = await call("signup", J.obj().set("name", name).set("password", password));
+            if (r["player"].isNull) throw new Exception($"Cannot read properties of {(r["player"].isUndefined ? "undefined" : "null")} (reading 'name')"); // PORT: what `r.player.name` does in JS when the reply has no player
             remember(r["token"].str, r["player"]["name"].str);
         }
         public static async Task signIn(string name, string password)
         {
             var r = await call("login", J.obj().set("name", name).set("password", password));
+            if (r["player"].isNull) throw new Exception($"Cannot read properties of {(r["player"].isUndefined ? "undefined" : "null")} (reading 'name')"); // PORT: what `r.player.name` does in JS when the reply has no player
             remember(r["token"].str, r["player"]["name"].str);
         }
         public static void signOut()

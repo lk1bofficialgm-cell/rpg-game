@@ -16,6 +16,7 @@ public static partial class THREE
     public const string NoColorSpace = "", SRGBColorSpace = "srgb", LinearSRGBColorSpace = "srgb-linear";
     public const int StaticDrawUsage = 35044, DynamicDrawUsage = 35048;
     public const int PCFShadowMap = 1, PCFSoftShadowMap = 2;
+    public const int NoToneMapping = 0, LinearToneMapping = 1, ReinhardToneMapping = 2, CineonToneMapping = 3, ACESFilmicToneMapping = 4;
 
     public class Object3D
     {
