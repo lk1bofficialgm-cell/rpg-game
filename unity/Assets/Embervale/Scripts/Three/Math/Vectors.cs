@@ -311,7 +311,7 @@ public static partial class THREE
             else { _w = qb._w; _x = qb._x; _y = qb._y; _z = qb._z; }
             if (cosHalfTheta >= 1.0) { _w = w; _x = x; _y = y; _z = z; return this; }
             double sqrSinHalfTheta = 1.0 - cosHalfTheta * cosHalfTheta;
-            if (sqrSinHalfTheta <= double.Epsilon)
+            if (sqrSinHalfTheta <= 2.220446049250313e-16 /* Number.EPSILON */)
             {
                 double s = 1 - t;
                 _w = s * w + t * _w; _x = s * x + t * _x; _y = s * y + t * _y; _z = s * z + t * _z;
@@ -338,7 +338,7 @@ public static partial class THREE
             if (w0 != w1 || x0 != x1 || y0 != y1 || z0 != z1)
             {
                 double s = 1 - t, cos = x0 * x1 + y0 * y1 + z0 * z1 + w0 * w1, dir = cos >= 0 ? 1 : -1, sqrSin = 1 - cos * cos;
-                if (sqrSin > double.Epsilon)
+                if (sqrSin > 2.220446049250313e-16 /* Number.EPSILON */)
                 {
                     double sin = SM.Sqrt(sqrSin), len = SM.Atan2(sin, cos * dir);
                     s = SM.Sin(s * len) / sin; t = SM.Sin(t * len) / sin;
