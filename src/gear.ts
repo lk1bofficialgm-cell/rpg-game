@@ -30,7 +30,7 @@ const SPEC: Record<WeaponKind | ShieldKind, { art: Art; len: number; depth: numb
  */
 export const GEAR_TUNE = {
   lift: 0.5, // how much of the paint glows by itself, same idea as the hero's `lift`
-  weapon: { twist: 0, tiltX: 0, tiltZ: 0, y: 0 },
+  weapon: { twist: -0.5, tiltX: 0, tiltZ: 0, y: 0 }, // a slight twist shows more of the flat to the high gameplay camera
   // the borrowed knight clips carry the shield with its face along the left socket's +Y and its top along `up` (measured in Idle, Walk, Run, Block, Slash, Roll)
   shield: { pos: [-0.03, 0.1, 0.04] as [number, number, number], up: [0.64, 0, -0.77] as [number, number, number], lean: 0, spin: 0 },
 };

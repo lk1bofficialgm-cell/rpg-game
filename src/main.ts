@@ -2506,7 +2506,7 @@ const TIPS = [
   'Hold Q (or the shield button) to block with your shield.',
   'Raise your shield right before a hit lands to PARRY: no damage, and the enemy staggers.',
   'Follow the golden beam of light to find your next goal.',
-  'Monsters drop gear. Open the menu (Esc) and tap an item marked ▲ to wear it.',
+  'Monsters drop gear. Open your bag and look for the green arrow: that item beats what you wear.',
   'Glowing monsters with gold health bars are elites: tougher, but they always drop loot.',
   'The Endless Depths near the village go down forever. Every floor is harder and richer.',
 ];
@@ -2546,33 +2546,30 @@ function showTitle() {
 const howEl = $('howto');
 function showHowTo() {
   howEl.hidden = false;
-  const k = (t: string) => `<kbd>${t}</kbd>`;
-  const controls = mobile
-    ? [['Move', 'Left stick'], ['Look around', 'Drag the screen'], ['Attack', '⚔ (3rd hit spins)'], ['Block', 'Hold ⛨'], ['Dodge', '⤳'], ['Fireball', '✹'], ['Potion', '♥'], ['Talk / open', 'E'], ['Menu', '☰']]
-    : [['Move', 'Click ground · W A S D'], ['Sprint', 'Shift'], ['Look around', 'Right-drag · Arrows'], ['Attack', 'Click enemy · J'], ['Skills', '2 Whirlwind · 3 War Cry · 4 Charge'], ['Block', 'Hold Q'], ['Dodge', 'Space'], ['Fireball', 'F'], ['Potion', 'R'], ['Talk / open', 'E'], ['Menu', 'Esc']];
+  // The same rows as the Settings tab, so the two lists can never disagree.
   howEl.innerHTML = `
-    <div class="howpanel win">
-      <div class="wtitle">How to Play<button id="howclose" class="wclose" aria-label="Close">✕</button></div>
+    <div class="howpanel win" role="dialog" aria-label="How to play">
+      <div class="wtitle"><span>How to play</span><button id="howclose" class="wclose" aria-label="Close">Close</button></div>
       <div class="howgrid">
         <section>
-          <h3>Your quest</h3>
+          <div class="label">Your quest</div>
           <ol class="steps">
             <li><b>Meet Elder Maren</b><span>She waits by the well in the village where you start.</span></li>
             <li><b>Grow stronger</b><span>Fight monsters in the fields to level up and earn gold.</span></li>
-            <li><b>Find 2 Ember Shards</b><span>One in the Mossy Crypt (west), one in the Ember Mines (east).</span></li>
-            <li><b>Break the Warden Seal</b><span>Climb the northern pass and defeat the Stone Warden.</span></li>
+            <li><b>Find 2 ember shards</b><span>One in the Mossy Crypt to the west, one in the Ember Mines to the east.</span></li>
+            <li><b>Break the Warden seal</b><span>Climb the northern pass and defeat the Stone Warden.</span></li>
           </ol>
-          <div class="note">Follow the <b class="gold">golden beam of light</b>. It always marks your next goal.</div>
+          <p class="note">Follow the beam of light. It always stands on your next goal.</p>
+          <div class="label">Staying alive</div>
+          <ul class="tips">
+            <li>Enemies flash red before they strike. Dodge through it or block.</li>
+            <li>Bram the blacksmith forges stronger swords.</li>
+            <li>${SECRET_TOTAL} secrets are hidden: cracked walls, rune stones, a fountain.</li>
+          </ul>
         </section>
         <section>
-          <h3>Controls</h3>
-          <div class="ctl">${controls.map(([a, b]) => `<div><span>${a}</span>${b.split(' · ').map(k).join(' ')}</div>`).join('')}</div>
-          <h3>Survival tips</h3>
-          <ul class="tips">
-            <li>Enemies <b>flash red</b> before they strike. Dodge through it or block.</li>
-            <li>Bram the blacksmith forges stronger swords.</li>
-            <li>${SECRET_TOTAL} secrets are hidden: cracked walls, rune stones, a fountain...</li>
-          </ul>
+          <div class="label">Controls</div>
+          ${controlsHTML()}
         </section>
       </div>
       <footer><button id="howok" class="primary">Got it</button></footer>
@@ -2582,10 +2579,12 @@ function showHowTo() {
   $('howok').onclick = close;
 }
 function controlsHTML() {
+  // Each row: what you press (key caps, or the glyph on the touch button), then what it does.
   const rows = mobile
-    ? [['Left stick', 'Move'], ['Drag screen', 'Camera'], ['⚔', 'Sword combo'], ['⛨ (hold)', 'Block'], ['⤳', 'Dodge dash'], ['✹', 'Fireball'], ['♥', 'Potion'], ['E', 'Talk, open, enter'], ['☰', 'Menu']]
-    : [['Click', 'Walk there, or attack the enemy you click (hold to keep going)'], ['WASD', 'Move'], ['Shift', 'Sprint'], ['J · Shift+click', 'Sword combo in place (3rd hit spins)'], ['2 · 3 · 4', 'Whirlwind · War Cry · Charge'], ['Hold Q', 'Block · tap just before a hit to parry'], ['Space', 'Dodge dash'], ['F', 'Fireball'], ['R', 'Potion'], ['E', 'Talk, open, enter'], ['Right-drag / arrows', 'Camera'], ['Esc', 'Menu'], ['M', 'Sound on/off']];
-  return `<div class="keys">${rows.map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div>`;
+    ? [['Left stick', 'Walk'], ['Drag the screen', 'Turn the camera'], [icon('attack'), 'Sword combo. The third hit spins.'], [`${icon('block')} hold`, 'Block. Raise it just before a hit to parry.'], [icon('roll'), 'Dodge'], [icon('fire'), 'Fireball'], [icon('potion'), 'Drink a potion'], [`${icon('whirl')} ${icon('cry')} ${icon('charge')}`, 'Whirlwind, war cry, charge'], [icon('talk'), 'Talk, open, enter'], [icon('bag'), 'Bag and gear'], [icon('menu'), 'Menu']]
+    : [['Click', 'Walk there, or attack the enemy you click. Hold to keep going.'], ['W A S D', 'Walk'], ['Shift', 'Sprint'], ['J', 'Sword combo in place. The third hit spins.'], ['2 3 4', 'Whirlwind, war cry, charge'], ['Q hold', 'Block. Tap just before a hit to parry.'], ['Space', 'Dodge'], ['F', 'Fireball'], ['R', 'Drink a potion'], ['E', 'Talk, open, enter'], ['I', 'Bag and gear'], ['Right-drag', 'Turn the camera'], ['Esc', 'Menu'], ['M', 'Sound on or off']];
+  const cap = (k: string) => k.split(' ').map((t) => t.startsWith('<') || mobile || t === 'hold' ? t : `<kbd>${t}</kbd>`).join(' ');
+  return `<dl class="keys">${rows.map(([k, v]) => `<div><dt>${cap(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 }
 function startGame(s: Record<string, unknown> | null) {
   audioStart();
@@ -2742,85 +2741,116 @@ function openMenu(tab = menuTab) {
   menuTab = tab;
   sfx.ui();
   renderMenu();
+  menuEl.querySelector<HTMLElement>('.panel')?.focus(); // so Tab starts inside the menu, not on the HUD behind it
 }
 function closeMenu() {
   menuEl.hidden = true;
   mode = 'play';
   sfx.ui();
 }
-const MENU_TITLES: Record<string, string> = { hero: 'Hero', journal: 'Journal', map: 'World Map', online: 'Online', settings: 'Settings' };
+const MENU_TITLES: Record<string, string> = { hero: 'Hero', journal: 'Journal', map: 'Map', online: 'Online', settings: 'Settings' };
 // ---------- Hero tab: stats, equipment, bag ----------
 let selItem: string | null = null;
 const pct = (v: number) => `${Math.round(v)}%`;
-function itemCard(it: Item, where: 'bag' | 'gear') {
+function itemCard(it: Item, where: 'bag' | 'gear' | 'sell') {
   const worn = gear[it.slot];
   const diff = where === 'bag' ? score(it) - score(worn) : 0;
-  const cmp = where === 'bag' && worn ? `<div class="cmp ${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲ Better' : '▼ Worse'} than your ${worn.name}</div>` : where === 'bag' ? '<div class="cmp up">▲ Empty slot</div>' : '';
+  const cmp = where === 'bag' && worn
+    ? `<div class="cmp ${diff >= 0 ? 'up' : 'down'}">${icon(diff >= 0 ? 'up' : 'down', 12)}<span>${diff >= 0 ? 'Better' : 'Worse'} than your ${worn.name}</span></div>`
+    : where === 'bag' ? `<div class="cmp up">${icon('up', 12)}<span>You wear nothing in this slot</span></div>` : where === 'gear' ? '<div class="cmp worn"><span>You are wearing this</span></div>' : '';
   // Every stat shows what changes versus what you wear now; stats you'd lose are crossed out.
   const delta = (k: Stat, v: number) => {
     if (where !== 'bag' || !worn) return '';
     const d = v - (worn.stats[k] ?? 0);
-    return `<em class="${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}">${d > 0 ? '+' + d : d < 0 ? '−' + -d : '='}</em>`;
+    return `<em class="${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}">${d > 0 ? '+' + d : d < 0 ? '−' + -d : 'same'}</em>`;
   };
   const lost = where === 'bag' && worn
-    ? (Object.entries(worn.stats) as Array<[Stat, number]>).filter(([k]) => it.stats[k] === undefined).map(([k, v]) => `<li class="lost">${STAT_TEXT[k](v)}</li>`).join('')
+    ? (Object.entries(worn.stats) as Array<[Stat, number]>).filter(([k]) => it.stats[k] === undefined).map(([k, v]) => `<li class="lost"><span>${STAT_TEXT[k](v)}</span><em class="down">lost</em></li>`).join('')
     : '';
-  const stats = (Object.entries(it.stats) as Array<[Stat, number]>).map(([k, v]) => `<li>${STAT_TEXT[k](v ?? 0)}${delta(k, v ?? 0)}</li>`).join('') + lost;
-  const power = it.power ? `<div class="power">✦ ${POWERS[it.power].text}</div>` : '';
+  const stats = (Object.entries(it.stats) as Array<[Stat, number]>).map(([k, v]) => `<li><span>${STAT_TEXT[k](v ?? 0)}</span>${delta(k, v ?? 0)}</li>`).join('') + lost;
+  const power = it.power ? `<div class="power"><span class="tag">Power</span><p>${POWERS[it.power].text}</p></div>` : '';
   const btns = where === 'bag'
-    ? `<button class="rbtn" id="it-equip">Equip</button><button class="rbtn danger" id="it-salvage">Salvage (+${salvageValue(it)}g)</button>`
-    : `<button class="rbtn" id="it-unequip">Take off</button>`;
-  return `<div class="icard r${it.rarity}"><div class="iname">${it.name}</div><div class="itype">${RARITY[it.rarity].name} ${SLOT_NAMES[it.slot]} · Item level ${it.ilvl}</div><ul>${stats}</ul>${power}${cmp}<div class="ibtns">${btns}</div></div>`;
+    ? `<button class="rbtn ${diff >= 0 ? 'primary' : ''}" id="it-equip">Equip</button><button class="rbtn danger" id="it-salvage">Salvage for ${salvageValue(it)} gold</button>`
+    : `<button class="rbtn" id="it-unequip"${bag.length >= BAG_MAX ? ' disabled title="Your bag is full"' : ''}>${bag.length >= BAG_MAX ? 'Bag full: cannot take off' : 'Take off'}</button>`;
+  // The item tag: glyph plate, name, a stamped rarity plate, then the stat ledger.
+  return `<div class="icard r${it.rarity}"><div class="ihead"><i class="iglyph">${SLOT_ICON[it.slot]}</i><div class="ititle"><div class="iname">${it.name}</div><div class="itype"><span class="tag rar">${RARITY[it.rarity].name}</span><span>${SLOT_NAMES[it.slot]} · level ${it.ilvl}</span></div></div></div><ul class="istats">${stats}</ul>${power}${cmp}<div class="ibtns">${btns}</div></div>`;
 }
 let heroView: 'bag' | 'stats' = 'bag';
 function renderHero(body: HTMLElement) {
   const need = xpNeed(P.lvl);
   const sel = bag.find((i) => i.id === selItem) ?? Object.values(gear).find((i) => i?.id === selItem) ?? null;
   const selWhere = sel && bag.includes(sel) ? 'bag' : 'gear';
-  const seg = `<div class="seg" role="tablist">
-      <button role="tab" aria-selected="${heroView === 'bag'}" data-hv="bag" class="${heroView === 'bag' ? 'on' : ''}">Bag &amp; gear</button>
+  const listScroll = body.querySelector<HTMLElement>('.baglist')?.scrollTop ?? 0;
+  const seg =`<div class="seg" role="tablist">
+      <button role="tab" aria-selected="${heroView === 'bag'}" data-hv="bag" class="${heroView === 'bag' ? 'on' : ''}">Bag and gear</button>
       <button role="tab" aria-selected="${heroView === 'stats'}" data-hv="stats" class="${heroView === 'stats' ? 'on' : ''}">Stats</button>
     </div>`;
   const treasures = `<div class="treasure">
-      <span title="Gold"><i class="ic coin"></i><b>${P.gold}</b></span>
-      <span title="Potions"><i class="ic flask"></i><b>${P.potions}</b></span>
-      <span title="Keys"><i class="ic key"></i><b>${P.keys}</b></span>
-      <span title="Ember Shards"><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards}/2</b></span>
-      <span class="lvl" title="Level">Lv <b>${P.lvl}</b></span>
+      <span><i class="ic coin"></i><b>${P.gold}</b> gold</span>
+      <span><i class="ic flask"></i><b>${P.potions}</b> ${P.potions === 1 ? 'potion' : 'potions'}</span>
+      <span><i class="ic key"></i><b>${P.keys}</b> ${P.keys === 1 ? 'key' : 'keys'}</span>
+      <span><i class="ic shard${shards ? '' : ' dim'}"></i><b>${shards}/2</b> ember shards</span>
     </div>`;
   if (heroView === 'stats') {
+    const row = (k: string, v: string | number, note = '') => `<div><dt>${k}</dt><dd>${v}${note ? `<small>${note}</small>` : ''}</dd></div>`;
     body.innerHTML = `${seg}
-    <div class="hero-top">
-      <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
-      <div class="grow"><div class="label">Experience</div><div class="meter xp"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${P.xp} / ${need} XP to next level${depthBest ? ` · Deepest floor: ${depthBest}` : ''}</small></div>
-    </div>
-    <div class="statgrid">
-      <div><span>Health</span><b>${Math.ceil(P.hp)} / ${P.maxHp}</b></div>
-      <div><span>Magic</span><b>${Math.floor(P.mp)} / ${P.maxMp}</b></div>
-      <div><span>Attack</span><b>${atk()}</b></div>
-      <div><span>Armor</span><b>${G.armor} <small>(-${pct(armorCut() * 100)} dmg)</small></b></div>
-      <div><span>Critical</span><b>${pct(critChance() * 100)} · ×${critMult().toFixed(2)}</b></div>
-      <div><span>Attack speed</span><b>+${G.atkSpeed}%</b></div>
-      <div><span>Move speed</span><b>+${G.move}%</b></div>
-      <div><span>Better loot</span><b>+${G.find}%</b></div>
-    </div>${treasures}`;
+    <div class="statwrap">
+      <div class="hero-top">
+        <div class="ring"><span>Level</span><b>${P.lvl}</b></div>
+        <div class="grow"><div class="label">Experience <b class="count">${P.xp} / ${need}</b></div><div class="meter xp" style="--cuts:20"><i style="width:${(P.xp / need) * 100}%"></i></div><small>${need - P.xp} XP to level ${P.lvl + 1}${depthBest ? ` · deepest floor ${depthBest}` : ''}</small></div>
+      </div>
+      <div class="label">Strength</div>
+      <dl class="statgrid">
+        ${row('Health', `${Math.ceil(P.hp)} / ${P.maxHp}`)}
+        ${row('Magic', `${Math.floor(P.mp)} / ${P.maxMp}`)}
+        ${row('Attack', atk())}
+        ${row('Armor', G.armor, `blocks ${pct(armorCut() * 100)}`)}
+        ${row('Critical chance', pct(critChance() * 100))}
+        ${row('Critical damage', `×${critMult().toFixed(2)}`)}
+        ${row('Attack speed', `+${G.atkSpeed}%`)}
+        ${row('Move speed', `+${G.move}%`)}
+        ${row('Better loot', `+${G.find}%`)}
+      </dl>
+      <div class="label">Carrying</div>
+      ${treasures}
+    </div>`;
   } else {
     const upCount = bag.filter((i) => score(i) > score(gear[i.slot])).length;
-    body.innerHTML = `${seg}${treasures}
-    <div class="label">Wearing</div>
-    <div class="gear">${SLOTS.map((sl) => {
-      const it = gear[sl];
-      return `<button class="gslot ${it ? `r${it.rarity}` : 'empty'} ${it && it.id === selItem ? 'sel' : ''}" data-gear="${sl}" aria-label="${SLOT_NAMES[sl]}: ${it ? it.name : 'empty'}"><i>${SLOT_ICON[sl]}</i><span>${it ? it.name : SLOT_NAMES[sl]}</span></button>`;
-    }).join('')}</div>
-    <div class="label">Bag <b class="count">${bag.length} / ${BAG_MAX}</b>${upCount ? ` <b class="ups">▲ ${upCount} upgrade${upCount > 1 ? 's' : ''}</b>` : ''} ${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage Common &amp; Magic</button>' : ''}</div>
-    <div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
-      const it = bag[k];
-      if (!it) return '<div class="bcell empty" aria-hidden="true"></div>';
-      const better = score(it) > score(gear[it.slot]);
-      return `<button class="bcell r${it.rarity} ${it.id === selItem ? 'sel' : ''}" data-bag="${it.id}" aria-label="${it.name}${better ? ', upgrade' : ''}"><i>${SLOT_ICON[it.slot]}</i>${better ? '<b class="up">▲</b>' : ''}</button>`;
-    }).join('')}</div>
-    <div id="itemview" class="${sel ? 'open' : ''}">${sel ? `<button class="ivclose" id="iv-close" aria-label="Close item">✕</button>${itemCard(sel, selWhere)}` : '<p class="hint">Tap an item to see it. ▲ beats what you wear. ◇ Magic · ◆ Rare · ✦ Legendary</p>'}</div>`;
+    const full = bag.length >= BAG_MAX;
+    // What an item is worth to you, as one number against what you wear in that slot.
+    const mark = (it: Item) => {
+      const d = Math.round(score(it) - score(gear[it.slot]));
+      return d > 0 ? `<em class="up">${icon('up', 12)}${d}</em>` : d < 0 ? `<em class="down">${icon('down', 12)}${-d}</em>` : '<em class="same">same</em>';
+    };
+    const hint = bag.length ? 'Pick an item to read it. A green arrow means it beats what you wear.'
+      : Object.keys(gear).length ? 'Your bag is empty. Pick a worn piece to read it. Monsters and chests drop more.'
+      : 'Nothing here yet. Monsters and chests drop gear: walk over it to pick it up.';
+    body.innerHTML = `${seg}
+    <div class="bagwrap">
+      <section class="wear">
+        <div class="label">Wearing</div>
+        <div class="gear">${SLOTS.map((sl) => {
+          const it = gear[sl];
+          return `<button class="gslot ${it ? `r${it.rarity}` : 'empty'} ${it && it.id === selItem ? 'sel' : ''}" data-gear="${sl}" ${it ? '' : 'tabindex="-1"'} aria-label="${SLOT_NAMES[sl]}: ${it ? it.name : 'empty'}"><i>${SLOT_ICON[sl]}</i><small>${SLOT_NAMES[sl]}</small><span>${it ? it.name : 'Empty'}</span></button>`;
+        }).join('')}</div>
+        ${treasures}
+      </section>
+      <section class="bagcol ${full ? 'full' : ''}">
+        <div class="label">Bag <b class="count">${bag.length} / ${BAG_MAX}</b></div>
+        <div class="meter bagfill" style="--cuts:${BAG_MAX}"><i style="width:${(bag.length / BAG_MAX) * 100}%"></i></div>
+        ${upCount || bag.some((i) => i.rarity <= 1) ? `<div class="bagtools">${upCount ? `<b class="ups">${icon('up', 12)}${upCount} better than what you wear</b>` : '<span></span>'}${bag.some((i) => i.rarity <= 1) ? '<button class="mini" id="salv-all">Salvage common and magic</button>' : ''}</div>` : ''}
+        <div class="baglist">${bag.map((it) => {
+          const better = score(it) > score(gear[it.slot]);
+          return `<button class="brow r${it.rarity} ${it.id === selItem ? 'sel' : ''}" data-bag="${it.id}" aria-label="${it.name}${better ? ', better than what you wear' : ''}"><i>${SLOT_ICON[it.slot]}</i><span>${it.name}</span>${mark(it)}</button>`;
+        }).join('')}</div>
+        ${full ? '<p class="hint warn">Your bag is full. Salvage or sell something before you pick up more.</p>' : ''}
+        ${sel ? '' : `<p class="hint pick">${hint}</p>`}
+      </section>
+      <div id="itemview" class="${sel ? 'open' : ''}">${sel ? `<button class="ivclose" id="iv-close" aria-label="Close item"></button>${itemCard(sel, selWhere)}` : `<div class="ivempty"><p>${hint}</p><div class="rarkey"><span class="tag rar r0">Common</span><span class="tag rar r1">Magic</span><span class="tag rar r2">Rare</span><span class="tag rar r3">Legendary</span></div></div>`}</div>
+    </div>`;
   }
+  const list = body.querySelector<HTMLElement>('.baglist');
+  if (list) list.scrollTop = listScroll; // the list is rebuilt on every pick: keep its place
   body.querySelectorAll<HTMLElement>('[data-hv]').forEach((b) => { b.onclick = () => { heroView = b.dataset.hv as 'bag' | 'stats'; sfx.ui(); renderMenu(); }; });
   body.querySelectorAll<HTMLElement>('[data-bag]').forEach((b) => { b.onclick = () => { selItem = selItem === b.dataset.bag ? null : b.dataset.bag!; sfx.ui(); renderMenu(); }; });
   body.querySelectorAll<HTMLElement>('[data-gear]').forEach((b) => { b.onclick = () => { const it = gear[b.dataset.gear as Slot]; if (it) { selItem = selItem === it.id ? null : it.id; sfx.ui(); renderMenu(); } }; });
@@ -3008,6 +3038,7 @@ function openShop(id: string) {
   shopEl.hidden = false;
   sfx.ui();
   renderShop();
+  shopEl.querySelector<HTMLElement>('.panel')?.focus();
 }
 function closeShop() {
   shopEl.hidden = true;
@@ -3023,44 +3054,51 @@ function renderShop() {
   const sel = shopTab === 'buy' ? wares.find((w) => w.id === shopSel) : sellable.find((i) => i.id === shopSel);
   const left = S.restock ? Math.max(0, RESTOCK - (playTime - (shopStock.get(shopId)?.at ?? playTime))) : 0;
   const detail = (() => {
-    if (!sel) return `<p class="hint">${shopTab === 'buy' ? 'Tap something on the shelf to look at it.' : 'Tap an item in your bag to sell it.'}</p>`;
+    if (!sel) return `<div class="ivempty"><p>${shopTab === 'buy' ? 'Pick something on the shelf to read it and see the price.' : bag.length ? 'Pick an item from your bag to see what it sells for.' : 'Your bag is empty, so there is nothing to sell.'}</p></div>`;
     if (shopTab === 'sell') {
       const it = sel as Item;
-      return `${itemCard(it, 'gear').replace(/<div class="ibtns">[\s\S]*<\/div><\/div>$/, '</div>')}<div class="ibtns"><button class="rbtn primary" id="sh-sell">Sell for ${sellPrice(it)}g</button></div>`;
+      return `${itemCard(it, 'sell').replace(/<div class="ibtns">[\s\S]*<\/div><\/div>$/, '</div>')}<div class="ibtns"><button class="rbtn primary" id="sh-sell">Sell for ${sellPrice(it)} gold</button></div>`;
     }
     const w = sel as Ware;
-    const card = w.item ? itemCard(w.item, 'bag').replace(/<div class="ibtns">[\s\S]*<\/div><\/div>$/, '</div>') : `<div class="icard r${w.rarity ?? 0}"><div class="iname">${w.icon} ${w.name}</div><p>${w.desc}</p></div>`;
+    const card = w.item ? itemCard(w.item, 'bag').replace(/<div class="ibtns">[\s\S]*<\/div><\/div>$/, '</div>') : `<div class="icard r${w.rarity ?? 0}"><div class="ihead"><i class="iglyph">${w.icon}</i><div class="ititle"><div class="iname">${w.name}</div></div></div><p class="idesc">${w.desc}</p></div>`;
     const can = P.gold >= w.price;
-    return `${card}<div class="ibtns"><button class="rbtn primary" id="sh-buy" ${can ? '' : 'disabled'}>${can ? `Buy for ${w.price}g` : `Need ${w.price - P.gold} more gold`}</button></div>`;
+    const room = !w.item && !w.id.startsWith('gamble-') || bag.length < BAG_MAX;
+    return `${card}<div class="ibtns"><button class="rbtn primary" id="sh-buy" ${can ? '' : 'disabled'}>${can ? `Buy for ${w.price} gold` : `You need ${w.price - P.gold} more gold`}</button></div>${can && !room ? '<p class="hint warn">Your bag is full. Sell or salvage something first.</p>' : ''}`;
   })();
+  const coin = '<i class="ic coin"></i>';
+  const shelfScroll = shopEl.querySelector<HTMLElement>('.shop-left')?.scrollTop ?? 0;
+  const fkey = focusKey(shopEl);
+  queueMicrotask(() => refocus(shopEl, fkey));
   shopEl.innerHTML = `
-    <div class="panel win" role="dialog" aria-label="${S.name}">
-      <div class="wtitle"><span>${S.name}</span><button class="wclose" id="sh-close" aria-label="Close shop">✕</button></div>
-      <div class="shop-head">
-        <div class="keeper"><b>${S.keeper}</b><p>“${shopMsg}”</p></div>
-        <div class="wallet"><i class="ic coin"></i><b>${P.gold}</b></div>
-      </div>
-      ${S.sells ? `<nav class="tabs"><button data-st="buy" class="${shopTab === 'buy' ? 'on' : ''}">Buy</button><button data-st="sell" class="${shopTab === 'sell' ? 'on' : ''}">Sell <small>${bag.length}</small></button></nav>` : ''}
+    <div class="panel win" role="dialog" aria-label="${S.name}" tabindex="-1">
+      <div class="wtitle"><span>${S.name}</span><span class="wallet" title="Your gold">${coin}<b>${P.gold}</b></span><button class="wclose" id="sh-close" aria-label="Leave shop">Close</button></div>
       <div class="shop-body">
-        ${shopTab === 'buy' ? `
-          <div class="shelf">${wares.map((w) => `
-            <button class="ware ${w.rarity !== undefined ? `r${w.rarity}` : ''} ${w.id === shopSel ? 'sel' : ''} ${P.gold < w.price ? 'poor' : ''}" data-w="${w.id}">
-              <i>${w.icon}</i><span class="wn">${w.name}</span><span class="wp"><i class="ic coin"></i>${w.price}</span>
-            </button>`).join('')}
-            ${wares.length === 0 ? '<p class="hint">Sold out! New stock soon.</p>' : ''}
-          </div>
-          ${S.restock ? `<p class="hint restock">New stock in ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}</p>` : ''}`
-        : `
-          <div class="baggrid">${Array.from({ length: BAG_MAX }, (_, k) => {
-            const it = sellable[k];
-            if (!it) return '<div class="bcell empty"></div>';
-            return `<button class="bcell r${it.rarity} ${it.id === shopSel ? 'sel' : ''}" data-s="${it.id}" title="${it.name}"><i>${SLOT_ICON[it.slot]}</i></button>`;
-          }).join('')}</div>
-          ${bag.some((i) => i.rarity <= 1) ? `<button class="mini" id="sh-junk">Sell all Common & Magic (+${bag.filter((i) => i.rarity <= 1).reduce((s, i) => s + sellPrice(i), 0)}g)</button>` : ''}`}
+        <div class="shop-left">
+          <div class="shop-head"><span class="tag">${S.keeper}</span><p>${shopMsg}</p></div>
+          ${S.sells ? `<nav class="tabs"><button data-st="buy" class="${shopTab === 'buy' ? 'on' : ''}">Buy</button><button data-st="sell" class="${shopTab === 'sell' ? 'on' : ''}">Sell <small>${bag.length}</small></button></nav>` : ''}
+          ${shopTab === 'buy' ? `
+            <div class="shelf">${wares.map((w) => `
+              <button class="ware ${w.rarity !== undefined ? `r${w.rarity}` : ''} ${w.id === shopSel ? 'sel' : ''} ${P.gold < w.price ? 'poor' : ''}" data-w="${w.id}" aria-label="${w.name}, ${w.price} gold${P.gold < w.price ? ', you cannot afford it' : ''}">
+                <i>${w.icon}</i><span class="wn">${w.name}</span><span class="wp">${coin}${w.price}</span>
+              </button>`).join('')}
+              ${wares.length === 0 ? '<p class="hint">Sold out. Come back when the shelf is restocked.</p>' : ''}
+            </div>
+            ${S.restock ? `<p class="hint restock">New stock in ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}</p>` : ''}`
+          : `
+            <div class="shelf">${sellable.map((it) => `
+              <button class="ware r${it.rarity} ${it.id === shopSel ? 'sel' : ''}" data-s="${it.id}" aria-label="${it.name}, sells for ${sellPrice(it)} gold">
+                <i>${SLOT_ICON[it.slot]}</i><span class="wn">${it.name}</span><span class="wp">${coin}${sellPrice(it)}</span>
+              </button>`).join('')}
+              ${sellable.length === 0 ? '<p class="hint">Your bag is empty. Bring gear you do not need and it turns into gold here.</p>' : ''}
+            </div>
+            ${bag.some((i) => i.rarity <= 1) ? `<button class="mini" id="sh-junk">Sell all common and magic for ${bag.filter((i) => i.rarity <= 1).reduce((s, i) => s + sellPrice(i), 0)} gold</button>` : ''}`}
+        </div>
         <div class="shop-detail">${detail}</div>
       </div>
-      <footer><span class="hint">${shopMsg && shopTab === 'buy' ? '' : ''}Potions ${P.potions} · Keys ${P.keys} · Bag ${bag.length}/${BAG_MAX}</span><button class="rbtn" id="sh-done">Leave</button></footer>
+      <footer><span class="hint">${P.potions} ${P.potions === 1 ? 'potion' : 'potions'} · ${P.keys} ${P.keys === 1 ? 'key' : 'keys'} · bag ${bag.length} / ${BAG_MAX}</span><button class="rbtn" id="sh-done">Leave</button></footer>
     </div>`;
+  const shelf = shopEl.querySelector<HTMLElement>('.shop-left');
+  if (shelf) shelf.scrollTop = shelfScroll; // rebuilt on every pick: keep its place
   $('sh-close').onclick = closeShop;
   $('sh-done').onclick = closeShop;
   shopEl.querySelectorAll<HTMLElement>('[data-st]').forEach((b) => { b.onclick = () => { shopTab = b.dataset.st as 'buy' | 'sell'; shopSel = ''; sfx.ui(); renderShop(); }; });
@@ -3106,46 +3144,84 @@ function renderShop() {
   };
 }
 
+/** Menus are rebuilt from templates on every click. These two put keyboard focus back on the same control afterwards. */
+function focusKey(root: HTMLElement) {
+  const a = document.activeElement as HTMLElement | null;
+  if (!a || !root.contains(a)) return '';
+  if (a.id) return `#${a.id}`;
+  for (const k of ['bag', 'gear', 'hv', 'w', 's', 'st']) if (a.dataset[k]) return `[data-${k}="${a.dataset[k]}"]`;
+  return '?';
+}
+function refocus(root: HTMLElement, key: string) {
+  if (key) (root.querySelector<HTMLElement>(key === '?' ? '.sel' : key) ?? root.querySelector<HTMLElement>('.sel, .ibtns button'))?.focus();
+}
 function renderMenu() {
-  $('menutitle').textContent = menuTab === 'map' && dungeon ? dungeon.def.name : MENU_TITLES[menuTab];
-  document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === menuTab));
+  $('menutitle').textContent = MENU_TITLES[menuTab];
+  document.querySelectorAll<HTMLButtonElement>('#menu .tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === menuTab); b.setAttribute('aria-selected', String(b.dataset.tab === menuTab)); });
   const body = $('menubody');
+  body.dataset.tab = menuTab;
+  const fkey = focusKey(body);
+  queueMicrotask(() => refocus(body, fkey));
   if (menuTab === 'hero') {
     renderHero(body);
   } else if (menuTab === 'journal') {
     const lore = loreStones.filter((l) => flags.has(`secret:lore:${l.i}`));
     const cracks = [...flags].filter((f) => f.startsWith('secret:crack')).length;
     const totalCracks = dungeons.reduce((n, d) => n + d.cracks.length, 0);
+    const places = ['secret:fountain', 'secret:boulder'].filter((f) => flags.has(f)).length;
     body.innerHTML = `
-      <div class="label">Current quest</div>
-      <div class="quest-now">${QUESTS[stage].text()}</div>
-      <ol class="quest-log">${QUEST_TITLES.map((t, i) => `<li class="${i < stage ? 'done' : i === stage ? 'now' : 'later'}">${i <= stage ? t : '???'}</li>`).join('')}</ol>
-      <div class="label">Secrets <b class="count">${secretCount()} / ${SECRET_TOTAL}</b></div>
-      <div class="meter secret"><i style="width:${(secretCount() / SECRET_TOTAL) * 100}%"></i></div>
-      <ul class="secret-list">
-        <li><span>Rune stones read</span><b>${lore.length} / ${LORE.length}</b></li>
-        <li><span>Secret rooms found</span><b>${cracks} / ${totalCracks}</b></li>
-        <li><span>Hidden places</span><b>${['secret:fountain', 'secret:boulder'].filter((f) => flags.has(f)).length} / 2</b></li>
-      </ul>
-      ${lore.length ? `<div class="label">Lore</div>${lore.map((l) => `<blockquote>${l.text}</blockquote>`).join('')}` : ''}`;
+    <div class="cols">
+      <section>
+        <div class="label">Quest</div>
+        <div class="quest-now"><span class="tag">Now</span><p>${QUESTS[stage].text()}</p></div>
+        <ol class="quest-log">${QUEST_TITLES.map((t, i) => `<li class="${i < stage ? 'done' : i === stage ? 'now' : 'later'}">${i < stage ? icon('check', 12) : i === stage ? icon('right', 12) : '<i></i>'}<span>${i <= stage ? t : 'Not yet known'}</span></li>`).join('')}</ol>
+      </section>
+      <section>
+        <div class="label">Secrets <b class="count">${secretCount()} / ${SECRET_TOTAL}</b></div>
+        <div class="meter secret" style="--cuts:${SECRET_TOTAL}"><i style="width:${(secretCount() / SECRET_TOTAL) * 100}%"></i></div>
+        <dl class="statgrid one">
+          <div><dt>Rune stones read</dt><dd>${lore.length} / ${LORE.length}</dd></div>
+          <div><dt>Secret rooms found</dt><dd>${cracks} / ${totalCracks}</dd></div>
+          <div><dt>Hidden places</dt><dd>${places} / 2</dd></div>
+        </dl>
+        <div class="label">Rune stones</div>
+        ${lore.length ? lore.map((l) => `<blockquote>${l.text}</blockquote>`).join('') : '<p class="hint">None read yet. Rune stones stand away from the roads. Walk up to one and read it.</p>'}
+      </section>
+    </div>`;
   } else if (menuTab === 'online') {
     renderOnlineTab(body);
   } else if (menuTab === 'map') {
-    body.innerHTML = `<div class="mapwrap"><canvas id="bigmap" width="440" height="440"></canvas></div>
-      <div class="legend">${dungeon
-        ? `<span><i style="background:#fff"></i>You</span><span><i style="background:#ffd23f"></i>Goal</span><span><i style="background:#ffd23f;border-radius:0"></i>Key</span><span><i style="background:#9a6a3a;border-radius:0"></i>Locked door</span><span><i style="background:#8a4a4a;border-radius:0"></i>Spikes</span><span><i style="background:#7fe3ff"></i>Exit</span>`
-        : `<span><i style="background:#fff"></i>You</span><span><i style="background:#ffd23f"></i>Quest</span><span><i style="background:#ffe14a;border-radius:0"></i>People</span><span><i style="background:#c28a3a;border-radius:0"></i>Chest</span><span><i style="background:#1a1a1a;border:1px solid #aaa"></i>Cave</span><span><i style="background:#7fe3ff"></i>Rune stone</span>`}</div>
-      <div class="maptitle">${dungeon ? dungeon.def.name : 'The Valley of Embervale'}</div>`;
+    // Legend pips use the colours drawMap paints with; the same filter as the map is applied to both in CSS.
+    const pip = (c: string, t: string, cls = '') => `<span><i class="${cls}" style="background:${c}"></i>${t}</span>`;
+    body.innerHTML = `<div class="mapwrap"><canvas id="bigmap" width="440" height="440"></canvas>
+      <div class="mapside">
+        <div class="maptitle">${dungeon ? dungeon.def.name : 'The Valley of Embervale'}</div>
+        <div class="label">Marks</div>
+        <div class="legend">${dungeon
+          ? pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#ffd23f', 'Key') + pip('#9a6a3a', 'Locked door') + pip('#8a4a4a', 'Spikes') + pip('#ff4a3a', 'Monster') + pip('#7fe3ff', 'Way out')
+          : pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#ffe14a', 'People') + pip('#ff4a3a', 'Monster') + pip('#c28a3a', 'Chest') + pip('#111', 'Cave', 'box') + pip('#7fe3ff', 'Rune stone you have read')}</div>
+        <p class="hint">${dungeon ? 'You only see the rooms you have walked through.' : 'The ring marks where your quest goes next.'}</p>
+      </div></div>`;
     const c = $('bigmap') as HTMLCanvasElement;
     drawMap(c.getContext('2d')!, c.width);
   } else {
     body.innerHTML = `
-      <div class="setting"><span>Music and sound</span><button id="s-sound" class="toggle ${isMuted() ? '' : 'on'}">${isMuted() ? 'Off' : 'On'}</button></div>
-      <div class="setting"><span>Camera speed</span><input id="s-cam" type="range" min="0.4" max="2" step="0.1" value="${camSens}"></div>
-      <div class="setting"><span>Graphics</span><select id="s-gfx">${[['auto', `Auto (now ${['Lowest', 'Low', 'Medium', 'High'][gfx]})`], ['3', 'High'], ['2', 'Medium'], ['1', 'Low'], ['0', 'Lowest']].map(([v, l]) => `<option value="${v}" ${gfxPick === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="label">Controls</div>
-      ${controlsHTML()}
-      <div class="setting-btns"><button id="s-how" class="rbtn">How to play</button><button id="s-save" class="rbtn">Save game</button><button id="s-quit" class="rbtn danger">Quit to title</button></div>`;
+    <div class="cols">
+      <section>
+        <div class="label">Game</div>
+        <div class="setting"><span>Music and sound</span><button id="s-sound" class="toggle ${isMuted() ? '' : 'on'}" role="switch" aria-checked="${!isMuted()}">${isMuted() ? 'Off' : 'On'}</button></div>
+        <div class="setting"><label for="s-cam">Camera speed</label><input id="s-cam" type="range" min="0.4" max="2" step="0.1" value="${camSens}"></div>
+        <div class="setting"><label for="s-gfx">Graphics</label><span class="pick"><select id="s-gfx">${[['auto', `Auto (now ${['lowest', 'low', 'medium', 'high'][gfx]})`], ['3', 'High'], ['2', 'Medium'], ['1', 'Low'], ['0', 'Lowest']].map(([v, l]) => `<option value="${v}" ${gfxPick === v ? 'selected' : ''}>${l}</option>`).join('')}</select></span></div>
+        <p class="hint">Lower graphics if the game stutters on your device.</p>
+        <div class="label">Save</div>
+        <p class="hint">The game saves by itself as you play${online.signedIn ? `, and to the cloud as ${online.name}` : ''}.</p>
+        <div class="setting-btns"><button id="s-save" class="rbtn">Save now</button><button id="s-how" class="rbtn">How to play</button><button id="s-quit" class="rbtn danger">Save and quit to title</button></div>
+      </section>
+      <section>
+        <div class="label">Controls</div>
+        ${controlsHTML()}
+      </section>
+    </div>`;
     $('s-sound').onclick = () => { toggleMute(); renderMenu(); };
     ($('s-cam') as HTMLInputElement).oninput = (e) => { camSens = Number((e.target as HTMLInputElement).value); };
     ($('s-gfx') as HTMLSelectElement).onchange = (e) => {
@@ -3155,7 +3231,7 @@ function renderMenu() {
       applyGfx();
     };
     $('s-how').onclick = () => showHowTo();
-    $('s-save').onclick = () => { save(); toast('Game saved'); ($('s-save') as HTMLButtonElement).textContent = 'Saved!'; };
+    $('s-save').onclick = () => { save(); toast('Game saved'); ($('s-save') as HTMLButtonElement).textContent = 'Saved'; };
     $('s-quit').onclick = () => { save(); location.reload(); };
   }
 }
@@ -3175,7 +3251,11 @@ function showDeath() {
   mode = 'dead';
   screen.hidden = false;
   screen.className = 'dead';
-  screen.innerHTML = `<div class="card win"><div class="kicker">Defeated</div><h1>YOU FELL</h1><div class="sub">The valley still needs you.</div><div class="btns"><button id="b-rise" class="primary">Rise Again</button></div><div class="note">You wake in the village and drop some gold.</div></div>`;
+  const toll = Math.floor(P.gold * 0.25);
+  screen.innerHTML = `<div class="card"><div class="kicker tag">Defeated</div><h1>You fell</h1>
+    <div class="sub">${toll ? `You will wake in the village. ${toll} of your ${P.gold} gold stays where you fell.` : 'You will wake in the village. You had no gold to lose.'}</div>
+    <div class="btns"><button id="b-rise" class="primary">Wake in the village</button></div>
+    <div class="note">Your level, gear and quest are safe.</div></div>`;
   $('b-rise').onclick = () => {
     const lost = Math.floor(P.gold * 0.25);
     P.gold -= lost;
@@ -3200,10 +3280,11 @@ function victory() {
   setTimeout(() => {
     screen.hidden = false;
     screen.className = 'victory';
-    screen.innerHTML = `<div class="card win"><div class="kicker">Victory</div><h1>THE VALLEY IS SAVED</h1>
-      <div class="stats"><div><b>${P.lvl}</b>Level</div><div><b>${kills}</b>Monsters</div><div><b>${mins}m</b>Time</div><div><b>${chests.filter((c) => c.opened).length}/${chests.length}</b>Chests</div></div>
+    screen.innerHTML = `<div class="card"><div class="kicker tag">Victory</div><h1>The valley is saved</h1>
       <div class="sub">The Stone Warden sleeps again. You earned 300 gold and 500 XP.</div>
-      <div class="btns"><button id="b-keep" class="primary">Keep Exploring</button></div></div>`;
+      <div class="stats"><div><b>${P.lvl}</b>Level</div><div><b>${kills}</b>Monsters slain</div><div><b>${mins}m</b>Time played</div><div><b>${chests.filter((c) => c.opened).length}/${chests.length}</b>Chests opened</div></div>
+      <div class="btns"><button id="b-keep" class="primary">Keep exploring</button></div>
+      <div class="note">${SECRET_TOTAL - secretCount() > 0 ? `The Endless Depths and ${SECRET_TOTAL - secretCount()} hidden secrets are still out there.` : 'The Endless Depths go down forever. See how far you get.'}</div></div>`;
     $('b-keep').onclick = () => { screen.hidden = true; mode = 'play'; save(); };
   }, 1200);
 }
@@ -3303,7 +3384,13 @@ function updateClickControl() {
 // Top-down action-RPG camera: high and angled. Wheel zooms, right-drag still turns it.
 let camYaw = 0, camPitch = 0.7, camDist = 11.5, camSens = 1; // lower and closer: the hero and the world fill the screen
 addEventListener('keydown', (e) => {
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+  // Typing in a text box (player name, party code) or moving a slider is not a game command.
+  const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+  if (field && e.code !== 'Escape') return;
+  // Tab opens the journal while you play; inside a menu it moves keyboard focus like anywhere else.
+  const menuTabKey = e.code === 'Tab' && mode !== 'play' && mode !== 'intro';
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && !menuTabKey) e.preventDefault();
+  if (menuTabKey) return;
   keys.add(e.code);
   if (e.repeat) return;
   audioStart();
@@ -3878,29 +3965,57 @@ function renderPartyHud() {
 /** Menu tab: account and party. */
 function renderOnlineTab(body: HTMLElement) {
   if (!online.signedIn) {
-    body.innerHTML = `<p class="hint">Sign in to save to the cloud, see other players and team up. You can do it from the title screen.</p>`;
+    body.innerHTML = `
+    <div class="cols">
+      <section>
+        <div class="label">Account</div>
+        <div class="offline"><span class="tag dim">Offline</span><p>You are playing on this device only.</p></div>
+        <p class="hint">To sign in, open Settings, choose Save and quit to title, then choose Play online. Your game is saved first.</p>
+      </section>
+      <section>
+        <div class="label">What you get</div>
+        <ul class="tips"><li>Your save follows you to any phone or computer.</li><li>You see other players in the valley.</li><li>A party fights the same boss together.</li></ul>
+      </section>
+    </div>`;
     return;
   }
   const p = online.party;
+  const where = (z: string) => !z ? 'In a menu' : z === 'world' ? 'In the valley' : (DUNGEONS.find((d) => `dungeon:${d.id}` === z)?.name ?? z.replace('dungeon:', ''));
   body.innerHTML = `
-    <div class="setting"><span>Signed in as <b>${online.name}</b></span><button id="o-out" class="rbtn">Sign out</button></div>
-    <div class="label">Party</div>
-    ${p ? `
-      <p>Party code <b class="pcode">${p.code}</b>. Give it to friends so they can join. Everyone in the party hits the same boss in <b>${DUNGEONS.find((d) => d.id === p.dungeon)?.name ?? p.dungeon}</b>.</p>
-      <ul class="plist">${p.members.map((m) => `<li><span class="dot ${m.online ? 'on' : ''}"></span>${m.name}${m.isBot ? ' (bot)' : ''} · ${m.hp}/${m.maxHp} HP · ${m.zone ? m.zone.replace('dungeon:', '').replace('world', 'Overworld') : 'menu'}</li>`).join('')}</ul>
-      ${p.log.length ? `<div class="plog">${p.log.map((l) => `<div>${l}</div>`).join('')}</div>` : ''}
-      <div class="setting-btns"><button id="o-leave" class="rbtn danger">Leave party</button></div>`
-    : `
-      <p class="hint">Make a party for the Mossy Crypt, or join one with a code.</p>
-      <div class="setting-btns"><button id="o-make" class="rbtn primary">Make a party</button></div>
-      <div class="setting"><input id="o-code" class="tin" placeholder="Party code" maxlength="8" autocapitalize="characters"><button id="o-join" class="rbtn">Join</button></div>`}
-    <p class="hint" id="o-msg">${online.error}</p>`;
-  const msg = (t: string) => { const el = document.getElementById('o-msg'); if (el) el.textContent = t; };
+    <div class="cols">
+      <section>
+        <div class="label">Account</div>
+        <div class="setting"><span>Signed in as <b>${online.name}</b></span><button id="o-out" class="rbtn">Sign out</button></div>
+        <p class="hint">Your game saves to the cloud while you are signed in.</p>
+        ${p ? '' : `
+        <div class="label">Join a party</div>
+        <div class="setting"><input id="o-code" class="tin" placeholder="Party code" aria-label="Party code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="o-join" class="rbtn">Join</button></div>
+        <p class="hint">Ask a friend for their party code and type it here.</p>
+        <div class="label">Or start one</div>
+        <p class="hint">A party fights the boss of the Mossy Crypt together. You get a code to share.</p>
+        <div class="setting-btns"><button id="o-make" class="rbtn primary">Start a party</button></div>`}
+        <p class="formmsg" id="o-msg" role="status">${online.error}</p>
+      </section>
+      ${p ? `
+      <section>
+        <div class="label">Your party <b class="count">${p.members.length}</b></div>
+        <div class="pcodebox"><span class="tag">Code</span><b class="pcode">${p.code}</b><p>Give this code to friends. Everyone in the party hits the same boss in ${DUNGEONS.find((d) => d.id === p.dungeon)?.name ?? p.dungeon}.</p></div>
+        <ul class="plist">${p.members.map((m) => `<li class="${m.online ? '' : 'off'}"><b>${m.name}${m.isBot ? ' <small>bot</small>' : ''}</b><span>${m.online ? where(m.zone) : 'Away'}</span><div class="meter hpm" style="--cuts:5"><i style="width:${Math.max(0, Math.min(100, (m.hp / Math.max(1, m.maxHp)) * 100))}%"></i></div><em>${m.hp} / ${m.maxHp}</em></li>`).join('')}</ul>
+        ${p.log.length ? `<div class="label">Party log</div><div class="plog">${p.log.map((l) => `<div>${l}</div>`).join('')}</div>` : ''}
+        <div class="setting-btns"><button id="o-leave" class="rbtn danger">Leave party</button></div>
+      </section>` : ''}
+    </div>`;
+  const msg = (t: string) => { const el = document.getElementById('o-msg'); if (el) el.textContent = /fetch|network|unreachable/i.test(t) ? 'Could not reach the server. Check your connection and try again.' : t; };
   $('o-out').onclick = () => { signOut(); renderMenu(); };
   const mk = document.getElementById('o-make');
   if (mk) mk.onclick = () => createParty('crypt').then(() => renderMenu()).catch((e) => msg(e.message));
   const jn = document.getElementById('o-join');
-  if (jn) jn.onclick = () => joinParty(($('o-code') as HTMLInputElement).value).then(() => renderMenu()).catch((e) => msg(e.message));
+  const join = () => {
+    const code = ($('o-code') as HTMLInputElement).value.trim();
+    if (!code) { msg('Type the party code first.'); $('o-code').focus(); return; }
+    joinParty(code).then(() => renderMenu()).catch((e) => msg(e.message));
+  };
+  if (jn) { jn.onclick = join; $('o-code').onkeydown = (e) => { if (e.key === 'Enter') join(); }; }
   const lv = document.getElementById('o-leave');
   if (lv) lv.onclick = () => leaveParty().then(() => renderMenu()).catch((e) => msg(e.message));
 }
@@ -3910,28 +4025,36 @@ function showAccountPanel() {
   const box = $('title-menu');
   box.innerHTML = `
     <div class="acct">
-      <div class="acct-title">Play Online</div>
-      <input id="a-name" class="tin" placeholder="Player name" maxlength="16" autocomplete="username" value="${online.name}">
-      <input id="a-pass" class="tin" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
-      <p class="acct-msg" id="a-msg"></p>
-      <button id="a-in" class="primary"><span>Sign In</span></button>
-      <button id="a-up"><span>Create Account</span></button>
+      <div class="acct-title">Play online</div>
+      <p class="acct-note">Your save follows you to any device, and you can fight in a party. New here? Pick a name and a password, then choose Create account.</p>
+      <label class="field"><span>Player name</span><input id="a-name" class="tin" maxlength="16" autocomplete="username" autocapitalize="off" spellcheck="false" value="${online.name}"></label>
+      <label class="field"><span>Password <small>6 characters or more</small></span><input id="a-pass" class="tin" type="password" autocomplete="current-password"></label>
+      <p class="formmsg" id="a-msg" role="status"></p>
+      <button id="a-in" class="primary"><span>Sign in</span></button>
+      <button id="a-up"><span>Create account</span></button>
       <button id="a-back"><span>Back</span></button>
     </div>`;
-  const msg = (t: string) => { $('a-msg').textContent = t; };
+  const msg = (t: string, wait = false) => { const el = $('a-msg'); el.textContent = t; el.classList.toggle('wait', wait); };
   const go = (fn: typeof signIn) => async () => {
     const n = ($('a-name') as HTMLInputElement).value.trim(), pw = ($('a-pass') as HTMLInputElement).value;
-    msg('Connecting…');
+    // Say what is missing before asking the server.
+    if (!n) { msg('Type a player name first.'); $('a-name').focus(); return; }
+    if (pw.length < 6) { msg('The password needs 6 characters or more.'); $('a-pass').focus(); return; }
+    msg('Connecting…', true);
     try {
       await fn(n, pw);
       await pullCloudSave();
       sfx.level();
       showTitle();
-    } catch (e) { msg((e as Error).message); }
+    } catch (e) {
+      const m = (e as Error).message;
+      msg(/fetch|network|unreachable/i.test(m) ? 'Could not reach the server. Check your connection and try again.' : m);
+    }
   };
   $('a-in').onclick = go(signIn);
   $('a-up').onclick = go(signUp);
   $('a-back').onclick = showTitle;
+  $('a-pass').onkeydown = (e) => { if (e.key === 'Enter') $('a-in').click(); };
 }
 /** After signing in: the cloud save wins if there is one; otherwise upload this device's save. */
 async function pullCloudSave() {
