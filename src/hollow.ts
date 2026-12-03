@@ -5,8 +5,11 @@
 // It sits far outside the valley's map (z ~ 320), so the overworld code (NPCs, talking, online players, saving)
 // works in it unchanged; main.ts swaps the sky for cave light and routes walk/ground/collide here while inside.
 import * as THREE from 'three';
+import { prop } from './props3d';
 
 export const HOLLOW = { x: 0, z: 320, r: 15 };
+/** Bram's forge in the cavern, across the fire from Pip */
+export const SMITH = { x: HOLLOW.x - 6.6, z: HOLLOW.z - 2.8 };
 /** south of this line you are in the cavern; north of it, in the tunnel */
 export const HOLLOW_RIM_Z = 305;
 /** the tunnel's centre line, from the cavern's north rim up to the light */
@@ -279,11 +282,9 @@ export function buildHollow(scene: THREE.Scene): Hollow {
     const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
     const x = C.x + Math.cos(a) * 11, z = C.z + Math.sin(a) * 11;
     const b = new THREE.Group();
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 1.1, 5), iron); leg.position.y = 0.55; b.add(leg);
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.3, 0.35, 8), iron); bowl.position.y = 1.2; b.add(bowl);
-    const coal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 0), new THREE.MeshBasicMaterial({ color: '#ff7a2a' })); coal.position.y = 1.38; coal.scale.y = 0.5; b.add(coal);
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 6), new THREE.MeshBasicMaterial({ color: '#ffb35c', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-    flame.position.y = 1.85; b.add(flame);
+    prop('iron_brazier', b, 0, 0, 0, { scale: 1.2, rotY: a });
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.6, 6), new THREE.MeshBasicMaterial({ color: '#ffb35c', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    flame.position.y = 1.6; b.add(flame);
     const h = halo('#ff8a3a', 2.6); h.position.y = 1.8; b.add(h);
     b.position.set(x, 0, z); b.castShadow = true;
     group.add(b);
@@ -292,7 +293,7 @@ export function buildHollow(scene: THREE.Scene): Hollow {
   }
 
   // ---------- the camp: bedrolls by the fire, the merchant's crates, candles, pale cave mushrooms ----------
-  const cloth = [mat('#5a3a2a'), mat('#3e4a52'), mat('#4e4232')], wood = mat('#5a4330'), wax = mat('#d9cbb0');
+  const cloth = [mat('#5a3a2a'), mat('#3e4a52'), mat('#4e4232')], wax = mat('#d9cbb0');
   for (const [a, d] of [[2.2, 6.2], [2.75, 6.6], [0.75, 6.4]] as const) {
     const x = C.x + Math.cos(a) * d, z = C.z + Math.sin(a) * d;
     const roll = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.16, 2.0), cloth[Math.floor(rng() * 3)]);
@@ -300,14 +301,38 @@ export function buildHollow(scene: THREE.Scene): Hollow {
     const pillow = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.85, 7).rotateZ(Math.PI / 2), cloth[2]);
     pillow.position.set(x + Math.cos(a) * 0.85, 0.22, z + Math.sin(a) * 0.85); pillow.rotation.y = -a + Math.PI / 2; group.add(pillow);
   }
-  const crateAt = (x: number, z: number, s: number, y = 0) => {
-    const c = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), wood);
-    c.position.set(x, y + s / 2, z); c.rotation.y = R(-0.4, 0.4); c.castShadow = c.receiveShadow = true; group.add(c);
-  };
+  // Pip's stall: Blender props (blender/assets/props.py)
   const PIP = { x: C.x + 6.8, z: C.z + 2.2 };
-  crateAt(PIP.x + 1.4, PIP.z - 0.6, 0.9); crateAt(PIP.x + 1.5, PIP.z + 0.5, 0.8); crateAt(PIP.x + 1.45, PIP.z - 0.1, 0.6, 0.9);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 1, 10), wood); barrel.position.set(PIP.x + 0.6, 0.5, PIP.z - 1.4); group.add(barrel);
-  const lantern = halo('#ffbf6a', 1.6); lantern.position.set(PIP.x + 1.5, 1.8, PIP.z - 0.1); group.add(lantern);
+  prop('crate', group, PIP.x + 1.4, 0, PIP.z - 0.7, { rotY: 0.3 });
+  prop('crate', group, PIP.x + 1.5, 0, PIP.z + 0.4, { rotY: -0.2, scale: 0.85 });
+  prop('crate', group, PIP.x + 1.45, 0.82, PIP.z - 0.5, { rotY: 0.9, scale: 0.65 });
+  prop('barrel', group, PIP.x + 0.6, 0, PIP.z - 1.5, { rotY: 1 });
+  prop('barrel', group, PIP.x + 1.3, 0, PIP.z + 1.5, { rotY: 2, scale: 0.9 });
+  prop('table', group, PIP.x - 1.0, 0, PIP.z, { rotY: Math.PI / 2 });
+  prop('health_potion', group, PIP.x - 1.05, 0.79, PIP.z - 0.45, { rotY: 0.4 });
+  prop('mana_potion', group, PIP.x - 0.95, 0.79, PIP.z - 0.1, { rotY: 1.1 });
+  prop('stamina_potion', group, PIP.x - 1.1, 0.79, PIP.z + 0.25, { rotY: 2 });
+  prop('coin_pouch', group, PIP.x - 0.9, 0.79, PIP.z + 0.6, { rotY: 0.6, scale: 0.7 });
+  prop('lantern', group, PIP.x + 1.45, 1.36, PIP.z - 0.1, {});
+  const lantern = halo('#ffbf6a', 1.6); lantern.position.set(PIP.x + 1.45, 1.6, PIP.z - 0.1); group.add(lantern);
+  blockers.push({ x: PIP.x - 1.0, z: PIP.z, r: 0.75 });
+  // Bram's forge across the fire: anvil, a rack of blades, a brazier for the coals
+  prop('anvil', group, SMITH.x + 1.1, 0, SMITH.z + 0.2, { rotY: 1.2 });
+  prop('weapon_rack', group, SMITH.x - 1.2, 0, SMITH.z - 0.9, { rotY: 0.9 });
+  prop('iron_brazier', group, SMITH.x - 0.4, 0, SMITH.z + 1.5, { scale: 0.9 });
+  const forge = halo('#ff7a2a', 2.2); forge.position.set(SMITH.x - 0.4, 1.2, SMITH.z + 1.5); group.add(forge);
+  blockers.push({ x: SMITH.x + 1.1, z: SMITH.z + 0.2, r: 0.55 }, { x: SMITH.x - 1.2, z: SMITH.z - 0.9, r: 0.8 }, { x: SMITH.x - 0.4, z: SMITH.z + 1.5, r: 0.5 });
+  // the heart: candle clusters left by those who woke here before you
+  prop('candle_cluster', group, C.x + 2.6, 0, C.z - 1.6, { rotY: 0.5 });
+  prop('candle_cluster', group, C.x - 2.4, 0, C.z - 1.9, { rotY: 2.1, scale: 0.85 });
+  prop('candle_cluster', group, C.x + 0.4, 0, C.z + 3.0, { rotY: 4, scale: 0.9 });
+  // torn banners each side of the way out
+  prop('banner_tattered', group, C.x - 3.2, 0, C.z - C.r + 2.2, { rotY: 0.3, scale: 1.3 });
+  prop('banner_tattered', group, C.x + 3.2, 0, C.z - C.r + 2.2, { rotY: Math.PI - 0.3, scale: 1.3 });
+  // the ones who did not make it out
+  prop('bone_pile', group, C.x - 8.5, 0, C.z + 6.5, { rotY: 1.3 });
+  prop('grave_marker', group, C.x + 9.2, 0, C.z + 6.2, { rotY: -2.2 });
+  prop('grave_marker', group, C.x + 10.1, 0, C.z + 4.4, { rotY: -1.9, scale: 0.9 });
   blockers.push({ x: PIP.x + 1.45, z: PIP.z, r: 1.1 });
   for (let i = 0; i < 9; i++) {
     const a = R(0, Math.PI * 2), d = R(2.9, 3.4);
@@ -376,6 +401,11 @@ export function buildHollow(scene: THREE.Scene): Hollow {
     const h = halo('#ff8a3a', 2.2); h.position.set(x, p.y + 2.1, z); group.add(h);
     braziers.push({ x, y: p.y + 2.2, z, flame: flame });
     blockers.push({ x, z, r: 0.3 });
+  }
+  for (const [t, side, kind] of [[0.18, 1, 'bone_pile'], [0.42, -1, 'grave_marker'], [0.63, 1, 'bone_pile'], [0.8, -1, 'bone_pile']] as const) {
+    const p = curve.getPointAt(t), tg = curve.getTangentAt(t);
+    const nx = -tg.z * side, nz = tg.x * side, nl = Math.hypot(nx, nz) || 1;
+    prop(kind, group, p.x + (nx / nl) * (HALF - 0.5), p.y - 0.05, p.z + (nz / nl) * (HALF - 0.5), { rotY: t * 9, scale: 0.8 });
   }
   // the mouth: the light you walk toward
   const end = curve.getPointAt(1);

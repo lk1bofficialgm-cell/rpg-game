@@ -1211,3 +1211,4 @@ body:has(#screen.dead:not([hidden]), #screen.victory:not([hidden])) #touch { vis
   .cp-foot .btn { min-width: 0; }
   .cp-foot .btn.primary { min-width: 0; }
 }
+.card .sub.warn { color: #e0806a; margin-top: 6px; }

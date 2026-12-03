@@ -5,7 +5,7 @@ hydrateIcons();
 import * as THREE from 'three';
 import { ARENA, SIZE, VILLAGE, buildWorld, collide as worldCollide, groundY as worldGroundY, walkable as worldWalkable, pathX } from './world';
 import { DUNGEONS, TILE, buildDungeon, makeDepthsDef, caveEntrance, crackedBoulder, fountain, loreStone, pushBox, sealGate, type Dungeon, type Level } from './places';
-import { chest, marker, tint, warden, type Model } from './models';
+import { marker, tint, warden, type Model } from './models';
 import { malgrath } from './malgrath';
 import { cdMob, cdProp, type CdId } from './cdmobs';
 import { loadAi, aiReady, aiAsset, loadBeast, beastReady, makeBeast, type BeastKind } from './aimodels';
@@ -35,7 +35,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
 import { Particles, audioStart, isMuted, kitSfx, matOf, musicTick, setMusic, sfx, soundProbe, toggleMute, weatherSfx } from './fx';
 import { createStorm } from './storm';
-import { HEART, HOLLOW, HOLLOW_RIM_Z, HOLLOW_ENTRY, HOLLOW_EXIT, HOLLOW_WAKE, buildHollow, emberShrine, hollowCollide, hollowGround, hollowWalkable, inHollow, type EmberShrine } from './hollow';
+import { prop, animProp, updateProps, preloadProps } from './props3d';
+import { HEART, HOLLOW, HOLLOW_RIM_Z, HOLLOW_ENTRY, HOLLOW_EXIT, HOLLOW_WAKE, SMITH, buildHollow, emberShrine, hollowCollide, hollowGround, hollowWalkable, inHollow, type EmberShrine } from './hollow';
 import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -719,14 +720,29 @@ const SLOT_SHAPE: Record<Slot, () => THREE.BufferGeometry> = {
   ring: () => new THREE.TorusGeometry(0.2, 0.06, 8, 20),
   amulet: () => new THREE.OctahedronGeometry(0.22),
 };
+/** loot that has a Blender model: [model name, scale] */
+const GEMS = ['gem_sapphire', 'gem_emerald', 'gem_ruby', 'gem_ruby'];
+const DROP_MODEL: Partial<Record<Slot, (it: Item) => [string, number]>> = {
+  weapon: () => ['sword', 1.05],
+  ring: (it) => [GEMS[it.rarity] ?? 'gem_ruby', 1.3],
+  amulet: (it) => [GEMS[it.rarity] ?? 'gem_ruby', 1.5],
+};
+preloadProps(['sword', 'gem_ruby', 'gem_sapphire', 'gem_emerald', 'treasure_chest', 'coin_pouch']);
 function dropItem(it: Item, x: number, z: number) {
   if (!walkable(x, z)) { x = P.x + rand(-1, 1); z = P.z + rand(-1, 1); }
   const col = new THREE.Color(RARITY[it.rarity].color);
   const g = new THREE.Group();
-  const body = new THREE.Mesh(SLOT_SHAPE[it.slot](), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6 + it.rarity * 0.5, metalness: 0.6, roughness: 0.35 }));
-  body.position.y = 0.6;
-  body.castShadow = true;
-  g.add(body);
+  const model = DROP_MODEL[it.slot]?.(it);
+  // children[0] spins and bobs (updateDrops)
+  if (model) prop(model[0], g, 0, 0.6, 0, { scale: model[1] }); // a Blender model (sword, gems) spinning over the ground
+  else {
+    const m = new THREE.Mesh(SLOT_SHAPE[it.slot](), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6 + it.rarity * 0.5, metalness: 0.6, roughness: 0.35 }));
+    m.position.y = 0.6; m.castShadow = true;
+    g.add(m);
+  }
+  // a soft ring of the rarity colour on the ground, so loot reads in the dark
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35 + it.rarity * 0.1, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.position.y = 0.04; g.add(ring);
   const beamCol = RARITY[it.rarity].beam;
   if (beamCol) {
     const beam = new THREE.Mesh(
@@ -1915,7 +1931,7 @@ addNPC('healer', 'Healer Lysa', knightModel('healer', 0.88, 'healer'), 9.5, 70.5
 }));
 addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88, 'merchant'), HOLLOW.x + 6.8, HOLLOW.z + 2.2, -Math.PI / 2, () => null); // keeps shop in the Hollow
 npcById('shop').shop = 'pip';
-addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0, 'smith'), 4.8, 81.6, Math.PI * 0.8, () => null);
+addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0, 'smith'), SMITH.x + 0.5, SMITH.z + 0.3, Math.atan2(HOLLOW.x - SMITH.x, HOLLOW.z - SMITH.z), () => null); // his forge is in the Hollow now
 npcById('smith').shop = 'bram';
 addNPC('guard', 'Guard Tomas', knightModel('guard', 0.92, 'guard'), 4.6, 32, Math.PI, () => ({
   name: 'Guard Tomas', lines: P.lvl < 4
@@ -1995,16 +2011,15 @@ for (const [id, [file, h]] of Object.entries(AI_NPCS)) {
 }
 
 // Chests
-interface Chest { id: string; m: Model; x: number; z: number; opened: boolean; gold: number; potions: number; where: string }
+interface Chest { id: string; g: THREE.Group; open: (snap?: boolean) => void; x: number; z: number; opened: boolean; gold: number; potions: number; where: string }
 const chests: Chest[] = [];
+const CHEST_SCALE = 0.6;
 function addChest(id: string, x: number, z: number, gold: number, potions: number, where = 'out') {
   let px = x, pz = z;
   if (where === 'out') for (let i = 0; i < 200 && !worldWalkable(px, pz); i++) { px = x + rand(-6, 6); pz = z + rand(-6, 6); }
-  const m = chest();
-  m.root.position.set(px, where === 'out' ? worldGroundY(px, pz) : 0, pz);
-  m.root.rotation.y = where === 'out' ? rand(0, 6) : 0;
-  scene.add(m.root);
-  chests.push({ id, m, x: px, z: pz, opened: false, gold, potions, where });
+  // the Blender chest (blender/export_chest_model.py): its lid opens with the 'Open' clip
+  const c = animProp('treasure_chest', scene, px, where === 'out' ? worldGroundY(px, pz) : 0, pz, { rotY: where === 'out' ? rand(0, 6) : 0, scale: CHEST_SCALE });
+  chests.push({ id, g: c.group, open: (snap = false) => c.play('Open', snap), x: px, z: pz, opened: false, gold, potions, where });
 }
 addChest('c1', -48, 36, 0, 2);
 addChest('c2', 46, 58, 40, 1);
@@ -2013,7 +2028,7 @@ addChest('c4', -40, -30, 30, 2);
 addChest('c5', 0, -100, 150, 3);
 function openChest(c: Chest) {
   c.opened = true;
-  c.m.parts.lid.rotation.x = -1.9;
+  c.open();
   sfx.coin();
   sparks.burst(c.x, groundY(c.x, c.z) + 0.8, c.z, '#ffd23f', 30, 4, 0.1, 0.9, -3, 3);
   const bits: string[] = [];
@@ -2085,7 +2100,7 @@ function disposeDepths(d: Dungeon) {
     const m = o as THREE.Mesh;
     if (m.geometry) m.geometry.dispose();
   });
-  for (let i = chests.length - 1; i >= 0; i--) if (chests[i].where === d.def.id) { scene.remove(chests[i].m.root); chests.splice(i, 1); }
+  for (let i = chests.length - 1; i >= 0; i--) if (chests[i].where === d.def.id) { scene.remove(chests[i].g); chests.splice(i, 1); }
 }
 function enterDepths(floor: number) {
   const old = dungeon;
@@ -2148,6 +2163,7 @@ const hollowMouth = (() => {
   outdoor.add(g);
   return { x, z, face };
 })();
+const propBlocks: Array<{ x: number; z: number; r: number }> = [];
 interface Shrine { id: string; name: string; x: number; z: number; s: EmberShrine }
 const SHRINES: Shrine[] = [
   { id: 'hollow', name: 'The Hollow', x: HEART.x, z: HEART.z, s: hollow.heart },
@@ -2178,6 +2194,9 @@ function restAtShrine(s: Shrine) {
   if (first) flags.add(`shrine:${s.id}`);
   restAt = s.id;
   P.hp = P.maxHp; P.mp = P.maxMp; P.st = P.maxSt;
+  const filled = Math.max(0, flaskMax() - P.potions);
+  P.potions += filled;
+  if (filled) floatText(`+${filled} potion${filled > 1 ? 's' : ''}`, P.x, P.y + 2.4, P.z, 'heal');
   sfx.heal();
   sparks.burst(s.x, (s.id === 'hollow' ? 2.6 : 1.6), s.z, '#ff9a4a', 40, 3, 0.1, 1.2, -1, 3);
   save();
@@ -2185,7 +2204,8 @@ function restAtShrine(s: Shrine) {
   openDialog({
     name: `Ember Shrine · ${s.name}`,
     lines: [
-      first ? 'The ember catches. Warmth floods back into the old stone. If you fall, you will wake here.' : 'You rest by the ember. Your wounds close. If you fall, you will wake here.',
+      (first ? 'The ember catches. Warmth floods back into the old stone. If you fall, you will wake here.' : 'You rest by the ember. Your wounds close. If you fall, you will wake here.')
+        + (filled ? ` Your flasks fill again: ${P.potions} potions.` : ''),
       ...(others.length ? ['The embers are linked by the roots of the old tree. Travel to another shrine?'] : []),
     ],
     choices: others.length ? [...others.map((o) => ({ label: `Travel to ${o.name}`, act: () => { setTimeout(() => travelTo(o), 0); } })), { label: 'Stay', act: () => {} }] : undefined,
@@ -2227,6 +2247,136 @@ function updateHollow() {
   else for (const s of SHRINES) if (s.id !== 'hollow' && Math.abs(s.x - P.x) + Math.abs(s.z - P.z) < 90) s.s.update(time, kindled(s) ? 0.01 : 0);
   if (hol && mode === 'play' && Math.hypot(P.x - HOLLOW_EXIT.x, P.z - HOLLOW_EXIT.z) < 2.4) leaveHollow();
 }
+// ---------- The Elden Ring loop: flasks refill at shrines, lost gold waits where you fell, fog seals the boss ----------
+/** potions the shrines refill you to: 3, and one more for every boss you have beaten */
+const flaskMax = () => Math.min(8, 3 + [...flags].filter((f) => f.startsWith('boss:') && !f.includes('depths-')).length + (B.beaten ? 1 : 0));
+let lostGold: { x: number; y: number; z: number; gold: number; where: string } | null = null;
+let lostMark: THREE.Group | null = null;
+function placeLostGold() {
+  if (lostMark) { scene.remove(lostMark); lostMark = null; }
+  if (!lostGold) return;
+  const g = new THREE.Group();
+  prop('coin_pouch', g, 0, 0.05, 0, { scale: 1.3 });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, 7, 14, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 3.5; g.add(beam);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.85, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffcf6a', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.position.y = 0.05; g.add(ring);
+  const light = new THREE.PointLight('#ffb347', 6, 7, 1.6); light.position.y = 1; g.add(light);
+  g.position.set(lostGold.x, lostGold.y, lostGold.z);
+  scene.add(g);
+  lostMark = g;
+}
+function updateLostGold() {
+  if (!lostGold || !lostMark) return;
+  lostMark.children[0].rotation.y = time * 1.2;
+  (lostMark.children[2] as THREE.Mesh).scale.setScalar(1 + Math.sin(time * 3) * 0.12);
+  if (mode !== 'play' || P.state === 'dead' || here() !== lostGold.where) return;
+  if (Math.hypot(P.x - lostGold.x, P.z - lostGold.z) < 1.5) {
+    P.gold += lostGold.gold;
+    floatText(`+${lostGold.gold} gold`, P.x, P.y + 2.4, P.z, 'heal');
+    toast(`Recovered ${lostGold.gold} gold`);
+    sfx.coin();
+    sparks.burst(lostGold.x, lostGold.y + 0.8, lostGold.z, '#ffd23f', 40, 4, 0.1, 1, -3, 3);
+    lostGold = null;
+    placeLostGold();
+    save();
+  }
+}
+// The fog wall round the Warden's arena: walk in freely, but once the Warden wakes there is no way out.
+/** the fog stands on the flat floor, just inside the arena's raised rim */
+const FOG_R = ARENA.r - 2.6;
+const arenaFog = (() => {
+  // a soft noise texture, tiled round the ring and scrolled upward each frame (a plain material, so it works on both renderers)
+  const W = 256, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d')!, img = cx.createImageData(W, H);
+  const hash = (x: number, y: number) => { const v = Math.sin(((x % W) * 127.1 + (y % H) * 311.7)) * 43758.5453; return v - Math.floor(v); };
+  const noise = (x: number, y: number, f: number) => {
+    const X = x / f, Y = y / f, i = Math.floor(X), j = Math.floor(Y), u = X - i, v = Y - j, sx = u * u * (3 - 2 * u), sy = v * v * (3 - 2 * v), w = W / f, h = H / f;
+    const at = (a: number, b: number) => hash(((a % w) + w) % w, ((b % h) + h) % h);
+    return (at(i, j) * (1 - sx) + at(i + 1, j) * sx) * (1 - sy) + (at(i, j + 1) * (1 - sx) + at(i + 1, j + 1) * sx) * sy;
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const n = noise(x, y, 32) * 0.55 + noise(x, y, 16) * 0.3 + noise(x, y, 8) * 0.15;
+    const fy = y / H, fade = Math.min(1, fy / 0.55) * Math.min(1, (1 - fy) / 0.12); // y=0 is the top of the wall: fade out upward
+    const a = Math.max(0, Math.min(1, (0.2 + n * 0.9) * fade));
+    const k = (y * W + x) * 4; img.data[k] = 240; img.data[k + 1] = 222; img.data[k + 2] = 178; img.data[k + 3] = Math.round(a * 255);
+  }
+  cx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(10, 1); tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(FOG_R, FOG_R, 6, 96, 1, true), mat);
+  m.position.set(ARENA.x, worldGroundY(ARENA.x, ARENA.z) + 2.6, ARENA.z);
+  // a second, slower layer behind it gives the fog depth
+  const m2 = new THREE.Mesh(m.geometry, mat.clone()); m2.material.map = tex.clone(); m2.material.map.repeat.set(7, 1); m2.material.opacity = 0.5; m2.scale.set(1.02, 1.1, 1.02); m.add(m2);
+  outdoor.add(m);
+  return { m, m2, mat, on: 1, inside: Math.hypot(P.x - ARENA.x, P.z - ARENA.z) < FOG_R };
+})();
+function updateArenaFog(dt: number) {
+  const on = !B.beaten;
+  arenaFog.on += ((on ? 1 : 0) - arenaFog.on) * Math.min(1, dt * 1.5);
+  arenaFog.m.visible = arenaFog.on > 0.01;
+  arenaFog.mat.opacity = 0.85 * arenaFog.on; arenaFog.m2.material.opacity = 0.5 * arenaFog.on;
+  arenaFog.mat.map!.offset.set(time * 0.012, 0);
+  arenaFog.m2.material.map!.offset.set(-time * 0.008, 0);
+  if (dungeon || !on) return;
+  const R = FOG_R, dx = P.x - ARENA.x, dz = P.z - ARENA.z, d = Math.hypot(dx, dz);
+  const fighting = B.state !== 'sleep' && B.state !== 'dead';
+  // sealed in: the fog holds you while the Warden fights
+  if (fighting && P.state !== 'dead' && d > R - 1 && d > 0.01) { P.x = ARENA.x + (dx / d) * (R - 1); P.z = ARENA.z + (dz / d) * (R - 1); }
+  const inside = Math.hypot(P.x - ARENA.x, P.z - ARENA.z) < R;
+  if (inside && !arenaFog.inside && mode === 'play') {
+    sfx.quest();
+    sparks.burst(P.x, P.y + 1.2, P.z, '#e9d2a2', 30, 3, 0.1, 1, -1, 2);
+    toast("Through the fog|Warden's Arena", 'level');
+  }
+  arenaFog.inside = inside;
+}
+// ---------- Valley dressing: Blender props (blender/assets/grim.py) ----------
+{
+  const put = (name: string, x0: number, z0: number, rotY: number, scale = 1, block = 0) => {
+    // keep the spot asked for when it is open ground; only search when it lands in a wall or a house
+    const [x, z] = worldWalkable(x0, z0) ? [x0, z0] : findWalkable(x0, z0);
+    prop(name, outdoor, x, worldGroundY(x, z) - 0.03, z, { rotY, scale });
+    if (block) propBlocks.push({ x, z, r: block });
+  };
+  // a field of graves beside the Cliffside shrine: those who woke before you
+  const cliff = shrineById('cliff');
+  for (let i = 0; i < 7; i++) {
+    const a = Math.PI * 0.55 + (i - 3) * 0.32 + rand(-0.08, 0.08), d = 3.6 + (i % 2) * 1.5; // in a fan on the far side of the shrine
+    const gx = cliff.x + Math.cos(a) * d, gz = cliff.z + Math.sin(a) * d;
+    put('grave_marker', gx, gz, Math.atan2(cliff.x - gx, cliff.z - gz) + rand(-0.25, 0.25), rand(0.85, 1.1), 0.35);
+  }
+  put('candle_cluster', cliff.x + 1.4, cliff.z + 1.2, 0.4, 1);
+  // every outdoor shrine gets a candle cluster
+  for (const sh of SHRINES) if (sh.id !== 'hollow' && sh.id !== 'cliff') put('candle_cluster', sh.x + 1.3, sh.z + 1.1, rand(0, 6), 1);
+  // a wrecked cart on the road out of the village
+  put('broken_cart', pathX(52) + 4.2, 52, 0.6, 1.2, 1.2);
+  put('bone_pile', pathX(30) - 4.5, 30, 2.2, 1.1);
+  // Malgrath's war camp: banners, a rack of stolen blades, bones of the ones who came for him
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    put('banner_tattered', MALGRATH_CAMP.x + Math.cos(a) * 10, MALGRATH_CAMP.z + Math.sin(a) * 10, -a, 1.4, 0.25);
+    put('bone_pile', MALGRATH_CAMP.x + Math.cos(a + 0.8) * 7, MALGRATH_CAMP.z + Math.sin(a + 0.8) * 7, a * 3, 1.2);
+  }
+  put('weapon_rack', MALGRATH_CAMP.x + 6, MALGRATH_CAMP.z - 6, 0.8, 1.1, 0.9);
+  put('iron_brazier', MALGRATH_CAMP.x - 6, MALGRATH_CAMP.z - 5, 0, 1.3, 0.5);
+  put('iron_brazier', MALGRATH_CAMP.x + 5, MALGRATH_CAMP.z + 7, 0, 1.3, 0.5);
+  // the Warden's gate: a broken arch where the road meets the fog, iron braziers either side
+  const dx = GATE.x - ARENA.x, dz = GATE.z - ARENA.z, dl = Math.hypot(dx, dz);
+  const ax = ARENA.x + (dx / dl) * (ARENA.r + 0.3), az = ARENA.z + (dz / dl) * (ARENA.r + 0.3), face = Math.atan2(dx, dz);
+  prop('ruined_arch', outdoor, ax, worldGroundY(ax, az) - 0.05, az, { rotY: face, scale: 1.35 });
+  const side = (s: number) => [ax + Math.cos(face) * 2.56 * s, az - Math.sin(face) * 2.56 * s] as const;
+  for (const s of [-1, 1]) { const [px, pz] = side(s); propBlocks.push({ x: px, z: pz, r: 0.75 }); }
+  for (const s of [-1, 1]) {
+    const px = ax + Math.cos(face) * 4.6 * s + (dx / dl) * 1.2, pz = az - Math.sin(face) * 4.6 * s + (dz / dl) * 1.2;
+    prop('iron_brazier', outdoor, px, worldGroundY(px, pz) - 0.03, pz, { scale: 1.3 });
+    propBlocks.push({ x: px, z: pz, r: 0.5 });
+  }
+  for (let i = 0; i < 5; i++) put('bone_pile', ARENA.x + rand(-12, 12), ARENA.z + rand(-12, 12), rand(0, 6), rand(0.9, 1.3));
+}
 const fountainG = fountain();
 fountainG.position.set(fx0, worldGroundY(fx0, fz0) - 0.1, fz0);
 outdoor.add(fountainG);
@@ -2253,6 +2403,7 @@ function outdoorCollide(p: { x: number; z: number }, r: number) {
   for (const s of SHRINES) if (s.id !== 'hollow') circle(s.x, s.z, 1.5);
   circle(hollowMouth.x, hollowMouth.z, 2.8);
   circle(FOUNTAIN.x, FOUNTAIN.z, 2.7);
+  for (const b of propBlocks) circle(b.x, b.z, b.r);
   for (const l of loreStones) circle(l.x, l.z, 0.7);
 }
 
@@ -2721,7 +2872,7 @@ function saveData() {
       gear: Object.values(gear), bag, depthBest, cls: heroClass,
       baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened && !c.where.startsWith('depths')).map((c) => c.id),
       flags: [...flags].filter((f) => !f.includes('depths-')), shards, keys: P.keys, camSens, tut: tut.step,
-      beaten: B.beaten, dayT, playTime, restAt,
+      beaten: B.beaten, dayT, playTime, restAt, lostGold,
   };
 }
 function save() {
@@ -2745,8 +2896,11 @@ function applySave(s: Record<string, unknown>) {
   stage = clamp(n('stage', 0), 0, QUESTS.length - 1); kills = n('kills', 0); killsAtStage = n('killsAtStage', 0);
   dayT = n('dayT', 0.12); playTime = n('playTime', 0);
   restAt = typeof s.restAt === 'string' ? s.restAt : 'hollow';
+  const lg = s.lostGold as typeof lostGold;
+  lostGold = lg && typeof lg.gold === 'number' && typeof lg.x === 'number' ? lg : null;
+  placeLostGold();
   const opened = Array.isArray(s.chests) ? (s.chests as string[]) : [];
-  for (const c of chests) if (opened.includes(c.id)) { c.opened = true; c.m.parts.lid.rotation.x = -1.9; }
+  for (const c of chests) if (opened.includes(c.id)) { c.opened = true; c.open(true); }
   if (s.beaten) { B.beaten = true; scene.remove(B.m.root); }
   shards = n('shards', 0); P.keys = n('keys', 0); camSens = n('camSens', 1); tut.step = n('tut', 99);
   if (Array.isArray(s.flags)) for (const f of s.flags as string[]) flags.add(f);
@@ -3586,14 +3740,18 @@ function showDeath() {
   mode = 'dead';
   screen.hidden = false;
   screen.className = 'dead';
-  const toll = Math.floor(P.gold * 0.25);
+  const toll = Math.floor(P.gold * 0.5);
+  const canRecover = toll > 0 && !here().startsWith('depths');
   screen.innerHTML = `<div class="card"><div class="kicker tag">Defeated</div><h1>You fell</h1>
-    <div class="sub">${toll ? `You will wake at the Ember Shrine of ${shrineById(restAt).name}. ${toll} of your ${P.gold} gold stays where you fell.` : `You will wake at the Ember Shrine of ${shrineById(restAt).name}. You had no gold to lose.`}</div>
+    <div class="sub">You will wake at the Ember Shrine of ${shrineById(restAt).name}. ${!toll ? 'You had no gold to lose.' : canRecover ? `You dropped ${toll} gold where you fell. Go back and pick it up. Die again first, and it is gone.` : `${toll} gold is lost in the Depths.`}</div>
+    ${lostGold ? `<div class="sub warn">The ${lostGold.gold} gold you dropped before is gone.</div>` : ''}
     <div class="btns"><button id="b-rise" class="primary">Rise</button></div>
     <div class="note">Your level, gear and quest are safe.</div></div>`;
   $('b-rise').onclick = () => {
-    const lost = Math.floor(P.gold * 0.25);
+    const lost = toll;
     P.gold -= lost;
+    lostGold = canRecover ? { x: P.x, y: P.y, z: P.z, gold: lost, where: here() } : null;
+    placeLostGold();
     // If you fell inside a dungeon, wake up outside in the village, not in the dark.
     leaveDungeonWorld();
     bossBar.hidden = true;
@@ -3603,7 +3761,7 @@ function showDeath() {
     kit.reset();
     screen.hidden = true;
     mode = 'play';
-    if (lost) toast(`Lost ${lost} gold`);
+    if (lostGold) toast(`Your ${lost} gold waits where you fell`);
     save();
   };
 }
@@ -4971,6 +5129,9 @@ function loop(now: number) {
   updateSky(realDt);
   updateStorm(realDt);
   updateHollow();
+  updateArenaFog(realDt);
+  updateLostGold();
+  updateProps(realDt);
   setMusic(mode === 'title' ? 'adventure' : !bossBar.hidden ? 'boss' : dungeon ? 'dungeon' : night > 0.6 || inHollow(P.x, P.z) ? 'night' : 'adventure');
   musicTick();
   updateVfx(realDt);
@@ -5026,7 +5187,7 @@ if (new URLSearchParams(location.search).has('debug')) {
         let lit = 0; for (let i = 0; i < buf.length; i += 4) if (buf[i] + buf[i + 1] + buf[i + 2] > 30) lit++;
         return { engine, litPct: Math.round((lit / (320 * 200)) * 100), center: at(0.5, 0.5), sky: at(0.5, 0.97), low: at(0.5, 0.1), pixels: Array.from(buf) };
       },
-      P, B, enemies, npcs, engine, setStage, startGame, entrances, dungeons, flags, enterDungeon, exitDungeon,
+      P, B, enemies, npcs, engine, setStage, startGame, chests, SHRINES, restAtShrine, flaskMax, get lostGold() { return lostGold; }, arenaFog, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady, toast, floatText,
       openMenu, closeMenu, renderMenu, showDeath, victory, showHowTo, showTitle, online, setHeroView: (v: 'bag' | 'stats') => { heroView = v; }, pick: (id: string | null) => { selItem = id; },
       cine, step: (ms: number) => loop(last + ms), groundY,
