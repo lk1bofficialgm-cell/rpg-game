@@ -34,7 +34,7 @@ namespace Embervale
             this.owner = owner; kind = "text";
             tf = new UIE.TextField();
             tf.AddToClassList("dom-text");
-            tf.RegisterValueChangedCallback(onChange);
+            tf.RegisterCallback<UIE.ChangeEvent<string>>(onChange);
             tf.RegisterCallback<UIE.FocusOutEvent>((e) => { if (dirty) { dirty = false; fire("change"); } });
             root = tf;
             ph = new UIE.TextElement();
@@ -83,7 +83,7 @@ namespace Embervale
             this.owner = owner; kind = "range";
             slider = new UIE.Slider(0, 100);
             slider.AddToClassList("dom-range");
-            slider.RegisterValueChangedCallback(onChange);
+            slider.RegisterCallback<UIE.ChangeEvent<float>>(onChange);
             slider.RegisterCallback<UIE.PointerCaptureOutEvent>((e) => done(), UIE.TrickleDown.TrickleDown);
             slider.RegisterCallback<UIE.FocusOutEvent>((e) => done());
             root = slider;
