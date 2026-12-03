@@ -36,6 +36,11 @@ namespace Embervale
         float restT, hitStopEnd;
         GameObject lostMarker; int lostAmount;
         readonly HashSet<string> seen = new HashSet<string>();
+        // save game, pause settings and tutorial tips
+        bool hasSave, restedB;
+        int setRow;
+        readonly HashSet<string> tips = new HashSet<string>();
+        float tipCool, lastHp;
 
         static readonly Color Cream = new Color(0.95f, 0.88f, 0.74f);
         static readonly Color Blood = new Color(0.72f, 0.06f, 0.04f);
@@ -58,9 +63,13 @@ namespace Embervale
             foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) Destroy(l.gameObject);
 
             Gfx.SetupQuality();
+            Settings.Load();
+            hasSave = PlayerPrefs.GetInt("ev.save", 0) == 1;
             hud = Hud.Create();
             hud.FadeNow(1f);
             hud.ShowTitle(true);
+            hud.SetTitleText(hasSave ? "Press any key to continue" : "Press any key",
+                             hasSave ? GameInput.Label("new") + "   start a new game" : "");
             yield return null;
 
             Gfx.SetupLighting();
@@ -85,6 +94,7 @@ namespace Embervale
             }
 
             Fx.Atmosphere(cam.transform);
+            Settings.Apply();
             yield return null;
             Gfx.BakeReflections(new Vector3(256f, 30f, 250f), 520f);
 
@@ -148,7 +158,9 @@ namespace Embervale
             {
                 // ?autostart in the web build's address skips the title (used by automatic play tests)
                 bool auto = Application.absoluteURL != null && Application.absoluteURL.Contains("autostart");
-                if (loaded && (GameInput.AnyKey || auto) && hud.FadeDone) StartGame();
+                if (!loaded || !hud.FadeDone) return;
+                if (hasSave && GameInput.NewGame) { StartGame(fresh: true); return; }
+                if (GameInput.AnyKey || auto) StartGame();
                 return;
             }
 
@@ -164,21 +176,27 @@ namespace Embervale
             {
                 Paused = !Paused;
                 ApplyTimeScale();
-                hud.ShowPause(Paused);
+                hud.ShowPause(Paused, setRow);
                 LockCursor(!Paused);
+                return;
             }
-            if (Paused) return;
+            if (Paused) { SettingsUpdate(); return; }
 
-            if (State == Mode.Playing) Prompts();
+            if (State == Mode.Playing) { Prompts(); Tips(); }
             Areas();
             LostEmbers();
         }
 
-        /// <summary>leave the title screen (also used by the automatic tests)</summary>
-        public void StartGame()
+        /// <summary>leave the title screen (also used by the automatic tests); fresh wipes the save</summary>
+        public void StartGame(bool fresh = false)
         {
             if (!loaded || State != Mode.Title) return;
+            if (fresh) WipeSave();
+            bool cont = hasSave && !fresh;
+            if (cont) LoadGame();
             State = Mode.Playing;
+            lastHp = player.hp;
+            if (!cont) TipOnce("start", "Follow the lanterns north.   The \u25c6 on the compass shows where to go.");
             cam.titleOrbit = false;
             cam.SnapBehind(player.transform);
             hud.ShowTitle(false);
@@ -186,6 +204,132 @@ namespace Embervale
             LockCursor(true);
             Sfx.Play("fog", null, 0.6f);
         }
+
+        void SettingsUpdate()
+        {
+            int dy = GameInput.NavY, dx = GameInput.NavX;
+            if (dy == 0 && dx == 0) return;
+            if (dy != 0) setRow = (setRow + dy + Settings.Rows) % Settings.Rows;
+            if (dx != 0) Settings.Change(setRow, dx);
+            Sfx.Play("block", null, 0.25f, 0f, 2f);
+            hud.ShowPause(true, setRow);
+        }
+
+        // ------------------------------------------------------------------ tutorial tips (each shows once)
+        void Tips()
+        {
+            if (busy || Time.unscaledTime < tipCool) return;
+            var p = player;
+            bool hurt = p.hp < lastHp - 0.5f;
+            lastHp = p.hp;
+            if (!p.Alive) return;
+
+            Enemy near = null; float best = 16f * 16f;
+            foreach (var e in enemies)
+            {
+                if (e == null || !e.Alive || e.kind.boss || !e.gameObject.activeInHierarchy) continue;
+                float d = (e.transform.position - p.transform.position).sqrMagnitude;
+                if (d < best) { best = d; near = e; }
+            }
+            if (near != null && TipOnce("foe", GameInput.Label("lock") + "  lock on        " + GameInput.Label("light") + "  attack        " + GameInput.Label("heavy") + "  heavy attack")) return;
+            if (hurt && TipOnce("hurt", GameInput.Label("roll") + "  roll through attacks        " + GameInput.Label("block") + "  block  (tap it right as a hit lands to parry)")) return;
+            if (p.hp < p.MaxHp * 0.45f && p.flasks > 0 && TipOnce("flask", GameInput.Label("flask") + "  drink a flask to heal")) return;
+            if (embers >= LevelCost && TipOnce("level", "You have enough embers to level up.  Rest at a shrine to spend them.")) return;
+            if (inBossFight) TipOnce("boss", "Watch his wind-up, roll toward him, then strike.  Parry him to stagger him.");
+        }
+
+        bool TipOnce(string id, string text)
+        {
+            if (!tips.Add(id)) return false;
+            hud.Tip(text, 7f);
+            tipCool = Time.unscaledTime + 9f;
+            return true;
+        }
+
+        /// <summary>where the compass points: the next shrine, then the fog gate</summary>
+        public bool Objective(out Vector3 pos, out string name)
+        {
+            pos = Vector3.zero; name = "";
+            if (world == null || bossDown || inBossFight) return false;
+            if (!restedB) { pos = world.shrineB; name = "Warden's Rest"; return true; }
+            pos = world.gatePos; name = "The fog gate";
+            return true;
+        }
+
+        public bool LostEmberPos(out Vector3 pos)
+        {
+            pos = lostMarker != null ? lostMarker.transform.position : Vector3.zero;
+            return lostMarker != null;
+        }
+
+        // ------------------------------------------------------------------ save game (PlayerPrefs)
+        static readonly string[] SaveKeys =
+        {
+            "ev.save", "ev.level", "ev.vigor", "ev.strength", "ev.endurance", "ev.flasks", "ev.embers",
+            "ev.chest", "ev.restedB", "ev.boss", "ev.x", "ev.y", "ev.z", "ev.yaw", "ev.tips",
+        };
+
+        void SaveGame()
+        {
+            if (!loaded || State == Mode.Title || player == null) return;
+            PlayerPrefs.SetInt("ev.save", 1);
+            PlayerPrefs.SetInt("ev.level", player.level);
+            PlayerPrefs.SetInt("ev.vigor", player.vigor);
+            PlayerPrefs.SetInt("ev.strength", player.strength);
+            PlayerPrefs.SetInt("ev.endurance", player.endurance);
+            PlayerPrefs.SetInt("ev.flasks", player.maxFlasks);
+            PlayerPrefs.SetInt("ev.embers", embers);
+            PlayerPrefs.SetInt("ev.chest", chestOpen ? 1 : 0);
+            PlayerPrefs.SetInt("ev.restedB", restedB ? 1 : 0);
+            PlayerPrefs.SetInt("ev.boss", bossDown ? 1 : 0);
+            PlayerPrefs.SetFloat("ev.x", respawnPos.x);
+            PlayerPrefs.SetFloat("ev.y", respawnPos.y);
+            PlayerPrefs.SetFloat("ev.z", respawnPos.z);
+            PlayerPrefs.SetFloat("ev.yaw", respawnYaw);
+            PlayerPrefs.SetString("ev.tips", string.Join(",", tips));
+            PlayerPrefs.Save();
+            hasSave = true;
+        }
+
+        void LoadGame()
+        {
+            player.level = Mathf.Max(1, PlayerPrefs.GetInt("ev.level", 1));
+            player.vigor = PlayerPrefs.GetInt("ev.vigor", 0);
+            player.strength = PlayerPrefs.GetInt("ev.strength", 0);
+            player.endurance = PlayerPrefs.GetInt("ev.endurance", 0);
+            player.maxFlasks = Mathf.Max(1, PlayerPrefs.GetInt("ev.flasks", player.maxFlasks));
+            embers = Mathf.Max(0, PlayerPrefs.GetInt("ev.embers", 0));
+            chestOpen = PlayerPrefs.GetInt("ev.chest", 0) == 1;
+            restedB = PlayerPrefs.GetInt("ev.restedB", 0) == 1;
+            bossDown = PlayerPrefs.GetInt("ev.boss", 0) == 1;
+            tips.Clear();
+            foreach (var t in PlayerPrefs.GetString("ev.tips", "").Split(',')) if (t.Length > 0) tips.Add(t);
+
+            var pos = new Vector3(PlayerPrefs.GetFloat("ev.x", respawnPos.x), PlayerPrefs.GetFloat("ev.y", respawnPos.y), PlayerPrefs.GetFloat("ev.z", respawnPos.z));
+            // only trust a saved spot next to one of the shrines
+            if (Near(pos, world.shrineA, 6f) || Near(pos, world.shrineB, 6f))
+            {
+                respawnPos = pos;
+                respawnYaw = PlayerPrefs.GetFloat("ev.yaw", respawnYaw);
+            }
+            player.Respawn(respawnPos, respawnYaw);
+            if (bossDown)
+            {
+                if (boss != null) boss.Remove();
+                if (world.gate != null) world.gate.Dissolve();
+            }
+            hud.Toast("Welcome back.  Level " + player.level + ",  " + embers.ToString("N0") + " embers.", 3.5f);
+        }
+
+        void WipeSave()
+        {
+            foreach (var k in SaveKeys) PlayerPrefs.DeleteKey(k);
+            PlayerPrefs.Save();
+            hasSave = false;
+        }
+
+        void OnApplicationQuit() => SaveGame();
+        void OnApplicationPause(bool paused) { if (paused) SaveGame(); }
 
         void LockCursor(bool on)
         {
@@ -234,8 +378,10 @@ namespace Embervale
             hud.SetPrompt("");
             hud.Toast("The fire mends you. The dead rise again.", 3.5f);
             foreach (var e in enemies) if (!e.kind.boss) e.ResetToHome();
+            if (shrine == world.shrineB) restedB = true;
             ShowRestMenu();
             LockCursor(false);
+            SaveGame();
         }
 
         public void LeaveRest()
@@ -279,6 +425,7 @@ namespace Embervale
                     player.hp = player.MaxHp; player.st = player.MaxSt;
                     Sfx.Play("heal", null, 0.8f, 0f, 1.2f);
                     Fx.Heal(player.transform);
+                    SaveGame();
                 }
                 ShowRestMenu();
             }
@@ -295,6 +442,7 @@ namespace Embervale
             Fx.EmberRise(world.chestPos + Vector3.up * 0.8f, 40);
             Fx.FlashLight(world.chestPos + Vector3.up * 1.2f, new Color(1f, 0.7f, 0.35f), 4f, 1.2f);
             hud.Banner("Ember Flask", "You can carry " + player.maxFlasks + " flasks now. You also found 350 embers.", Gold, 4f, 58);
+            SaveGame();
         }
 
         // ------------------------------------------------------------------ embers left where you fell
@@ -362,6 +510,13 @@ namespace Embervale
             hud.Fade(0f, 0.8f);
             Fx.Heal(player.transform);
             Sfx.Play("rest", null, 0.6f, 0f);
+            lastHp = player.hp;
+            SaveGame();
+            if (lostAmount > 0 && tips.Add("lost"))
+            {
+                hud.Tip("Your embers wait where you fell (the red mark on the compass).  Die again first and they are gone.", 8f);
+                tipCool = Time.unscaledTime + 9f;
+            }
         }
 
         // ------------------------------------------------------------------ the Warden
@@ -404,6 +559,7 @@ namespace Embervale
             hud.Boss(null);
             if (world.gate != null) world.gate.Dissolve();
             hud.Banner("WARDEN FELLED", "Varkhul, the Ashen Warden, returns to ash", Gold, 6f, 104);
+            SaveGame();
             Sfx.Play("roar", boss.transform.position, 0.6f, 0f, 0.7f);
             if (player.Alive) player.Cinematic("WarCry", 2.7f);
             yield return new WaitForSecondsRealtime(3f);

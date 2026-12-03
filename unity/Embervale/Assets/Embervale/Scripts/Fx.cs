@@ -271,10 +271,10 @@ namespace Embervale
         static AudioSource musicA, musicB;
         static string musicNow = "";
         static Transform root;
-        public static float MusicVolume = 0.55f;
+        public static float MusicVolume = 0.55f, SoundVolume = 1f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { clips.Clear(); src = null; next = 0; musicA = musicB = null; musicNow = ""; root = null; }
+        static void ResetStatics() { clips.Clear(); src = null; next = 0; musicA = musicB = null; musicNow = ""; root = null; MusicVolume = 0.55f; SoundVolume = 1f; }
 
         static void Init()
         {
@@ -311,7 +311,7 @@ namespace Embervale
             s.transform.position = at ?? Vector3.zero;
             s.spatialBlend = at.HasValue ? 0.85f : 0f;
             s.pitch = pitch * (1f + Random.Range(-pitchJitter, pitchJitter));
-            s.volume = vol;
+            s.volume = vol * SoundVolume;
             s.clip = c;
             s.Play();
         }

@@ -85,6 +85,13 @@ namespace Embervale
             StartAttack("Roar", 2.0f, 0.55f, 1f);
         }
 
+        /// <summary>gone for good (a saved game where this foe, the Warden, is already dead)</summary>
+        public void Remove()
+        {
+            hp = 0f; state = S.Dead;
+            gameObject.SetActive(false);
+        }
+
         public void ResetToHome()
         {
             gameObject.SetActive(true);

@@ -20,6 +20,13 @@ namespace Embervale
         readonly System.Collections.Generic.List<Pop> pops = new System.Collections.Generic.List<Pop>();
         readonly System.Collections.Generic.Dictionary<Enemy, (Bar bar, float seen)> foeBars = new System.Collections.Generic.Dictionary<Enemy, (Bar, float)>();
         Sprite glowSprite, vignetteSprite;
+        // settings on the pause screen
+        Text setNames, setValues, titleHint;
+        // compass along the top: N E S W, the next goal, and your lost embers
+        RectTransform compass; Text compassGoal, compassGoalName, compassLost;
+        readonly System.Collections.Generic.List<(Text t, float bearing)> compassMarks = new System.Collections.Generic.List<(Text, float)>();
+        // tutorial tips above the prompt
+        Image tipBand; Text tipText; float tipT;
 
         class Bar
         {
@@ -201,8 +208,12 @@ namespace Embervale
             var pg = pauseGroup.GetComponent<RectTransform>(); pg.SetParent(root, false);
             pg.anchorMin = Vector2.zero; pg.anchorMax = Vector2.one; pg.offsetMin = pg.offsetMax = Vector2.zero;
             Stretch("Dim", pg, new Color(0f, 0f, 0f, 0.7f));
-            Txt("Paused", pg, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 230f), new Vector2(1000f, 90f), display, 70, TextAnchor.MiddleCenter, cream).text = "Paused";
-            pauseText = Txt("Pause Help", pg, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(1000f, 400f), body, 26, TextAnchor.MiddleCenter, cream);
+            Txt("Paused", pg, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 330f), new Vector2(1000f, 90f), display, 70, TextAnchor.MiddleCenter, cream).text = "Paused";
+            Img("Settings Rule", pg, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 268f), new Vector2(560f, 2f), new Color(0.62f, 0.5f, 0.32f, 0.9f));
+            setNames = Txt("Setting Names", pg, new Vector2(0.5f, 0.5f), new Vector2(1f, 1f), new Vector2(-30f, 240f), new Vector2(400f, 260f), body, 30, TextAnchor.UpperRight, cream);
+            setValues = Txt("Setting Values", pg, new Vector2(0.5f, 0.5f), new Vector2(0f, 1f), new Vector2(30f, 240f), new Vector2(400f, 260f), body, 30, TextAnchor.UpperLeft, cream);
+            setNames.lineSpacing = setValues.lineSpacing = 1.2f;
+            pauseText = Txt("Pause Help", pg, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -200f), new Vector2(1200f, 300f), body, 23, TextAnchor.MiddleCenter, new Color(0.82f, 0.76f, 0.66f));
             pauseGroup.SetActive(false);
 
             // title
@@ -216,6 +227,29 @@ namespace Embervale
             titleSub.text = "The fire is fading. The Warden waits beyond the fog.";
             titlePress = Txt("Title Press", tg, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 140f), new Vector2(900f, 40f), display, 28, TextAnchor.MiddleCenter, gold);
             titlePress.text = "Press any key";
+            titleHint = Txt("Title Hint", tg, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 96f), new Vector2(900f, 34f), body, 22, TextAnchor.MiddleCenter, new Color(0.8f, 0.72f, 0.6f, 0.85f));
+
+            // compass
+            compass = Rect("Compass", hg, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -26f), new Vector2(680f, 40f));
+            Img("Compass Shade", compass, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 46f), new Color(0f, 0f, 0f, 0.5f), glowSprite).rectTransform.localScale = new Vector3(1f, 0.55f, 1f);
+            Img("Compass Rule", compass, new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640f, 1.5f), new Color(0.62f, 0.5f, 0.32f, 0.7f));
+            string[] dirs = { "N", "·", "E", "·", "S", "·", "W", "·" };
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                bool big = i % 2 == 0;
+                var t = Txt("Dir " + i, compass, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(60f, 40f), big ? display : body, big ? 24 : 26, TextAnchor.MiddleCenter, cream);
+                t.text = dirs[i];
+                compassMarks.Add((t, i * 45f));
+            }
+            compassGoal = Txt("Goal", compass, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), body, 22, TextAnchor.MiddleCenter, gold);
+            compassGoal.text = "◆";
+            compassGoalName = Txt("Goal Name", compass, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(400f, 30f), body, 19, TextAnchor.UpperCenter, new Color(0.96f, 0.8f, 0.5f));
+            compassLost = Txt("Lost Embers", compass, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), body, 20, TextAnchor.MiddleCenter, new Color(1f, 0.42f, 0.2f));
+            compassLost.text = "●";
+
+            // tutorial tip
+            tipBand = Img("Tip", hg, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 290f), new Vector2(1100f, 64f), new Color(0f, 0f, 0f, 0f), glowSprite);
+            tipText = Txt("Tip Text", tipBand.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060f, 60f), body, 26, TextAnchor.MiddleCenter, Color.clear);
 
             playRoot = hg;
             // red box bottom-left: any error or exception, so a screenshot shows what broke
@@ -287,6 +321,42 @@ namespace Embervale
             }
         }
 
+        void UpdateCompass(Game g)
+        {
+            bool show = g.cam != null && !bossGroup.activeSelf && g.State == Game.Mode.Playing;
+            compass.gameObject.SetActive(show);
+            if (!show) return;
+            float yaw = g.cam.transform.eulerAngles.y;
+            const float Half = 100f, Px = 320f;   // degrees shown each side, and their width in pixels
+            foreach (var (t, bearing) in compassMarks)
+            {
+                float rel = Mathf.DeltaAngle(yaw, bearing);
+                t.rectTransform.anchoredPosition = new Vector2(rel / Half * Px, 0f);
+                var c = t.color; c.a = Mathf.Clamp01((Half - Mathf.Abs(rel)) / 25f); t.color = c;
+            }
+            Vector3 me = g.player.transform.position;
+            float Place(Text t, Vector3 at)
+            {
+                Vector3 d = at - me;
+                float rel = Mathf.DeltaAngle(yaw, Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg);
+                float x = Mathf.Clamp(rel / Half * Px, -Px, Px);   // off to the side: sit at the edge
+                t.rectTransform.anchoredPosition = new Vector2(x, 0f);
+                return x;
+            }
+            bool goal = g.Objective(out Vector3 gp, out string gn);
+            compassGoal.gameObject.SetActive(goal);
+            compassGoalName.gameObject.SetActive(goal);
+            if (goal)
+            {
+                float x = Place(compassGoal, gp);
+                compassGoalName.rectTransform.anchoredPosition = new Vector2(Mathf.Clamp(x, -260f, 260f), -14f);
+                compassGoalName.text = gn + "   " + Mathf.RoundToInt(Vector3.Distance(me, gp)) + " m";
+            }
+            bool lost = g.LostEmberPos(out Vector3 lp);
+            compassLost.gameObject.SetActive(lost);
+            if (lost) Place(compassLost, lp);
+        }
+
         public void Banner(string big, string small, Color color, float time = 4f, int size = 96)
         {
             bannerText.text = big; bannerSub.text = small;
@@ -300,16 +370,23 @@ namespace Embervale
         public bool FadeDone => Mathf.Abs(fade.color.a - fadeTarget) < 0.01f;
 
         public void ShowTitle(bool on) { titleGroup.SetActive(on); hudGroup.SetActive(!on); }
-        public void ShowPause(bool on)
+        public void SetTitleText(string press, string hint) { titlePress.text = press; titleHint.text = hint; }
+
+        /// <summary>a short how-to line above the prompt</summary>
+        public void Tip(string s, float time = 6f) { tipText.text = s; tipT = time; }
+
+        public void ShowPause(bool on, int selected = 0)
         {
             pauseGroup.SetActive(on);
+            if (!on) return;
+            Settings.Text(selected, out string n, out string v);
+            setNames.text = n; setValues.text = v;
             pauseText.text =
+                "<color=#f3c06a>W / S  or  D-pad</color>  pick        <color=#f3c06a>A / D</color>  change        <color=#f3c06a>Esc / Start</color>  back to the game\n\n" +
                 "Move  WASD / left stick        Camera  mouse / right stick\n" +
-                "Light attack  LMB / RB        Heavy attack  RMB / RT\n" +
-                "Spin  F / Y        Roll  Space / B        Sprint  Shift / LT\n" +
-                "Block  Ctrl or C / LB        Lock on  Tab, Q or MMB / R3\n" +
-                "Drink flask  R / X        Use, rest  E / A\n\n" +
-                "Esc to go back.";
+                "Light attack  LMB / RB        Heavy attack  RMB / RT        Spin  F / Y\n" +
+                "Roll  Space / B        Sprint  Shift / LT        Block  Ctrl or C / LB  (tap as a hit lands to parry)\n" +
+                "Lock on  Tab, Q or MMB / R3        Drink flask  R / X        Use, rest  E / A";
         }
         public void ShowMenu(bool on, string text = "") { menuGroup.SetActive(on); menuText.text = text; }
         public void SetPrompt(string s) { prompt.text = s; }
@@ -350,6 +427,9 @@ namespace Embervale
 
             toastT -= dt;
             toast.color = new Color(0.93f, 0.87f, 0.76f, Mathf.Clamp01(toastT));
+            tipT -= dt;
+            tipText.color = new Color(0.95f, 0.9f, 0.8f, Mathf.Clamp01(tipT * 2f));
+            tipBand.color = new Color(0f, 0f, 0f, Mathf.Clamp01(tipT * 2f) * 0.75f);
 
             if (titleGroup.activeSelf)
             {
@@ -381,6 +461,7 @@ namespace Embervale
                 }
             }
             else lockImg.gameObject.SetActive(false);
+            UpdateCompass(g);
             UpdateWorldUi(g, dt);
         }
     }

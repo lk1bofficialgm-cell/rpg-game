@@ -42,7 +42,7 @@ namespace Embervale.Tests
             Assert.Greater(g.enemies.Count, 10, "too few enemies");
             Debug.Log("[smoke] built: " + g.enemies.Count + " enemies, terrain " + (g.world.terrain != null));
 
-            g.StartGame();
+            g.StartGame(fresh: true);
             yield return Wait(3f);
             Assert.IsTrue(g.player.Alive, "the knight died standing at the shrine");
             float ground = g.world.GroundY(g.player.transform.position);

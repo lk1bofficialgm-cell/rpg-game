@@ -178,6 +178,48 @@ namespace Embervale
             urp.shadowNormalBias = 0.5f;
         }
 
+        /// <summary>
+        /// Low / Medium / High. High is the full look; Medium drops the far shadows and lens blur; Low also renders
+        /// at a lower resolution with less grass, so it runs on laptops and in browsers.
+        /// </summary>
+        public static void ApplyQuality(int q)
+        {
+            q = Mathf.Clamp(q, 0, 2);
+            QualitySettings.vSyncCount = 1;
+            QualitySettings.softParticles = q > 0;
+            QualitySettings.lodBias = q == 0 ? 1f : q == 1 ? 1.5f : 2f;
+            QualitySettings.anisotropicFiltering = q == 0 ? AnisotropicFiltering.Enable : AnisotropicFiltering.ForceEnable;
+
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (urp != null)
+            {
+                urp.renderScale = q == 0 ? 0.75f : q == 1 ? 0.9f : 1f;
+                urp.msaaSampleCount = q == 0 ? 1 : 2;
+                urp.shadowDistance = q == 0 ? 45f : q == 1 ? 80f : 120f;
+                urp.shadowCascadeCount = q == 0 ? 2 : 4;
+                urp.mainLightShadowmapResolution = q == 0 ? 1024 : q == 1 ? 2048 : 4096;
+                urp.maxAdditionalLightsCount = q == 0 ? 2 : q == 1 ? 4 : 8;
+            }
+            if (Sun != null && Urp)
+                Sun.GetUniversalAdditionalLightData().softShadowQuality = q == 0 ? SoftShadowQuality.Low : q == 1 ? SoftShadowQuality.Medium : SoftShadowQuality.High;
+            if (Dof != null) Dof.active = q == 2;
+
+            var g = Game.I;
+            if (g != null && g.cam != null && g.cam.cam != null && Urp)
+            {
+                var d = g.cam.cam.GetUniversalAdditionalCameraData();
+                d.antialiasing = q == 0 ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                d.antialiasingQuality = q == 2 ? AntialiasingQuality.High : AntialiasingQuality.Medium;
+            }
+            if (g != null && g.world != null && g.world.terrain != null)
+            {
+                var t = g.world.terrain;
+                t.detailObjectDensity = q == 0 ? 0.3f : q == 1 ? 0.6f : 1f;
+                t.detailObjectDistance = q == 0 ? 55f : q == 1 ? 85f : 110f;
+                t.heightmapPixelError = q == 0 ? 8f : q == 1 ? 5f : 3f;
+            }
+        }
+
         public static void SetupLighting()
         {
             // the sun sits low over the boss arena, so the whole walk north is into the light

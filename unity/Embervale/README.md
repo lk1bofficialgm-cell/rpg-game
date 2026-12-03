@@ -39,12 +39,20 @@ If things look pink or flat, use the menu **Embervale → Set Up Project**, then
 
 At a shrine: 1, 2, 3 (or the D-pad) spend embers on Vigor, Strength or Endurance.
 
+**Pause (Esc / Start)** has the settings: Graphics (Low, Medium, High), mouse speed, invert camera, music and
+sound volume. W/S or the D-pad picks a line, A/D changes it. Settings are kept between runs.
+Use **Low** if it lags: it renders at a lower resolution with shorter shadows and less grass.
+
 ## The game
 
 - Start at the **Ember Shrine**. Follow the lanterns north through the **Hollow Ruins** and **Cinder Camp**.
 - Resting refills health and flasks, but brings every foe back.
 - Dying drops your embers where you fell. Get back there to pick them up. Die again first and they are gone.
 - A chest by the pond holds an extra flask.
+- The **compass** at the top points to where to go next (gold diamond) and to your lost embers (red dot).
+- Short tips show the first time you meet a foe, get hit, run low on health, and so on.
+- **The game saves** when you rest, level up, open the chest, die or beat the Warden. On the title screen any key
+  continues; **N** (or Y on a gamepad) starts a new game.
 - **Warden's Rest** is the last shrine. Past it, walk into the fog to face **Varkhul, the Ashen Warden**.
   At half health he gets faster and his hands catch fire.
 

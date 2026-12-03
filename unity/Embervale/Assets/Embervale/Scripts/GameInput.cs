@@ -14,6 +14,7 @@ namespace Embervale
         public static float MouseSensitivity = 0.11f;   // degrees per pixel
         public static float StickSensitivity = 170f;    // degrees per second
         public static bool UsingGamepad { get; private set; }
+        public static bool InvertY;
 
 #if ENABLE_INPUT_SYSTEM
         static Keyboard K => Keyboard.current;
@@ -68,6 +69,7 @@ namespace Embervale
 #elif ENABLE_LEGACY_INPUT_MANAGER
                 v += new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * MouseSensitivity * 10f;
 #endif
+                if (InvertY) v.y = -v.y;
                 return v;
             }
         }
@@ -119,6 +121,13 @@ namespace Embervale
                 return 0;
             }
         }
+        /// <summary>menu steps this frame: -1, 0 or +1 (x = left/right, y = up/down with up = -1)</summary>
+        public static int NavX => (KDown(Key.RightArrow) || KDown(Key.D) || Pad(g => g.dpad.right.wasPressedThisFrame) ? 1 : 0)
+                                - (KDown(Key.LeftArrow) || KDown(Key.A) || Pad(g => g.dpad.left.wasPressedThisFrame) ? 1 : 0);
+        public static int NavY => (KDown(Key.DownArrow) || KDown(Key.S) || Pad(g => g.dpad.down.wasPressedThisFrame) ? 1 : 0)
+                                - (KDown(Key.UpArrow) || KDown(Key.W) || Pad(g => g.dpad.up.wasPressedThisFrame) ? 1 : 0);
+        /// <summary>on the title screen: wipe the save and start over</summary>
+        public static bool NewGame => KDown(Key.Delete) || KDown(Key.Backspace) || KDown(Key.N) || Pad(g => g.buttonNorth.wasPressedThisFrame);
         public static bool AnyKey
         {
             get
@@ -143,6 +152,9 @@ namespace Embervale
         public static bool BlockHeld => Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.C);
         public static bool SprintHeld => Input.GetKey(KeyCode.LeftShift);
         public static int Choice => Input.GetKeyDown(KeyCode.Alpha1) ? 1 : Input.GetKeyDown(KeyCode.Alpha2) ? 2 : Input.GetKeyDown(KeyCode.Alpha3) ? 3 : 0;
+        public static int NavX => (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D) ? 1 : 0) - (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A) ? 1 : 0);
+        public static int NavY => (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S) ? 1 : 0) - (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W) ? 1 : 0);
+        public static bool NewGame => Input.GetKeyDown(KeyCode.Delete) || Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.N);
         public static bool AnyKey => Input.anyKeyDown;
 #else
         public static bool Light => false; public static bool Heavy => false; public static bool Special => false;
@@ -150,6 +162,7 @@ namespace Embervale
         public static bool LockOn => false; public static bool Pause => false; public static bool Back => false; public static bool Help => false;
         public static bool BlockHeld => false; public static bool SprintHeld => false;
         public static int Choice => 0; public static bool AnyKey => true;
+        public static int NavX => 0; public static int NavY => 0; public static bool NewGame => false;
 #endif
 
         public static string Label(string action)
@@ -167,6 +180,7 @@ namespace Embervale
                     case "block": return "LB";
                     case "lock": return "R3";
                     case "back": return "B";
+                    case "new": return "Y";
                 }
             }
             switch (action)
@@ -180,6 +194,7 @@ namespace Embervale
                 case "block": return "Ctrl";
                 case "lock": return "Tab";
                 case "back": return "Esc";
+                case "new": return "N";
             }
             return action;
         }
