@@ -35,14 +35,18 @@ namespace Embervale.EditorTools
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
             PlayerSettings.allowedAutorotateToPortrait = true;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
-            foreach (var t in new[] { UnityEditor.Build.NamedBuildTarget.Android, UnityEditor.Build.NamedBuildTarget.iOS })
+            try
             {
-                string id = PlayerSettings.GetApplicationIdentifier(t);
-                if (string.IsNullOrEmpty(id) || id.StartsWith("com.DefaultCompany") || id.StartsWith("com.Embervale.Embervale"))
-                    PlayerSettings.SetApplicationIdentifier(t, "com.embervale.game");
+                foreach (var t in new[] { UnityEditor.Build.NamedBuildTarget.Android, UnityEditor.Build.NamedBuildTarget.iOS })
+                {
+                    string id = PlayerSettings.GetApplicationIdentifier(t);
+                    if (string.IsNullOrEmpty(id) || id.StartsWith("com.DefaultCompany") || id.StartsWith("com.Embervale.Embervale"))
+                        PlayerSettings.SetApplicationIdentifier(t, "com.embervale.game");
+                }
+                PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             }
-            PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            catch (Exception e) { Debug.Log("Embervale set-up: phone settings skipped (" + e.Message + ")"); }
 
             if (!File.Exists(ScenePath))
             {
@@ -65,6 +69,29 @@ namespace Embervale.EditorTools
             bool listed = false;
             foreach (var s in EditorBuildSettings.scenes) if (s.path == ScenePath) listed = true;
             if (!listed) EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+        }
+
+        /// <summary>
+        /// Builds the browser version into unity/Build/Web. Used by the GitHub build (.github/workflows/unity-web.yml)
+        /// and from the menu. Gzip with a decompression fallback, so it runs on any plain web host (GitHub Pages too).
+        /// </summary>
+        [MenuItem("Embervale/Build for the web")]
+        public static void BuildWeb()
+        {
+            Run();
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.WebGL.dataCaching = true;
+            string outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Build", "Web"));
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = outDir,
+                target = BuildTarget.WebGL,
+                options = BuildOptions.None,
+            });
+            Debug.Log("Embervale web build: " + report.summary.result + " -> " + outDir);
+            if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }
 
         [MenuItem("Embervale/Open the game scene")]
