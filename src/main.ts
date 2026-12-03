@@ -35,6 +35,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
 import { Particles, audioStart, isMuted, kitSfx, matOf, musicTick, setMusic, sfx, soundProbe, toggleMute, weatherSfx } from './fx';
 import { createStorm } from './storm';
+import { HEART, HOLLOW, HOLLOW_RIM_Z, HOLLOW_ENTRY, HOLLOW_EXIT, HOLLOW_WAKE, buildHollow, emberShrine, hollowCollide, hollowGround, hollowWalkable, inHollow, type EmberShrine } from './hollow';
 import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -357,10 +358,11 @@ function dressWorld() {
   }
 }
 
+// The outdoors includes the Hollow (far south of the map, z > 200): walking, ground and collisions route there.
 const outdoorLevel: Level = {
-  walkable: worldWalkable,
-  groundY: worldGroundY,
-  collide: (p, r) => { worldCollide(p, r); outdoorCollide(p, r); },
+  walkable: (x, z) => (inHollow(x, z) ? hollowWalkable(x, z) : worldWalkable(x, z)),
+  groundY: (x, z) => (inHollow(x, z) ? hollowGround(x, z) : worldGroundY(x, z)),
+  collide: (p, r) => { if (inHollow(p.x, p.z)) hollowCollide(p, r); else { worldCollide(p, r); outdoorCollide(p, r); } },
 };
 let level: Level = outdoorLevel;
 const walkable = (x: number, z: number) => level.walkable(x, z);
@@ -373,6 +375,7 @@ const sparks = new Particles(scene, 900, true);
 const dust = new Particles(scene, 500, false);
 // Thunderstorms (storm.ts): they come and go on their own outdoors; ?weather=storm or ?weather=clear pins one
 const storm = createStorm(scene, groundY, mobile);
+const hollow = buildHollow(scene);
 storm.pickTarget = (x, z) => {
   const near = enemies.filter((e) => e.state !== 'dead' && Math.hypot(e.x - x, e.z - z) < 26 && Math.hypot(e.x - x, e.z - z) > 4);
   const e = near[Math.floor(Math.random() * near.length)];
@@ -389,7 +392,9 @@ const SWORDS = [
   { name: 'Ember Blade', cost: 120, atk: 16, glow: '#ff6a00' },
   { name: 'Starfall Edge', cost: 240, atk: 28, glow: '#4ab3ff' },
 ];
-const SPAWN = { x: 0, z: 88 };
+const VALLEY_START = { x: 0, z: 88 }; // bots start here, in the valley
+// every hero wakes in the Hollow, by the Ember Shrine
+const SPAWN = { x: HOLLOW_WAKE.x, z: HOLLOW_WAKE.z };
 const P = {
   x: SPAWN.x, z: SPAWN.z, y: 0, face: Math.PI,
   hp: 100, maxHp: 100, mp: 50, maxMp: 50, st: 100, maxSt: 100,
@@ -1878,14 +1883,15 @@ const npcById = (id: string) => npcs.find((n) => n.id === id)!;
 let stage = 0, kills = 0, killsAtStage = 0, playTime = 0;
 
 const elder = knightModel('elder', 0.92, 'elder');
-addNPC('elder', 'Elder Maren', elder, -3.2, 74.5, Math.PI * 0.75, () => {
+addNPC('elder', 'Elder Maren', elder, HOLLOW.x - 3.6, HOLLOW.z + 5.4, Math.atan2(3.6, -1.2), () => {
   const E = 'Elder Maren';
   if (stage === 0) return {
     name: E, lines: [
-      'Ah, a knight! The stars said you would come.',
+      'You wake at last. The ember kept you warm while you slept, knight. It chose you.',
       'Long ago, our ancestors sealed the Stone Warden beneath Warden Pass, in the northern mountains.',
       'Last night the mountain shook. The seal is breaking, and monsters are pouring into our fields.',
-      'Before anything else, you must grow stronger. Clear out the monsters in the fields beyond the village.',
+      'Before anything else, you must grow stronger. Take the root tunnel north, toward the light. It opens above the village. Clear out the monsters in the fields beyond it.',
+      'Rest at any Ember Shrine you find. The roots link them all, and you will wake by the last one you touched.',
       'Tip: hit fast with your sword, and roll through attacks when monsters flash red!',
     ], onEnd: () => setStage(1),
   };
@@ -1907,7 +1913,7 @@ addNPC('healer', 'Healer Lysa', knightModel('healer', 0.88, 'healer'), 9.5, 70.5
   name: 'Healer Lysa', lines: ['Hold still... let the light mend you.', 'Your HP and MP are fully restored!'],
   onEnd: () => { P.hp = P.maxHp; P.mp = P.maxMp; sfx.heal(); sparks.burst(P.x, P.y + 1, P.z, '#5dff8a', 30, 3, 0.1, 1, -1, 3); },
 }));
-addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88, 'merchant'), -6.5, 83.5, Math.PI, () => null);
+addNPC('shop', 'Pip the Merchant', knightModel('merchant', 0.88, 'merchant'), HOLLOW.x + 6.8, HOLLOW.z + 2.2, -Math.PI / 2, () => null); // keeps shop in the Hollow
 npcById('shop').shop = 'pip';
 addNPC('smith', 'Bram the Blacksmith', knightModel('smith', 1.0, 'smith'), 4.8, 81.6, Math.PI * 0.8, () => null);
 npcById('smith').shop = 'bram';
@@ -2130,6 +2136,97 @@ const loreStones = LORE.map(([x0, z0, text], i) => {
 // The fairy fountain
 const [fx0, fz0] = findWalkable(84, 84);
 const FOUNTAIN = { x: fx0, z: fz0 };
+
+// ---------- The Hollow's cave mouth and the Ember Shrines (rest, heal, wake here, travel between them) ----------
+const hollowMouth = (() => {
+  const [x, z] = findWalkable(0, 101);
+  const face = Math.atan2(VILLAGE.x - x, VILLAGE.z - z);
+  const g = caveEntrance('#ff7a32');
+  g.scale.setScalar(1.5);
+  g.position.set(x, worldGroundY(x, z) - 0.3, z);
+  g.rotation.y = face;
+  outdoor.add(g);
+  return { x, z, face };
+})();
+interface Shrine { id: string; name: string; x: number; z: number; s: EmberShrine }
+const SHRINES: Shrine[] = [
+  { id: 'hollow', name: 'The Hollow', x: HEART.x, z: HEART.z, s: hollow.heart },
+  ...([['cliff', 'Cliffside', hollowMouth.x - 7, hollowMouth.z - 4], ['camp', "Warlord's Ridge", MALGRATH_CAMP.x + 16, MALGRATH_CAMP.z + 10], ['pass', "Warden's Pass", GATE.x + 7, GATE.z + 9]] as const).map(([id, name, x0, z0]) => {
+    const [x, z] = findWalkable(x0, z0);
+    const s = emberShrine(0.75, false);
+    s.group.position.set(x, worldGroundY(x, z) - 0.05, z);
+    outdoor.add(s.group);
+    return { id, name, x, z, s };
+  }),
+];
+let restAt = 'hollow';
+const kindled = (s: Shrine) => s.id === 'hollow' || flags.has(`shrine:${s.id}`);
+const shrineById = (id: string) => SHRINES.find((s) => s.id === id) ?? SHRINES[0];
+/** put the hero in front of a shrine (waking, travelling) */
+function standAt(s: Shrine) {
+  if (s.id === 'hollow') { P.x = HOLLOW_WAKE.x; P.z = HOLLOW_WAKE.z; P.face = HOLLOW_WAKE.face; }
+  else {
+    const [x, z] = findWalkable(s.x, s.z + 2.8);
+    P.x = x; P.z = z; P.face = Math.atan2(s.x - x, s.z - z);
+  }
+  P.state = 'idle'; P.kbx = P.kbz = 0;
+  camYaw = P.face + Math.PI;
+  camPos.set(P.x + Math.sin(camYaw) * 9, P.y + 7, P.z + Math.cos(camYaw) * 9);
+}
+function restAtShrine(s: Shrine) {
+  const first = !kindled(s);
+  if (first) flags.add(`shrine:${s.id}`);
+  restAt = s.id;
+  P.hp = P.maxHp; P.mp = P.maxMp; P.st = P.maxSt;
+  sfx.heal();
+  sparks.burst(s.x, (s.id === 'hollow' ? 2.6 : 1.6), s.z, '#ff9a4a', 40, 3, 0.1, 1.2, -1, 3);
+  save();
+  const others = SHRINES.filter((o) => o !== s && kindled(o));
+  openDialog({
+    name: `Ember Shrine · ${s.name}`,
+    lines: [
+      first ? 'The ember catches. Warmth floods back into the old stone. If you fall, you will wake here.' : 'You rest by the ember. Your wounds close. If you fall, you will wake here.',
+      ...(others.length ? ['The embers are linked by the roots of the old tree. Travel to another shrine?'] : []),
+    ],
+    choices: others.length ? [...others.map((o) => ({ label: `Travel to ${o.name}`, act: () => { setTimeout(() => travelTo(o), 0); } })), { label: 'Stay', act: () => {} }] : undefined,
+  });
+}
+function travelTo(s: Shrine) {
+  transition(() => { leaveDungeonWorld(); standAt(s); clearClick(); save(); toast(s.name, 'level'); });
+}
+function enterHollow() {
+  transition(() => {
+    P.x = HOLLOW_ENTRY.x; P.z = HOLLOW_ENTRY.z; P.face = HOLLOW_ENTRY.face;
+    P.state = 'idle'; P.kbx = P.kbz = 0;
+    camYaw = P.face + Math.PI;
+    camPos.set(P.x + Math.sin(camYaw) * 9, P.y + 8, P.z + Math.cos(camYaw) * 9);
+    clearClick(); save();
+    toast('Entering|The Hollow', 'level');
+  });
+}
+function leaveHollow() {
+  transition(() => {
+    const [x, z] = front(hollowMouth, 7.5);
+    P.x = x; P.z = z; P.face = hollowMouth.face;
+    P.state = 'idle'; P.kbx = P.kbz = 0;
+    camYaw = P.face + Math.PI + 0.8; // off to one side, so the camera is not inside the cave mouth's rocks
+    camPos.set(P.x + Math.sin(camYaw) * 9, P.y + 6, P.z + Math.cos(camYaw) * 9);
+    clearClick();
+    if (!flags.has('seenValley')) { flags.add('seenValley'); setTimeout(startReveal, 0); }
+    else toast('Embervale|The Ashen Valley', 'level');
+    save();
+  });
+}
+/** each frame: the shrines glow, the cavern lights, walking out of the tunnel into the light */
+function updateHollow() {
+  const hol = inHollow(P.x, P.z) && mode !== 'title';
+  if (!dungeon) outdoor.visible = !hol;
+  hollow.group.visible = hol && !dungeon;
+  mm.style.visibility = hol ? 'hidden' : '';
+  if (hol) hollow.update(time, Math.max(0, 1 - Math.hypot(P.x - HEART.x, P.z - HEART.z) / 8));
+  else for (const s of SHRINES) if (s.id !== 'hollow' && Math.abs(s.x - P.x) + Math.abs(s.z - P.z) < 90) s.s.update(time, kindled(s) ? 0.01 : 0);
+  if (hol && mode === 'play' && Math.hypot(P.x - HOLLOW_EXIT.x, P.z - HOLLOW_EXIT.z) < 2.4) leaveHollow();
+}
 const fountainG = fountain();
 fountainG.position.set(fx0, worldGroundY(fx0, fz0) - 0.1, fz0);
 outdoor.add(fountainG);
@@ -2153,6 +2250,8 @@ function outdoorCollide(p: { x: number; z: number }, r: number) {
   };
   if (!flags.has('secret:boulder')) circle(boulderPos.x, boulderPos.z, 2.3);
   for (const e of entrances) circle(e.x, e.z, 2);
+  for (const s of SHRINES) if (s.id !== 'hollow') circle(s.x, s.z, 1.5);
+  circle(hollowMouth.x, hollowMouth.z, 2.8);
   circle(FOUNTAIN.x, FOUNTAIN.z, 2.7);
   for (const l of loreStones) circle(l.x, l.z, 0.7);
 }
@@ -2375,7 +2474,7 @@ const QUEST_TITLES = [
 ];
 const entranceOf = (id: string) => entrances.find((e) => e.d.def.id === id)!;
 const QUESTS: Array<{ text: () => string; target: () => [number, number] | null }> = [
-  { text: () => 'Talk to Elder Maren by the village well', target: () => [npcById('elder').x, npcById('elder').z] },
+  { text: () => 'Talk to Elder Maren by the Ember Shrine', target: () => [npcById('elder').x, npcById('elder').z] },
   { text: () => `Defeat monsters in the fields (${Math.min(6, kills - killsAtStage)}/6)`, target: () => nearestZone() },
   { text: () => 'Return to Elder Maren', target: () => [npcById('elder').x, npcById('elder').z] },
   { text: () => `Forge a better sword at Bram's forge (${SWORDS[1].cost}g)`, target: () => [npcById('smith').x, npcById('smith').z] },
@@ -2496,6 +2595,8 @@ function spots(): Spot[] {
       out.push({ x, z, label: `Enter ${e.d.def.name}`, act: () => enterDungeon(e) });
     }
     { const [x, z] = front(depthsEnt, 2.4); out.push({ x, z, label: 'Enter the Endless Depths', act: () => openDialog(depthsDialog()) }); }
+    for (const s of SHRINES) out.push({ x: s.x, z: s.z, r: s.id === 'hollow' ? 4.6 : 3.4, label: kindled(s) ? 'Rest at the Ember Shrine' : 'Kindle the Ember Shrine', act: () => restAtShrine(s) });
+    { const [x, z] = front(hollowMouth, 2.6); out.push({ x, z, r: 3.2, label: 'Enter the Hollow', act: enterHollow }); }
     for (const l of loreStones) out.push({ x: l.x, z: l.z, label: 'Read the rune stone', act: () => readLore(l.i) });
     out.push({ x: FOUNTAIN.x, z: FOUNTAIN.z, r: 4.4, label: 'Drink from the fountain', act: drinkFountain });
     if (!flags.has('gate')) out.push({ x: GATE.x, z: GATE.z + 2.5, r: 4.5, label: 'Inspect the Warden Seal', act: inspectGate });
@@ -2620,7 +2721,7 @@ function saveData() {
       gear: Object.values(gear), bag, depthBest, cls: heroClass,
       baseAtk: P.baseAtk, sword: P.sword, stage, kills, killsAtStage, chests: chests.filter((c) => c.opened && !c.where.startsWith('depths')).map((c) => c.id),
       flags: [...flags].filter((f) => !f.includes('depths-')), shards, keys: P.keys, camSens, tut: tut.step,
-      beaten: B.beaten, dayT, playTime,
+      beaten: B.beaten, dayT, playTime, restAt,
   };
 }
 function save() {
@@ -2643,6 +2744,7 @@ function applySave(s: Record<string, unknown>) {
   P.baseAtk = n('baseAtk', 12); P.sword = clamp(n('sword', 0), 0, SWORDS.length - 1);
   stage = clamp(n('stage', 0), 0, QUESTS.length - 1); kills = n('kills', 0); killsAtStage = n('killsAtStage', 0);
   dayT = n('dayT', 0.12); playTime = n('playTime', 0);
+  restAt = typeof s.restAt === 'string' ? s.restAt : 'hollow';
   const opened = Array.isArray(s.chests) ? (s.chests as string[]) : [];
   for (const c of chests) if (opened.includes(c.id)) { c.opened = true; c.m.parts.lid.rotation.x = -1.9; }
   if (s.beaten) { B.beaten = true; scene.remove(B.m.root); }
@@ -2714,7 +2816,7 @@ function showHowTo() {
         <section>
           <div class="label">Your quest</div>
           <ol class="steps">
-            <li><b>Meet Elder Maren</b><span>She waits by the well in the village where you start.</span></li>
+            <li><b>Meet Elder Maren</b><span>She waits by the Ember Shrine in the Hollow, where you wake.</span></li>
             <li><b>Grow stronger</b><span>Fight monsters in the fields to level up and earn gold.</span></li>
             <li><b>Find 2 ember shards</b><span>One in the Mossy Crypt to the west, one in the Ember Mines to the east.</span></li>
             <li><b>Break the Warden seal</b><span>Climb the northern pass and defeat the Stone Warden.</span></li>
@@ -2781,6 +2883,9 @@ function startGame(s: Record<string, unknown> | null, cls?: HeroClass) {
     const C = CLASSES[heroClass];
     if (HERO_X) { P.hp = P.maxHp = C.hp; P.mp = P.maxMp = C.mp; P.baseAtk = C.atk; }
     setSwordGlow(); dayT = 0.1; void setHeroTier(0, false);
+    introKind = 'wake';
+    if (botOn) { P.x = VALLEY_START.x; P.z = VALLEY_START.z; }
+    else { P.x = HOLLOW_WAKE.x; P.z = HOLLOW_WAKE.z; P.face = HOLLOW_WAKE.face; }
   }
   screen.hidden = true;
   howEl.hidden = true;
@@ -2797,12 +2902,21 @@ function startGame(s: Record<string, unknown> | null, cls?: HeroClass) {
 }
 
 // ---------- Intro fly-in ----------
-let introT = 0, introStart = 0;
+let introT = 0;
+/** 'wake': a new hero in the Hollow; 'reveal': the first step out of the tunnel, the valley opens up */
+let introKind: 'wake' | 'reveal' = 'wake';
+function startReveal() {
+  introKind = 'reveal';
+  startIntro();
+}
 const INTRO_LEN = 7;
 function startIntro() {
+  const cap = document.querySelector('#letterbox .caption');
+  if (cap) cap.innerHTML = introKind === 'reveal'
+    ? '<div class="c1">The Valley of Embervale</div><div class="c2">Beneath the northern mountains, the Stone Warden stirs…</div>'
+    : '<div class="c1">The Hollow</div><div class="c2">Under the roots of the dead Ember Tree, a last fire still burns…</div>';
   mode = 'intro';
   introT = 0;
-  introStart = performance.now();
   $('letterbox').hidden = false;
   $('hud').hidden = true;
 }
@@ -2811,6 +2925,7 @@ function endIntro() {
   mode = 'play';
   $('letterbox').hidden = true;
   $('hud').hidden = false;
+  if (introKind === 'reveal') { introKind = 'wake'; if (stage <= 1) toast('Clear the fields of monsters', 'quest'); return; }
   toast('Talk to Elder Maren', 'quest');
 }
 
@@ -3473,8 +3588,8 @@ function showDeath() {
   screen.className = 'dead';
   const toll = Math.floor(P.gold * 0.25);
   screen.innerHTML = `<div class="card"><div class="kicker tag">Defeated</div><h1>You fell</h1>
-    <div class="sub">${toll ? `You will wake in the village. ${toll} of your ${P.gold} gold stays where you fell.` : 'You will wake in the village. You had no gold to lose.'}</div>
-    <div class="btns"><button id="b-rise" class="primary">Wake in the village</button></div>
+    <div class="sub">${toll ? `You will wake at the Ember Shrine of ${shrineById(restAt).name}. ${toll} of your ${P.gold} gold stays where you fell.` : `You will wake at the Ember Shrine of ${shrineById(restAt).name}. You had no gold to lose.`}</div>
+    <div class="btns"><button id="b-rise" class="primary">Rise</button></div>
     <div class="note">Your level, gear and quest are safe.</div></div>`;
   $('b-rise').onclick = () => {
     const lost = Math.floor(P.gold * 0.25);
@@ -3482,10 +3597,7 @@ function showDeath() {
     // If you fell inside a dungeon, wake up outside in the village, not in the dark.
     leaveDungeonWorld();
     bossBar.hidden = true;
-    P.x = SPAWN.x; P.z = SPAWN.z; P.face = Math.PI;
-    P.kbx = P.kbz = 0;
-    camYaw = 0;
-    camPos.set(P.x, P.y + 10, P.z + 8);
+    standAt(shrineById(restAt));
     P.hp = P.maxHp; P.mp = P.maxMp; P.st = P.maxSt;
     P.state = 'idle'; P.iframes = 2;
     kit.reset();
@@ -3824,6 +3936,7 @@ const slotPotion = $('slot-potion'), potSlot = $('potslot'), blockSlot = $('bloc
 /** The name of the area the hero is in, shown above the minimap. */
 function zoneName() {
   if (dungeon) return dungeon.def.name;
+  if (inHollow(P.x, P.z)) return P.z > HOLLOW_RIM_Z ? 'The Hollow' : 'The Root Tunnel';
   const vd = Math.hypot(P.x - VILLAGE.x, P.z - VILLAGE.z);
   if (vd < 26) return 'Embervale Village';
   if (Math.hypot(P.x - ARENA.x, P.z - ARENA.z) < ARENA.r + 4) return "Warden's Arena";
@@ -4025,6 +4138,29 @@ function updateSky(dt: number) {
     grade.uniforms.uVig.value = HERO_X ? 0.3 : 0.55;
     return;
   }
+  if (inHollow(P.x, P.z) && mode !== 'title') {
+    // the Hollow: a warm-black cave; the ember, the braziers and one pale shaft of daylight are the light
+    (scene.background as THREE.Color).set('#060508');
+    fog.color.set('#0d0b0a'); fog.near = 20; fog.far = 66;
+    skyDome.visible = false;
+    sun.intensity = 0.35; sun.color.set('#8b9cc0');
+    sun.position.set(P.x + 18, P.y + 60, P.z + 12); sun.target.position.set(P.x, P.y, P.z);
+    hemi.intensity = 1.25; hemi.color.set('#7a7088'); hemi.groundColor.set('#3a2a20');
+    scene.environmentIntensity = 0.3;
+    villageLight.intensity = 0;
+    playerLight.position.set(P.x, P.y + 3, P.z); playerLight.intensity = 9; playerLight.distance = 16;
+    const near = hollow.braziers.slice().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+    torchLights.forEach((l, i) => {
+      const t = near[i];
+      if (!t || Math.hypot(t.x - P.x, t.z - P.z) > 30) { l.intensity = 0; return; }
+      l.position.set(t.x, t.y, t.z); l.color.set('#ff9a4a'); l.distance = 18;
+      l.intensity = 22 + Math.sin(time * 13 + i * 2) * 2 + Math.sin(time * 7.3 + i) * 2;
+    });
+    grade.uniforms.uVig.value = 0.45;
+    world.setNight(0, fog.color); // (no stars down here)
+    if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
+    return;
+  }
   skyDome.visible = true;
   grade.uniforms.uVig.value = 0.38;
   fog.near = mode === 'intro' ? (HERO_X ? 90 : 150) : HERO_X ? 24 : 55; // grim look: the fog sits close and heavy
@@ -4086,7 +4222,7 @@ function updateSky(dt: number) {
 const stormGrey = new THREE.Color('#2a2f37'), stormTop = new THREE.Color('#0a0c11'), flashSky = new THREE.Color('#9aa8c8'), flashHemi = new THREE.Color('#d0dcff');
 let stormSaid = false;
 function updateStorm(dt: number) {
-  const outside = !dungeon && mode !== 'title' && mode !== 'intro';
+  const outside = !dungeon && mode !== 'title' && mode !== 'intro' && !inHollow(P.x, P.z);
   const s = storm.update(dt, { x: P.x, z: P.z, outside });
   const w = outside ? storm.level : 0;
   weatherSfx.rain(w);
@@ -4161,7 +4297,7 @@ function updateCamera(dt: number) {
     return;
   }
   if (mode === 'intro') {
-    introT = (performance.now() - introStart) / 1000;
+    introT += Math.min(dt, 0.05); // frame time, so a slow first frame (shaders compiling) does not eat the shot
     const t = Math.min(1, introT / INTRO_LEN);
     const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     const end = new THREE.Vector3(
@@ -4169,20 +4305,34 @@ function updateCamera(dt: number) {
       P.y + 1.6 + Math.sin(camPitch) * camDist,
       P.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist,
     );
-    const start = new THREE.Vector3(P.x + 45, 70, P.z + 75);
+    if (introKind === 'reveal') {
+      // from behind the hero, crane up and out over the valley, hold, and come back down
+      const w = THREE.MathUtils.smoothstep(t, 0, 0.38) * (1 - THREE.MathUtils.smoothstep(t, 0.72, 1));
+      const fx = Math.sin(P.face), fz = Math.cos(P.face);
+      const wide = new THREE.Vector3(P.x - fx * 7 + fz * 6, P.y + 24, P.z - fz * 7 - fx * 6);
+      const pos = end.clone().lerp(wide, w);
+      camPos.copy(pos); camera.position.copy(pos);
+      const look = new THREE.Vector3(P.x, P.y + 1.6, P.z).lerp(new THREE.Vector3(P.x + fx * 70, 0, P.z + fz * 70), w);
+      camera.lookAt(look);
+      if (introT >= INTRO_LEN) endIntro();
+      return;
+    }
+    const cave = inHollow(P.x, P.z);
+    const start = cave ? new THREE.Vector3(HEART.x + 9, 15, HEART.z + 13) : new THREE.Vector3(P.x + 45, 70, P.z + 75);
     const pos = start.lerp(end, k);
-    pos.y += Math.sin(k * Math.PI) * 12;
+    pos.y += Math.sin(k * Math.PI) * (cave ? 2 : 12);
     camPos.copy(pos);
     camera.position.copy(pos);
-    const look = new THREE.Vector3(0, 0, 10).lerp(new THREE.Vector3(P.x, P.y + 1.6, P.z), k);
+    const look = (cave ? new THREE.Vector3(HEART.x, 2.4, HEART.z) : new THREE.Vector3(0, 0, 10)).lerp(new THREE.Vector3(P.x, P.y + 1.6, P.z), k);
     camera.lookAt(look);
     if (introT >= INTRO_LEN) endIntro();
     return;
   }
   const bossFight = !B.beaten && B.state !== 'sleep';
-  const dist = dungeon ? Math.min(camDist, 13) + (bossBar.hidden ? 0 : 2) : camDist + (bossFight ? 4 : 0);
+  const hol = !dungeon && inHollow(P.x, P.z);
+  const dist = dungeon ? Math.min(camDist, 13) + (bossBar.hidden ? 0 : 2) : hol ? Math.min(camDist, 12) : camDist + (bossFight ? 4 : 0);
   // Dungeons keep a fairly high camera, but walls now push it in (below), so it can sit lower than before.
-  const pitch = dungeon ? Math.max(camPitch, 0.7) : camPitch;
+  const pitch = dungeon ? Math.max(camPitch, 0.7) : hol ? Math.max(camPitch, P.z > HOLLOW_RIM_Z ? 0.8 : 1.0) : camPitch;
   // Look a little ahead of where the hero is going, so you see what's coming
   const pvx = dt > 0 ? (P.x - camLead.px) / dt : 0, pvz = dt > 0 ? (P.z - camLead.pz) / dt : 0;
   camLead.px = P.x; camLead.pz = P.z;
@@ -4195,6 +4345,11 @@ function updateCamera(dt: number) {
     ty + Math.sin(pitch) * dist,
     tz + Math.cos(camYaw) * Math.cos(pitch) * dist,
   );
+  if (hol && P.z > HOLLOW_RIM_Z) {
+    // keep the camera inside the cavern walls
+    const dx = want.x - HOLLOW.x, dz = want.z - HOLLOW.z, d = Math.hypot(dx, dz), lim = HOLLOW.r + 1.5;
+    if (d > lim) { want.x = HOLLOW.x + (dx / d) * lim; want.z = HOLLOW.z + (dz / d) * lim; }
+  }
   if (!dungeon) {
     // Pull the camera in if a hill or mountain is between it and the hero
     for (let i = 1; i <= 12; i++) {
@@ -4815,7 +4970,8 @@ function loop(now: number) {
   }
   updateSky(realDt);
   updateStorm(realDt);
-  setMusic(mode === 'title' ? 'adventure' : !bossBar.hidden ? 'boss' : dungeon ? 'dungeon' : night > 0.6 ? 'night' : 'adventure');
+  updateHollow();
+  setMusic(mode === 'title' ? 'adventure' : !bossBar.hidden ? 'boss' : dungeon ? 'dungeon' : night > 0.6 || inHollow(P.x, P.z) ? 'night' : 'adventure');
   musicTick();
   updateVfx(realDt);
   sparks.update(realDt);
