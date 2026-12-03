@@ -5069,7 +5069,8 @@ if (botOn) {
 // Main loop
 // =====================================================================
 /** Film mode for making videos (?debug only): frames are stepped by hand and the camera is scripted. */
-const cine: { manual: boolean; cam: { pos: number[]; look: number[]; fov: number; focus?: number; ap?: number } | null } = { manual: false, cam: null };
+/** film mode (?debug only). `ui`: a gameplay shot, so loot and markers stay visible */
+const cine: { manual: boolean; ui: boolean; cam: { pos: number[]; look: number[]; fov: number; focus?: number; ap?: number } | null } = { manual: false, ui: false, cam: null };
 let last = performance.now();
 let saveT = 0, stepT = 0;
 function loop(now: number) {
@@ -5152,9 +5153,10 @@ function loop(now: number) {
   }
   skyDome.position.copy(camera.position);
   if (mode === 'play' && !botOn && !cine.manual) autoGfx(realDt);
-  if (cine.manual) {
+  if (cine.manual && !cine.ui) {
     // film mode: hide what only a player needs (quest markers, loot on the ground, attack warnings)
     for (const n of npcs) n.mark.visible = false;
+    beam.visible = false;
     for (const d of drops) d.mesh.visible = false;
     for (const e of enemies) if (e.tg) e.tg.mark.g.visible = false;
   }
@@ -5190,9 +5192,9 @@ if (new URLSearchParams(location.search).has('debug')) {
       P, B, enemies, npcs, engine, setStage, startGame, chests, SHRINES, restAtShrine, flaskMax, get lostGold() { return lostGold; }, arenaFog, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady, toast, floatText,
       openMenu, closeMenu, renderMenu, showDeath, victory, showHowTo, showTitle, online, setHeroView: (v: 'bag' | 'stats') => { heroView = v; }, pick: (id: string | null) => { selItem = id; },
-      cine, step: (ms: number) => loop(last + ms), groundY,
+      cine, step: (ms: number) => loop(last + ms), groundY, applyFlags, bossStart, walkTo: (x: number, z: number) => { moveTarget = { x, z }; }, setCam: (yaw: number, pitch?: number, dist?: number) => { camYaw = yaw; if (pitch !== undefined) camPitch = pitch; if (dist !== undefined) camDist = dist; },
       /** game.picture('chunky' | 'crisp' | 'sharp') sets the Picture setting; game.picture() reports the chunky-pixel fit. */
-      picture: (p?: Picture) => { if (p) setPicture(p); const b = renderer.getDrawingBufferSize(new THREE.Vector2()); return { picture, on: PIXEL_LOOK, gfx, ...(PIXEL_LOOK ? pictureFit() : {}), pr: renderer.getPixelRatio(), buf: [b.x, b.y], samples: composer?.renderTarget1.samples ?? 0 }; }, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number) => setHeroTier(t, true), tierCanvases,attack, roll, fire, sparks, scene,
+      picture: (p?: Picture) => { if (p) setPicture(p); const b = renderer.getDrawingBufferSize(new THREE.Vector2()); return { picture, on: PIXEL_LOOK, gfx, ...(PIXEL_LOOK ? pictureFit() : {}), pr: renderer.getPixelRatio(), buf: [b.x, b.y], samples: composer?.renderTarget1.samples ?? 0 }; }, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number, quiet = false) => setHeroTier(t, !quiet), tierCanvases,attack, roll, fire, sparks, scene,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       kit, vfxStats, clearVfx, setHeroClass, classAsset, CLASSES, CLASS_IDS, GRIP_TUNE, MOVE_TIMING, newGame, get heroClass() { return heroClass; }, get reaperBody() { return reaperBody; }, get freeze() { return freeze; }, get shake() { return shake; },
