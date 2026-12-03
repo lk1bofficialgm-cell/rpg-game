@@ -423,6 +423,8 @@ kbd {
 .menu-list .confirm { margin: 0 0 8px 34px; font-size: 15px; color: var(--bone-1); }
 .lobby .tip { display: grid; justify-items: start; gap: 5px; max-width: 360px; padding-left: 34px; font-size: 13px; line-height: 1.45; color: var(--bone-2); }
 .lobby .tip b { font-weight: 400; }
+/* While the sign-in form is open the tip steps aside, so the buttons stay on screen */
+.lobby:has(.acct) .tip { display: none; }
 .hero-tag { position: absolute; right: max(4vw, 20px, env(safe-area-inset-right)); bottom: max(5vh, 24px, env(safe-area-inset-bottom)); display: grid; justify-items: end; gap: 4px; text-align: right; }
 .hero-tag b { font-family: var(--font-px); font-weight: 700; font-size: 48px; line-height: 1; color: var(--bone-1); text-shadow: 3px 3px 0 var(--soot-0); }
 .hero-tag small { font-size: 13px; color: var(--bone-1); text-shadow: var(--outline); max-width: 46vw; }
@@ -681,6 +683,8 @@ kbd {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--soot-2); border-top: 2px solid var(--iron-2);
 }
 #menu footer .hint, #shop footer .hint { margin: 0; }
+/* Only one ember button at a time: while an item tag offers Equip, Resume goes quiet */
+#menu .panel:has(.ibtns .primary) #resume { background: var(--soot-2); border-color: var(--iron-3); color: var(--bone-1); }
 
 /* -------------------------------------------------------------------------
    Pause menu
@@ -832,7 +836,8 @@ blockquote { margin: 0 0 6px; padding: 8px 12px; background: var(--soot-2); bord
 
 /* ---- Map ---- */
 .mapwrap { display: grid; grid-template-columns: auto minmax(0, 240px); justify-content: center; gap: 24px; align-items: start; }
-#bigmap, .legend i { filter: saturate(0.5) sepia(0.45) brightness(0.82) contrast(1.15); }
+/* The valley map is drawn on pale ground: pressed down to iron so it sits in the panel; legend pips take the same filter */
+#bigmap, .legend i { filter: saturate(0.5) sepia(0.45) brightness(0.62) contrast(1.3); }
 #bigmap { display: block; width: auto; height: auto; max-width: 100%; max-height: min(460px, calc(100dvh - 190px)); aspect-ratio: 1; background: var(--soot-0); border: 2px solid var(--iron-2); image-rendering: pixelated; }
 .maptitle { font-family: var(--font-px); font-weight: 700; font-size: 32px; line-height: 0.9; color: var(--bone-1); margin-bottom: 16px; }
 .legend { display: grid; gap: 0; border-top: 2px solid var(--iron-1); }

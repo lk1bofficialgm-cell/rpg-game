@@ -249,9 +249,9 @@ function chop(t: number, hit = 0.42) {
 }
 /** the ground slam lands: sub, crack, grit and falling debris */
 function slamImpact(t: number) {
-  thump(t, 82, 30, 0.52, 0.72);
-  thump(t, 170, 55, 0.18, 0.4);
-  nz(t, 0.36, 0.55, 3600, 240, { type: 'lowpass', q: 0.8, a: 0.001, send: 0.35 });
+  thump(t, 82, 30, 0.52, 0.6);
+  thump(t, 170, 55, 0.18, 0.36);
+  nz(t, 0.36, 0.5, 3600, 240, { type: 'lowpass', q: 0.8, a: 0.001, send: 0.35 });
   nz(t, 0.24, 0.12, 2600, 2600, { type: 'highpass' });
   scatter(t + 0.06, 10, 0.5, 1400, 4200, 0.12);
 }
@@ -624,8 +624,8 @@ function swing(t: number) { whoosh(t, 0.18, vr(0.3), 700, vr(2400), 1400, 1.5, 0
 function roll(t: number) { nz(t, 0.25, 0.25, 700, 250, { type: 'lowpass', a: 0.03 }); }
 
 // --- UI: short, dry, quiet, mechanical ---
-function uiMove(t: number) { nz(t, 0.008, 0.12, 4200, 4200, { type: 'highpass' }); metal(t, 1800, 2.1, 0.6, 0.03, 0.025); }
-function uiConfirm(t: number) { thump(t, 160, 70, 0.07, 0.22); nz(t, 0.03, 0.18, 1200, 1200, { q: 1.5 }); nz(t + 0.045, 0.006, 0.12, 3500, 3500, { type: 'highpass' }); }
+function uiMove(t: number) { nz(t, 0.008, 0.08, 3000, 3000, { type: 'highpass' }); metal(t, 1800, 2.1, 0.6, 0.03, 0.025); }
+function uiConfirm(t: number) { thump(t, 160, 70, 0.07, 0.15); nz(t, 0.03, 0.12, 1200, 1200, { q: 1.5 }); nz(t + 0.045, 0.006, 0.12, 3500, 3500, { type: 'highpass' }); }
 function uiCancel(t: number) { nz(t, 0.006, 0.1, 3500, 3500, { type: 'highpass' }); thump(t + 0.03, 120, 60, 0.06, 0.14); nz(t + 0.03, 0.04, 0.08, 600, 600, { type: 'lowpass' }); }
 function uiEquip(t: number) { nz(t, 0.1, 0.15, 500, 500, { q: 1, a: 0.02 }); metal(t + 0.06, 2200, 2.4, 0.8, 0.12, 0.05); thump(t + 0.06, 140, 70, 0.05, 0.12); }
 function uiError(t: number) {
@@ -935,8 +935,8 @@ function scheduleStep(t: number, s: number, mode: Exclude<Mode, 'off'>, beat: nu
   } else {
     const night = mode === 'night';
     const roots = night ? NIGHT_ROOTS : ADV_ROOTS, scale = night ? NIGHT_SCALE : ADV_SCALE;
-    if (s % 16 === 0) { const r = roots[Math.floor(s / 16) % 4]; drone(t, midi(r), beat * 18, night ? 0.09 : 0.1); drone(t, midi(r + 7), beat * 18, 0.035); }
-    if (s % 2 === 0 && s % 16 !== 0 && Math.random() < (night ? 0.18 : 0.3)) bowed(t, midi(walk(scale) - (night ? 12 : 0)), beat * rnd(2.5, 4.5), night ? 0.035 : 0.045);
+    if (s % 16 === 0) { const r = roots[Math.floor(s / 16) % 4]; drone(t, midi(r), beat * 18, night ? 0.12 : 0.13); drone(t, midi(r + 7), beat * 18, 0.035); }
+    if (s % 2 === 0 && s % 16 !== 0 && Math.random() < (night ? 0.18 : 0.3)) bowed(t, midi(walk(scale) - (night ? 12 : 0)), beat * rnd(2.5, 4.5), night ? 0.045 : 0.055);
     if (s % 32 === 8 && Math.random() < (night ? 0.4 : 0.6)) bell(t, midi(night ? 62 : 69), 0.035, 3.2, { dest: O.music, send: 0.9, parts: 5 });
     if (night && s % 24 === 0) wind(t, beat * 14, 0.05);
   }
