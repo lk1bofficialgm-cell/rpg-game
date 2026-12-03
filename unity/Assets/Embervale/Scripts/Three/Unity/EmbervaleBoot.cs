@@ -23,6 +23,17 @@ namespace Embervale
         {
             instance = this;
             UE.QualitySettings.vSyncCount = 1;
+            if (UE.Application.isMobilePlatform)
+            {
+                // phones: Unity runs at 30 fps by default and lets the screen dim while you play
+                UE.QualitySettings.vSyncCount = 0;
+                UE.Application.targetFrameRate = 60;
+                UE.Screen.sleepTimeout = UE.SleepTimeout.NeverSleep;
+                UE.Screen.orientation = UE.ScreenOrientation.AutoRotation;
+                UE.Screen.autorotateToLandscapeLeft = true; UE.Screen.autorotateToLandscapeRight = true;
+                UE.Screen.autorotateToPortrait = true; UE.Screen.autorotateToPortraitUpsideDown = false;
+                UE.Input.multiTouchEnabled = true;
+            }
             UE.Application.runInBackground = true;
             JS.clock = () => UE.Time.realtimeSinceStartupAsDouble;
             JS.log = (s) => UE.Debug.Log(s);

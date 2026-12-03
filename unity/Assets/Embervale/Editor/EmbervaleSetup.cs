@@ -29,6 +29,20 @@ namespace Embervale.EditorTools
             if (PlayerSettings.colorSpace != ColorSpace.Linear) PlayerSettings.colorSpace = ColorSpace.Linear;
             if (PlayerSettings.productName != "Embervale") { PlayerSettings.productName = "Embervale"; PlayerSettings.companyName = "Embervale"; }
             PlayerSettings.runInBackground = true;
+            // phones: turn freely (the interface has a landscape and a portrait layout), 64-bit Android builds
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.allowedAutorotateToPortrait = true;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            foreach (var t in new[] { UnityEditor.Build.NamedBuildTarget.Android, UnityEditor.Build.NamedBuildTarget.iOS })
+            {
+                string id = PlayerSettings.GetApplicationIdentifier(t);
+                if (string.IsNullOrEmpty(id) || id.StartsWith("com.DefaultCompany") || id.StartsWith("com.Embervale.Embervale"))
+                    PlayerSettings.SetApplicationIdentifier(t, "com.embervale.game");
+            }
+            PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
 
             if (!File.Exists(ScenePath))
             {

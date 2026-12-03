@@ -9,7 +9,7 @@ line by line: same world, monsters, dungeons, quests, menus, saves, online play 
 
 ## Open it
 
-1. Install **Unity 6** (any 6000.0 version) with Unity Hub. For the browser build, also tick **WebGL Build Support**.
+1. Install **Unity 6** (any 6000.0 version) with Unity Hub. For the browser build, also tick **Web Build Support**; for phones, **Android Build Support** (and **iOS Build Support** on a Mac).
 2. Unity Hub → **Add** → **Add project from disk** → pick this `unity` folder.
 3. Open it. The first import takes a few minutes. A small set-up script then runs by itself: it switches the
    project to linear colour, makes the scene `Assets/Embervale/Embervale.unity` and puts it in the build list.
@@ -24,6 +24,24 @@ project to your exact 6000.0 version, say yes.
 - **PC:** File → Build Profiles → Windows or macOS → Build.
 - **Browser:** File → Build Profiles → Web → Switch Platform → Build. Host the output folder on any static web
   server (for example GitHub Pages).
+
+## Play on your phone
+
+The touch controls (joystick, attack, dodge, skill and potion buttons) and the phone layout come from the web game
+and switch on by themselves on a phone. The phone can be held sideways or upright.
+
+**Android**
+1. On the phone: Settings → About phone → tap **Build number** 7 times, then in Developer options turn on **USB debugging**.
+2. Plug the phone into the computer with a cable.
+3. In Unity: File → Build Profiles → **Android** → Switch Platform. Pick your phone under **Run Device**.
+4. Click **Build And Run**. The game installs and opens on the phone.
+
+(Or click **Build** to get an `.apk` file, copy it to the phone and open it there; allow "install unknown apps".)
+
+**iPhone** needs a Mac with Xcode: Build Profiles → **iOS** → Build, open the made folder in Xcode, sign in with
+your Apple ID and press Run with the phone plugged in.
+
+**No install:** make the browser build (below), put it online, and open the link in the phone's browser.
 
 ## Options
 
