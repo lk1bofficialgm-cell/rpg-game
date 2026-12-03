@@ -26,3 +26,4 @@ dist-ssr
 # Blender build output (the game copy lives in public/models/blender)
 blender/out/assets/*.glb
 __pycache__/
+ad/
