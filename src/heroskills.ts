@@ -391,7 +391,7 @@ export class HeroKit<E extends Foe> {
       each: (_dt, a) => { if (!a.own) this.lift = a.t < hitAt ? Math.sin(clamp((a.t - 0.06) / (hitAt - 0.06), 0, 1) * Math.PI) * 1.35 : 0; },
       onHit: () => {
         const x = P.x + Math.sin(P.face) * 1.3, z = P.z + Math.cos(P.face) * 1.3;
-        const r = this.area(x, z, R, this.cls.skills.fire.dmg * (1 + c.G().fire / 100), 9, { stagger: 0.8, fire: true, from: { x: P.x, z: P.z } });
+        const r = this.area(x, z, R, this.cls.skills.fire.dmg * (1 + c.G().fire / 100), 4, { stagger: 0.8, fire: true, from: { x: P.x, z: P.z } });
         V.groundCrack(x, z, R * 0.95, this.pal, 2.8, 9);
         V.rockSpikes(x, z, R * 0.62, 9);
         V.groundRing(x, z, { r0: 0.6, r1: R, w0: 0.7, life: 0.3, color: this.pal.hot, edge: this.pal.pale, sides: 16, jag: 0.35 });
@@ -417,7 +417,7 @@ export class HeroKit<E extends Foe> {
       each: (dt) => { emit += dt; if (emit > 0.05) { emit = 0; const a = Math.random() * 6.28; V.shards(P.x + Math.sin(a) * R * 0.7, P.y + 0.2, P.z + Math.cos(a) * R * 0.7, '#6d5d4c', 1, 4, 0.1, 0.35, { dx: Math.cos(a), dz: -Math.sin(a), spread: 0.3, up: 1.5 }); } },
       onHit: (i) => {
         const last = i === m.hits.length - 1;
-        const r = this.area(P.x, P.z, R, this.cls.skills.whirl.dmg, last ? 11 : 3);
+        const r = this.area(P.x, P.z, R, this.cls.skills.whirl.dmg, last ? 6 : 2);
         if (r.first && c.G().powers.has('emberfall') && Math.random() < 0.2) c.emberBurst(r.first.x, r.first.z);
         this.landed(r, last);
       },
@@ -441,7 +441,7 @@ export class HeroKit<E extends Foe> {
         for (const e of c.enemies) { // the shout rocks everything near back on its heels
           if (e.state === 'dead') continue;
           const dx = e.x - P.x, dz = e.z - P.z;
-          if (Math.hypot(dx, dz) < 6.5 + e.T.r) this.stagger(e, 0.9, dx, dz, 9);
+          if (Math.hypot(dx, dz) < 6.5 + e.T.r) this.stagger(e, 0.9, dx, dz, 4);
         }
       },
     });
@@ -733,7 +733,7 @@ export class HeroKit<E extends Foe> {
     });
   }
   private hook() {
-    const c = this.c, P = c.P, RANGE = 10.5, HALF = 0.62;
+    const c = this.c, P = c.P, RANGE = 9, HALF = 0.55;
     const t = this.aim(RANGE);
     if (t) this.faceTo(t.x, t.z);
     const m = this.play(['hook_pull', 'Slash'], { speed: 2.4, dur: 0.6, hits: [0.2] });

@@ -39,10 +39,10 @@ export const GEAR_TUNE = {
   shield: {
     pos: [-0.03, 0.1, 0.04] as [number, number, number], up: [0.64, 0, -0.77] as [number, number, number], lean: 0, spin: 0,
     rest: { pos: [-0.2, 0.02, 0.2] as [number, number, number], out: 0.75, size: 0.9 },
-    guard: { pos: [0.02, 0.2, 0.02] as [number, number, number], out: 0.05, size: 1.08 },
+    guard: { pos: [-0.1, 0.2, 0.02] as [number, number, number], out: 0.05, size: 1.08 },
   },
   /** at the gameplay camera: extra width and thickness for weapons (on top of GEAR_VIEW.scale), extra glow */
-  far: { width: 1.5, depth: 2.4, glow: 1.45 },
+  far: { width: 1.4, depth: 2.4, glow: 1.45 },
   /** body clearance (hero units): a held weapon is swung clear of a capsule round the spine this thick */
   body: 0.24,
 };

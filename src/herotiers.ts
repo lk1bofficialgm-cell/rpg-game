@@ -49,13 +49,13 @@ const LOOKS: Record<number, Look> = {
   // 2: blackened steel, every edge picked out in bone white, the cloth a deep wet crimson.
   //    (the bone used to come from the top of the ramp, which turned every bright fleck of paint into a pale speck)
   2: {
-    plate: ramp([[0, 4, 4, 6], [0.3, 16, 16, 22], [0.55, 33, 32, 41], [0.78, 55, 52, 60], [1, 84, 79, 82]]),
+    plate: ramp([[0, 6, 6, 8], [0.3, 20, 20, 27], [0.55, 40, 39, 48], [0.78, 64, 61, 69], [1, 96, 90, 92]]),
     cloth: ramp([[0, 18, 3, 6], [0.3, 92, 8, 16], [0.6, 150, 22, 28], [1, 196, 70, 58]]),
     rust: 0, ember: false, trim: [150, 138, 114],
   },
   // 3: ember-forged. Soot-black plate; the cracks and edges still glow from the forge.
   3: {
-    plate: ramp([[0, 5, 5, 5], [0.25, 15, 13, 12], [0.5, 31, 27, 24], [0.75, 56, 46, 38], [1, 96, 78, 62]]),
+    plate: ramp([[0, 7, 6, 6], [0.25, 19, 17, 15], [0.5, 37, 32, 28], [0.75, 64, 53, 44], [1, 104, 86, 68]]),
     cloth: ramp([[0, 8, 3, 3], [0.4, 46, 12, 8], [0.75, 96, 28, 12], [1, 150, 52, 20]]),
     rust: 0, ember: true,
   },
@@ -217,7 +217,7 @@ export function paintTier(inner: THREE.Object3D, tier: number): void {
       const tc = Math.round(255 * Math.min(1, Math.max(0, (lum - 0.06) / 0.3))) * 3;
       let pr = look.plate[tp], pg = look.plate[tp + 1], pb = look.plate[tp + 2];
       if (look.trim && blur) {
-        const t = sstep(0.5, 0.66, blur[i]) * sstep(0.45, 0.65, lum) * 0.8;
+        const t = sstep(0.36, 0.52, blur[i]) * sstep(0.38, 0.58, lum) * 0.8;
         pr += (look.trim[0] * (0.7 + 0.3 * lum) - pr) * t; pg += (look.trim[1] * (0.7 + 0.3 * lum) - pg) * t; pb += (look.trim[2] * (0.7 + 0.3 * lum) - pb) * t;
       }
       if (look.rust > 0) { // let the strongest orange rust stains show through
