@@ -1,0 +1,14 @@
+# Unity makes these on first open; they are not part of the project
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+*.csproj
+*.sln
+*.pidb
+*.userprefs
+.vs/
+.idea/
