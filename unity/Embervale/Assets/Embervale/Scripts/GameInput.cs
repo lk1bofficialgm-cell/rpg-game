@@ -105,7 +105,7 @@ namespace Embervale
         public static bool Flask => KDown(Key.R) || Pad(g => g.buttonWest.wasPressedThisFrame);
         public static bool LockOn => KDown(Key.Tab) || MouseDown(2) || KDown(Key.Q) || Pad(g => g.rightStickButton.wasPressedThisFrame);
         public static bool Pause => KDown(Key.Escape) || Pad(g => g.startButton.wasPressedThisFrame);
-        public static bool Back => KDown(Key.Escape) || KDown(Key.E) || Pad(g => g.buttonEast.wasPressedThisFrame);
+        public static bool Back => KDown(Key.Escape) || KDown(Key.E) || Pad(g => g.buttonEast.wasPressedThisFrame || g.buttonSouth.wasPressedThisFrame);
         public static bool Help => KDown(Key.F1) || Pad(g => g.selectButton.wasPressedThisFrame);
         public static bool BlockHeld => KHeld(Key.LeftCtrl) || KHeld(Key.C) || (G != null && G.leftShoulder.isPressed);
         public static bool SprintHeld => KHeld(Key.LeftShift) || (G != null && (G.leftStickButton.isPressed || G.leftTrigger.isPressed));

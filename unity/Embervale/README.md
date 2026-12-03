@@ -29,7 +29,7 @@ If things look pink or flat, use the menu **Embervale → Set Up Project**, then
 | Heavy attack | Right click | RT |
 | Spin attack | F | Y |
 | Roll | Space | B |
-| Block | Ctrl or C | LB |
+| Block (tap just as a hit lands to parry) | Ctrl or C | LB |
 | Sprint | Shift | LT |
 | Lock on | Tab, Q or middle click | R3 |
 | Drink flask | R | X |
@@ -47,6 +47,19 @@ At a shrine: 1, 2, 3 (or the D-pad) spend embers on Vigor, Strength or Endurance
 - A chest by the pond holds an extra flask.
 - **Warden's Rest** is the last shrine. Past it, walk into the fog to face **Varkhul, the Ashen Warden**.
   At half health he gets faster and his hands catch fire.
+
+## Automatic check on GitHub
+
+Every push that touches `unity/` runs `.github/workflows/unity.yml`. It opens the project in a real Unity 6,
+checks every model, clip, texture, sound and font, builds the web version, then lets the game play itself
+(fight, die, respawn, rest, fog gate, kill the Warden). The report (`summary.txt`), logs, test results and the
+playable web build land on the `unity-ci` branch.
+
+It needs three repository secrets (Settings > Secrets and variables > Actions): `UNITY_LICENSE` (the whole
+`Unity_lic.ulf` file from a Unity Hub personal licence), `UNITY_EMAIL` and `UNITY_PASSWORD`.
+
+In the editor, **Embervale > Check Project** writes the same asset report to `Builds/check.txt`.
+Any error while playing shows in a red box at the bottom left of the screen.
 
 ## What is where
 

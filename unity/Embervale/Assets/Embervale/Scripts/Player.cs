@@ -96,9 +96,23 @@ namespace Embervale
             transform.position = pos; transform.rotation = Quaternion.Euler(0f, yaw, 0f);
             cc.enabled = true;
             hp = MaxHp; st = MaxSt; flasks = maxFlasks; vy = 0f; lean = 0f;
-            lockTarget = null;
+            lockTarget = null; walkTime = 0f;
+            graceUntil = Time.time + 2.5f;
             state = S.Free; t = 0f;
             anim.Play("Idle", 0.05f, 1f, true, true);
+        }
+
+        /// <summary>foes leave you be for a moment after you come back</summary>
+        public float graceUntil;
+
+        /// <summary>move without healing (fog gate)</summary>
+        public void Teleport(Vector3 pos, float yaw)
+        {
+            cc.enabled = false;
+            pos.y = Game.I != null && Game.I.world != null ? Game.I.world.GroundY(pos) + 0.05f : pos.y;
+            transform.position = pos; transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            cc.enabled = true;
+            vy = 0f;
         }
 
         public void BeginRest()
@@ -119,7 +133,7 @@ namespace Embervale
 
         public void Cinematic(string clip, float time)
         {
-            state = S.Cinematic; t = 0f; lockTarget = null;
+            state = S.Cinematic; t = 0f; lockTarget = null; walkTime = 0f;
             if (clip != null) anim.Play(clip, 0.15f, 1f, false, true);
             CancelInvoke(nameof(Free));
             Invoke(nameof(Free), time);
@@ -135,7 +149,7 @@ namespace Embervale
         }
         Vector3 walkTarget; float walkTime;
 
-        void Free() { if (state != S.Dead && state != S.Rest) { state = S.Free; anim.Play("Idle", 0.2f); } }
+        void Free() { walkTime = 0f; if (state != S.Dead && state != S.Rest) { state = S.Free; anim.Play("Idle", 0.2f); } }
 
         public bool IsFree => state == S.Free;
         public bool IsResting => state == S.Rest;
@@ -274,7 +288,7 @@ namespace Embervale
             if (cc.isGrounded && (state == S.Free || state == S.Cinematic)) stepDist += hv.magnitude * dt;
             if (stepDist > (Sprinting ? 2.6f : 2.1f)) { stepDist = 0f; Sfx.Play("step", transform.position, 0.35f, 0.15f); }
 
-            if (transform.position.y < -30f) { hp = 0f; Die(); }
+            if (transform.position.y < -30f && state != S.Dead) { hp = 0f; Die(); }
         }
 
         Vector3 CamDir(Vector2 m)
@@ -306,7 +320,7 @@ namespace Embervale
             if ((GameInput.Roll || queuedRoll) && st > 0f) { queuedRoll = false; StartRoll(dir); return Vector3.zero; }
             if (GameInput.BlockHeld && st > 0f) { StartBlock(); return Vector3.zero; }
             if (GameInput.Flask) { StartFlask(); return Vector3.zero; }
-            if (GameInput.Interact) Game.I.Interact();
+            if (GameInput.Interact) { Game.I.Interact(); if (state != S.Free) return Vector3.zero; }
 
             bool sprint = GameInput.SprintHeld && mag > 0.5f && st > 1f;
             float speed = mag < 0.55f ? 2.1f * mag / 0.55f : 5.1f;

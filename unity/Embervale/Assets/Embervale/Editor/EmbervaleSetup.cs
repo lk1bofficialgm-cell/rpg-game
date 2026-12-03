@@ -96,6 +96,7 @@ namespace Embervale.EditorTools
             foreach (var s in EditorBuildSettings.scenes) if (s.path != ScenePath) scenes.Add(s);
             EditorBuildSettings.scenes = scenes.ToArray();
 
+            KeepShaders();
             AssetDatabase.SaveAssets();
             if (madePipeline) AssetDatabase.ImportAsset(ModelsPath, ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate);
 
@@ -103,6 +104,33 @@ namespace Embervale.EditorTools
                 EditorSceneManager.OpenScene(ScenePath);
 
             Debug.Log("Embervale: project set up (URP, soft shadows, SSAO, linear colour). Open Assets/Embervale/Scenes/Embervale.unity and press Play.");
+        }
+
+        /// <summary>
+        /// The game makes its materials in code, so a build cannot see which shader variants it needs and strips them
+        /// (no sky, square particles, no see-through fog). A few material assets in Resources keep those variants in.
+        /// </summary>
+        static void KeepShaders()
+        {
+            const string dir = Root + "/Resources/ShaderKeep";
+            Directory.CreateDirectory(dir);
+            void Make(string name, string shader, float surface, params string[] keywords)
+            {
+                string path = dir + "/" + name + ".mat";
+                var sh = Shader.Find(shader);
+                if (sh == null || File.Exists(path)) return;
+                var m = new Material(sh);
+                if (m.HasProperty("_Surface")) m.SetFloat("_Surface", surface);
+                foreach (var k in keywords) m.EnableKeyword(k);
+                if (surface > 0f) m.renderQueue = 3000;
+                AssetDatabase.CreateAsset(m, path);
+            }
+            Make("LitOpaque", "Universal Render Pipeline/Lit", 0f, "_NORMALMAP", "_EMISSION");
+            Make("LitTransparent", "Universal Render Pipeline/Lit", 1f, "_NORMALMAP", "_SURFACE_TYPE_TRANSPARENT");
+            Make("UnlitTransparent", "Universal Render Pipeline/Unlit", 1f, "_SURFACE_TYPE_TRANSPARENT");
+            Make("ParticlesTransparent", "Universal Render Pipeline/Particles/Unlit", 1f, "_SURFACE_TYPE_TRANSPARENT");
+            Make("TerrainLit", "Universal Render Pipeline/Terrain/Lit", 0f, "_NORMALMAP", "_TERRAIN_INSTANCED_PERPIXEL_NORMAL");
+            Make("Sky", "Skybox/Procedural", 0f, "_SUNDISK_HIGH_QUALITY");
         }
 
         static void SetBool(SerializedObject so, string name, bool v)

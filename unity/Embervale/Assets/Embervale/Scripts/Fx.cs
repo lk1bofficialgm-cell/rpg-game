@@ -9,6 +9,10 @@ namespace Embervale
         static Material fireMat, smokeMat, sparkMat, dustMat, emberMat, ashMat, healMat, bloodMat, shockMat;
         static Transform pool;
         static Material glowMat;
+
+        // with "Enter Play Mode" domain reload off, statics survive between plays: start clean
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { fireMat = smokeMat = sparkMat = dustMat = emberMat = ashMat = healMat = bloodMat = shockMat = glowMat = null; pool = null; }
         /// <summary>a soft additive glow, for lantern halos</summary>
         public static Material GlowMaterial { get { if (glowMat == null) glowMat = Gfx.Particle("glow", new Color(1f, 0.6f, 0.3f, 0.75f), true); return glowMat; } }
 
@@ -268,6 +272,9 @@ namespace Embervale
         static string musicNow = "";
         static Transform root;
         public static float MusicVolume = 0.55f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { clips.Clear(); src = null; next = 0; musicA = musicB = null; musicNow = ""; root = null; }
 
         static void Init()
         {

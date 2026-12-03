@@ -258,7 +258,13 @@ namespace Embervale
             go.transform.SetParent(transform, false);
             terrain = go.GetComponent<Terrain>();
             var tm = Shader.Find("Universal Render Pipeline/Terrain/Lit");
-            if (tm != null) terrain.materialTemplate = new Material(tm);
+            if (tm != null)
+            {
+                var mat = new Material(tm);
+                mat.EnableKeyword("_NORMALMAP");                          // use the layers' normal maps
+                mat.EnableKeyword("_TERRAIN_INSTANCED_PERPIXEL_NORMAL");
+                terrain.materialTemplate = mat;
+            }
             terrain.heightmapPixelError = 3f;
             terrain.basemapDistance = 260f;
             terrain.detailObjectDistance = 110f;
@@ -289,7 +295,7 @@ namespace Embervale
             go.name = path;
             go.SetActive(true);
             go.transform.position = pos;
-            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            go.transform.rotation = Quaternion.identity;   // fit the box before turning, so it follows the prop
             go.transform.localScale = Vector3.one * scale;
             go.isStatic = true;
             if (collider == 1)
@@ -309,6 +315,7 @@ namespace Embervale
                     mc.sharedMesh = mf.sharedMesh;
                 }
             }
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
             return go;
         }
 
@@ -579,7 +586,7 @@ namespace Embervale
             Add(EnemyKind.Orc, 210, 318);
             // the approach
             Add(EnemyKind.Ghoul, 224, 345);
-            Add(EnemyKind.Skeleton, 248, 380);
+            Add(EnemyKind.Skeleton, 240, 390);
             Add(EnemyKind.Cultist, 263, 386);
         }
     }

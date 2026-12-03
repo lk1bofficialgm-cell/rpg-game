@@ -141,7 +141,7 @@ namespace Embervale
             Vector3 to = p != null ? p.transform.position - transform.position : Vector3.forward * 999f;
             to.y = 0f;
             float dist = to.magnitude;
-            bool playerOk = p != null && p.Alive && g.State == Game.Mode.Playing;
+            bool playerOk = p != null && p.Alive && g.State == Game.Mode.Playing && !p.IsResting && Time.time > p.graceUntil;
             Vector3 move = Vector3.zero;
 
             switch (state)
@@ -339,11 +339,19 @@ namespace Embervale
             {
                 var b = ModelLib.FindDeep(model.transform, bone);
                 if (b == null) continue;
-                auras.Add(Fx.Fire(b.position, 0.8f, bone == "RightHand", b));
+                var fire = Fx.Fire(b.position, 0.8f, bone == "RightHand", b);
+                fire.AddComponent<KeepUpright>();   // flames rise, whichever way the hand turns
+                auras.Add(fire);
             }
             Fx.Shockwave(transform.position, 5f);
         }
 
         void OnDestroy() { anim?.Dispose(); }
+    }
+
+    /// <summary>keeps an object's world rotation fixed (fire on a swinging hand still burns upward)</summary>
+    public class KeepUpright : MonoBehaviour
+    {
+        void LateUpdate() { transform.rotation = Quaternion.identity; }
     }
 }

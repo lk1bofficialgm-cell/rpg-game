@@ -24,6 +24,9 @@ namespace Embervale
         public static Shader ParticleShader => Find("Universal Render Pipeline/Particles/Unlit", "Particles/Standard Unlit");
 
         static readonly System.Collections.Generic.Dictionary<string, Texture2D> texCache = new System.Collections.Generic.Dictionary<string, Texture2D>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { texCache.Clear(); converted.Clear(); Sun = null; Post = null; Dof = null; Grade = null; Vig = null; }
         public static Texture2D Tex(string name)
         {
             if (texCache.TryGetValue(name, out var t)) return t;
@@ -89,6 +92,14 @@ namespace Embervale
         /// </summary>
         static readonly System.Collections.Generic.Dictionary<Material, Material> converted = new System.Collections.Generic.Dictionary<Material, Material>();
 
+        static readonly string[] metalWords = { "steel", "gold", "blade", "mail", "metal", "iron", "armor", "armour", "plate", "helm", "sword", "chain", "silver", "bronze" };
+        static bool LooksMetal(string n)
+        {
+            n = n.ToLowerInvariant();
+            foreach (var w in metalWords) if (n.Contains(w)) return true;
+            return false;
+        }
+
         public static void FixMaterials(GameObject root, float smooth, float metal, bool ownCopies)
         {
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
@@ -116,8 +127,10 @@ namespace Embervale
                     }
                     if (Urp && (ownCopies || !urpShader))
                     {
-                        m.SetFloat("_Smoothness", smooth);
-                        m.SetFloat("_Metallic", metal);
+                        // only the armour and blades shine like metal; skin, hair and cloth stay soft
+                        bool isMetal = LooksMetal(old.name);
+                        m.SetFloat("_Smoothness", isMetal || metal <= 0f ? smooth : Mathf.Min(smooth, 0.3f));
+                        m.SetFloat("_Metallic", isMetal ? Mathf.Max(metal, 0.6f) : 0f);
                     }
                     if (!ownCopies) converted[old] = m;
                     mats[i] = m;
@@ -143,6 +156,7 @@ namespace Embervale
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
             QualitySettings.lodBias = 2f;
             QualitySettings.softParticles = true;
+            QualitySettings.realtimeReflectionProbes = true;
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp == null)

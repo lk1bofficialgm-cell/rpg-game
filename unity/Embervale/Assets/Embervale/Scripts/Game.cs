@@ -24,14 +24,15 @@ namespace Embervale
         public Enemy boss;
         public int embers;
 
-        public bool Ready => player != null && world != null && cam != null;
+        public bool Ready => loaded;
         public bool Resting => resting;
         public bool InBossFight => inBossFight;
         public bool BossDown => bossDown;
         public int LostEmberCount => lostAmount;
 
         Vector3 respawnPos; float respawnYaw;
-        bool resting, inBossFight, bossDown, chestOpen, helpOn = true, busy;
+        bool resting, inBossFight, bossDown, chestOpen, helpOn = true, busy, loaded;
+        float slowmo = 1f;
         float restT, hitStopEnd;
         GameObject lostMarker; int lostAmount;
         readonly HashSet<string> seen = new HashSet<string>();
@@ -66,6 +67,8 @@ namespace Embervale
             Gfx.SetupPost();
             world = World.Build();
             cam = CameraRig.Create();
+            cam.titleOrbit = true;
+            cam.orbitCenter = world.shrineA;
 
             var pgo = new GameObject("Knight");
             player = pgo.AddComponent<Player>();
@@ -85,19 +88,24 @@ namespace Embervale
             yield return null;
             Gfx.BakeReflections(new Vector3(256f, 30f, 250f), 520f);
 
-            cam.titleOrbit = true;
-            cam.orbitCenter = world.shrineA;
             Sfx.Music("music_valley");
             hud.Fade(0f, 0.5f);
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
+            loaded = true;
         }
 
         // ------------------------------------------------------------------ calls from player and enemies
         public void HitStop(float seconds)
         {
             if (Paused) return;
-            Time.timeScale = 0.05f;
-            hitStopEnd = Time.unscaledTime + seconds;
+            hitStopEnd = Mathf.Max(hitStopEnd, Time.unscaledTime + seconds);
+            ApplyTimeScale();
+        }
+
+        /// <summary>pause beats hit-stop beats slow motion</summary>
+        void ApplyTimeScale()
+        {
+            Time.timeScale = Paused ? 0f : hitStopEnd > 0f ? 0.05f : slowmo;
         }
 
         public void Interact()
@@ -132,7 +140,7 @@ namespace Embervale
             if (hitStopEnd > 0f && Time.unscaledTime >= hitStopEnd)
             {
                 hitStopEnd = 0f;
-                if (!Paused) Time.timeScale = 1f;
+                ApplyTimeScale();
             }
             if (player == null) return;
 
@@ -140,7 +148,7 @@ namespace Embervale
             {
                 // ?autostart in the web build's address skips the title (used by automatic play tests)
                 bool auto = Application.absoluteURL != null && Application.absoluteURL.Contains("autostart");
-                if ((GameInput.AnyKey || auto) && hud.FadeDone) StartGame();
+                if (loaded && (GameInput.AnyKey || auto) && hud.FadeDone) StartGame();
                 return;
             }
 
@@ -155,7 +163,7 @@ namespace Embervale
             if (State == Mode.Playing && GameInput.Pause && !busy)
             {
                 Paused = !Paused;
-                Time.timeScale = Paused ? 0f : 1f;
+                ApplyTimeScale();
                 hud.ShowPause(Paused);
                 LockCursor(!Paused);
             }
@@ -169,6 +177,7 @@ namespace Embervale
         /// <summary>leave the title screen (also used by the automatic tests)</summary>
         public void StartGame()
         {
+            if (!loaded || State != Mode.Title) return;
             State = Mode.Playing;
             cam.titleOrbit = false;
             cam.SnapBehind(player.transform);
@@ -361,11 +370,16 @@ namespace Embervale
             busy = true;
             hud.SetPrompt("");
             var gate = world.gate;
-            Vector3 inside = world.gatePos + (world.arenaCenter - world.gatePos).normalized * 5f;
+            Vector3 toArena = world.arenaCenter - world.gatePos; toArena.y = 0f; toArena.Normalize();
+            Vector3 inside = world.gatePos + toArena * 4f;
+            float yaw = Quaternion.LookRotation(toArena).eulerAngles.y;
+            player.Teleport(world.gatePos - toArena * 1.2f, yaw);   // line up in front of the fog
             gate.SetPassable(true);
             Sfx.Play("fog", world.gatePos, 1f, 0f);
-            player.WalkTo(inside, 1.7f);
-            yield return new WaitForSeconds(1.8f);
+            player.WalkTo(inside, 3.2f);
+            float give = Time.time + 4f;
+            while (Vector3.Dot(player.transform.position - world.gatePos, toArena) < 1.5f && Time.time < give) yield return null;
+            if (Vector3.Dot(player.transform.position - world.gatePos, toArena) < 1.5f) player.Teleport(inside, yaw);  // never leave anyone in the fog
             gate.SetPassable(false);
             inBossFight = true;
             busy = false;
@@ -384,9 +398,9 @@ namespace Embervale
             bossDown = true;
             inBossFight = false;
             yield return new WaitForSecondsRealtime(0.15f);
-            Time.timeScale = 0.3f;
+            slowmo = 0.3f; ApplyTimeScale();
             yield return new WaitForSecondsRealtime(1.4f);
-            Time.timeScale = 1f;
+            slowmo = 1f; ApplyTimeScale();
             hud.Boss(null);
             if (world.gate != null) world.gate.Dissolve();
             hud.Banner("WARDEN FELLED", "Varkhul, the Ashen Warden, returns to ash", Gold, 6f, 104);

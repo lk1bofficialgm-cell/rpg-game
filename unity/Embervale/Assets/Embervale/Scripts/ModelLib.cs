@@ -10,6 +10,9 @@ namespace Embervale
     {
         static readonly Dictionary<string, GameObject> cache = new Dictionary<string, GameObject>();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { cache.Clear(); }
+
         public static GameObject Prefab(string path)
         {
             if (cache.TryGetValue(path, out var p)) return p;
