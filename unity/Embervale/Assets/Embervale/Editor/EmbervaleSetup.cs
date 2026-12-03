@@ -28,7 +28,7 @@ namespace Embervale.EditorTools
 
         static void AutoRun()
         {
-            if (EditorApplication.isPlayingOrWillChangePlaymode || IsSetUp) return;
+            if (Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode || IsSetUp) return;
             Setup(openScene: true);
         }
 
@@ -42,7 +42,9 @@ namespace Embervale.EditorTools
             if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) EditorSceneManager.OpenScene(ScenePath);
         }
 
-        static void Setup(bool openScene)
+        public const string Scene = ScenePath;
+
+        public static void Setup(bool openScene)
         {
             Directory.CreateDirectory(Root + "/Settings");
             Directory.CreateDirectory(Root + "/Scenes");

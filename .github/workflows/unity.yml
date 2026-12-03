@@ -1,0 +1,61 @@
+# Opens the Unity project in a real Unity 6 (Linux, in Docker), checks every asset the game loads,
+# builds the web version, then plays the game by itself (Tests/SmokeTest.cs).
+# Logs, test results and the playable web build are pushed to the "unity-ci" branch.
+# Needs repository secrets: UNITY_LICENSE (contents of your Unity_lic.ulf), UNITY_EMAIL, UNITY_PASSWORD.
+name: Unity check
+on:
+  push:
+    branches: [claude/vite-starter]
+    paths: ['unity/**', '.github/workflows/unity.yml', '.github/unity/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: unity-check
+  cancel-in-progress: true
+env:
+  UNITY_IMAGE: unityci/editor:ubuntu-6000.0.23f1-webgl-3
+jobs:
+  unity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Free disk space for the Unity image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Restore Unity's import cache
+        uses: actions/cache/restore@v4
+        with:
+          path: unity/Embervale/Library
+          key: library-6000.0.23f1-webgl-${{ github.sha }}
+          restore-keys: library-6000.0.23f1-webgl-
+      - name: Run Unity
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: bash .github/unity/run.sh
+      - name: Save Unity's import cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: unity/Embervale/Library
+          key: library-6000.0.23f1-webgl-${{ github.sha }}
+      - name: Publish logs, test results and the web build to the unity-ci branch
+        if: always()
+        run: |
+          mkdir -p pub
+          cp -r ci-out/. pub/ 2>/dev/null || true
+          if [ -d unity/Embervale/Builds ]; then cp -r unity/Embervale/Builds/. pub/; fi
+          for f in pub/*.log; do [ -f "$f" ] && [ $(stat -c%s "$f") -gt 40000000 ] && tail -c 40000000 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done
+          cd pub
+          git init -q
+          git checkout -q -b unity-ci
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Unity check for ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" unity-ci
+      - name: Fail the job if Unity found problems
+        run: grep -q "^RESULT OK" ci-out/summary.txt

@@ -104,6 +104,7 @@ namespace Embervale
             if (!Alive) return;
             hp -= dmg;
             flash = 1f;
+            if (Game.I != null && Game.I.hud != null) Game.I.hud.Damage(Center + Vector3.up * kind.height * 0.3f, dmg, dmg >= 90f);
             Sfx.Play("hit", Center, 0.9f);
             Fx.HitSparks(Center + (from - Center).normalized * Radius * 0.8f, kind.boss || kind.metal > 0.2f);
             if (hp <= 0f) { Die(); return; }
@@ -199,7 +200,7 @@ namespace Embervale
                     if (cd <= 0f) state = playerOk ? S.Chase : (kind.boss ? S.Recover : S.Return);
                     break;
                 case S.Stagger:
-                    if (t > 0.55f) { state = S.Chase; cd = Mathf.Max(cd, 0.3f); }
+                    if (t > staggerLen) { state = S.Chase; cd = Mathf.Max(cd, 0.3f); }
                     break;
             }
 
@@ -281,11 +282,23 @@ namespace Embervale
                     if (dist < kind.range + 0.5f + p.Radius && ang < 55f) { hit = true; heavy = kind.boss || kind.dmg > 60f; }
                     break;
             }
-            if (hit) p.TakeHit(dmg, transform.position, heavy);
+            if (hit) p.TakeHit(dmg, transform.position, heavy, this);
+        }
+
+        float staggerLen = 0.55f;
+
+        /// <summary>the knight blocked at the last moment: reel back, open to a riposte</summary>
+        public void Parried()
+        {
+            if (!Alive || state == S.Dead) return;
+            Stagger();
+            staggerLen = kind.boss ? 0.9f : 1.5f;
+            Fx.FlashLight(Center, new Color(1f, 0.85f, 0.55f), 5f, 0.25f);
         }
 
         void Stagger()
         {
+            staggerLen = 0.55f;
             state = S.Stagger; t = 0f; glow = 0f; comboNext = false;
             anim.Play("Hit", 0.05f, 1f, false, true);
         }

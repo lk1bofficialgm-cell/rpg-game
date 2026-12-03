@@ -24,6 +24,12 @@ namespace Embervale
         public Enemy boss;
         public int embers;
 
+        public bool Ready => player != null && world != null && cam != null;
+        public bool Resting => resting;
+        public bool InBossFight => inBossFight;
+        public bool BossDown => bossDown;
+        public int LostEmberCount => lostAmount;
+
         Vector3 respawnPos; float respawnYaw;
         bool resting, inBossFight, bossDown, chestOpen, helpOn = true, busy;
         float restT, hitStopEnd;
@@ -132,7 +138,9 @@ namespace Embervale
 
             if (State == Mode.Title)
             {
-                if (GameInput.AnyKey && hud.FadeDone) StartGame();
+                // ?autostart in the web build's address skips the title (used by automatic play tests)
+                bool auto = Application.absoluteURL != null && Application.absoluteURL.Contains("autostart");
+                if ((GameInput.AnyKey || auto) && hud.FadeDone) StartGame();
                 return;
             }
 
@@ -158,7 +166,8 @@ namespace Embervale
             LostEmbers();
         }
 
-        void StartGame()
+        /// <summary>leave the title screen (also used by the automatic tests)</summary>
+        public void StartGame()
         {
             State = Mode.Playing;
             cam.titleOrbit = false;
@@ -220,6 +229,15 @@ namespace Embervale
             LockCursor(false);
         }
 
+        public void LeaveRest()
+        {
+            if (!resting) return;
+            resting = false;
+            hud.ShowMenu(false);
+            player.EndRest();
+            LockCursor(true);
+        }
+
         int LevelCost => Mathf.RoundToInt(100f * Mathf.Pow(1.12f, player.level));
 
         void ShowRestMenu()
@@ -255,13 +273,7 @@ namespace Embervale
                 }
                 ShowRestMenu();
             }
-            if (restT > 0.9f && (GameInput.Back || GameInput.Pause || GameInput.Roll))
-            {
-                resting = false;
-                hud.ShowMenu(false);
-                player.EndRest();
-                LockCursor(true);
-            }
+            if (restT > 0.9f && (GameInput.Back || GameInput.Pause || GameInput.Roll)) LeaveRest();
         }
 
         // ------------------------------------------------------------------ the chest by the pond

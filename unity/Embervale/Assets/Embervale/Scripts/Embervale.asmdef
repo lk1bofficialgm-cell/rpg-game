@@ -1,0 +1,11 @@
+{
+    "name": "Embervale",
+    "rootNamespace": "Embervale",
+    "references": [
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "UnityEngine.UI"
+    ],
+    "autoReferenced": true
+}

@@ -14,6 +14,11 @@ namespace Embervale
         GameObject bossGroup, titleGroup, pauseGroup, menuGroup, hudGroup;
         float hurtA, toastT, bannerT, bannerLen, fadeTarget, fadeSpeed = 1.5f;
         float shownEmbers;
+        Text errorText; readonly System.Collections.Generic.List<string> errors = new System.Collections.Generic.List<string>();
+        RectTransform playRoot;
+        class Pop { public Text t; public Vector3 at; public float age; public Vector2 drift; }
+        readonly System.Collections.Generic.List<Pop> pops = new System.Collections.Generic.List<Pop>();
+        readonly System.Collections.Generic.Dictionary<Enemy, (Bar bar, float seen)> foeBars = new System.Collections.Generic.Dictionary<Enemy, (Bar, float)>();
         Sprite glowSprite, vignetteSprite;
 
         class Bar
@@ -212,6 +217,11 @@ namespace Embervale
             titlePress = Txt("Title Press", tg, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 140f), new Vector2(900f, 40f), display, 28, TextAnchor.MiddleCenter, gold);
             titlePress.text = "Press any key";
 
+            playRoot = hg;
+            // red box bottom-left: any error or exception, so a screenshot shows what broke
+            errorText = Txt("Errors", root, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(20f, 150f), new Vector2(1100f, 200f), body, 17, TextAnchor.LowerLeft, new Color(1f, 0.45f, 0.4f));
+            errorText.horizontalOverflow = HorizontalWrapMode.Wrap;
+
             fade = Stretch("Fade", root, Color.black);
         }
 
@@ -219,6 +229,63 @@ namespace Embervale
         public void Hurt(float amount) { hurtA = Mathf.Min(0.85f, hurtA + 0.35f + amount * 0.5f); }
 
         public void Toast(string s, float time = 3f) { toast.text = s; toastT = time; }
+
+        void OnEnable() { Application.logMessageReceived += OnLog; }
+        void OnDisable() { Application.logMessageReceived -= OnLog; }
+        void OnLog(string msg, string stack, LogType type)
+        {
+            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
+            string first = stack != null ? stack.Split('\n')[0] : "";
+            errors.Add(msg.Split('\n')[0] + (first.Length > 0 ? "   (" + first + ")" : ""));
+            if (errors.Count > 5) errors.RemoveAt(0);
+            if (errorText != null) errorText.text = "Error - please screenshot this:\n" + string.Join("\n", errors);
+        }
+
+        /// <summary>a number that pops out of a struck foe</summary>
+        public void Damage(Vector3 at, float amount, bool big)
+        {
+            var t = Txt("Dmg", playRoot, Vector2.zero, new Vector2(0.5f, 0.5f), new Vector2(-999f, -999f), new Vector2(200f, 50f), display, big ? 40 : 30, TextAnchor.MiddleCenter,
+                big ? new Color(1f, 0.78f, 0.3f) : new Color(1f, 0.95f, 0.88f));
+            t.text = Mathf.RoundToInt(amount).ToString();
+            pops.Add(new Pop { t = t, at = at, drift = new Vector2(Random.Range(-40f, 40f), 0f) });
+        }
+
+        void UpdateWorldUi(Game g, float dt)
+        {
+            var cam = g.cam != null ? g.cam.cam : null;
+            if (cam == null) return;
+            float k = root.rect.width / Mathf.Max(1, Screen.width);
+            for (int i = pops.Count - 1; i >= 0; i--)
+            {
+                var p = pops[i];
+                p.age += dt;
+                Vector3 sp = cam.WorldToScreenPoint(p.at);
+                if (p.age > 1.1f || sp.z < 0f) { Destroy(p.t.gameObject); pops.RemoveAt(i); continue; }
+                p.t.rectTransform.anchoredPosition = new Vector2(sp.x * k, sp.y * k) + p.drift * p.age + Vector2.up * (60f * p.age);
+                p.t.rectTransform.localScale = Vector3.one * (p.age < 0.12f ? 1.5f - p.age * 4f : 1f);
+                var c = p.t.color; c.a = Mathf.Clamp01((1.1f - p.age) * 3f); p.t.color = c;
+            }
+            // small bars over foes that are fighting you
+            foreach (var e in g.enemies)
+            {
+                if (e == null || e.kind.boss) continue;
+                bool show = e.Alive && e.gameObject.activeInHierarchy && (e.Engaged || e.hp < e.maxHp);
+                foeBars.TryGetValue(e, out var fb);
+                if (!show) { if (fb.bar != null) fb.bar.frame.gameObject.SetActive(false); continue; }
+                Vector3 head = e.transform.position + Vector3.up * (e.kind.height + 0.35f);
+                Vector3 sp = cam.WorldToScreenPoint(head);
+                bool vis = sp.z > 0f && sp.z < 40f;
+                if (fb.bar == null)
+                {
+                    fb.bar = MakeBar("Foe Bar", playRoot, Vector2.zero, new Vector2(0f, 0.5f), Vector2.zero, 6f, new Color(0.7f, 0.1f, 0.07f), new Color(0.95f, 0.72f, 0.35f, 0.85f));
+                    foeBars[e] = fb;
+                }
+                fb.bar.frame.gameObject.SetActive(vis);
+                if (!vis) continue;
+                fb.bar.frame.anchoredPosition = new Vector2(sp.x * k - 50f, sp.y * k);
+                fb.bar.Set(e.hp / e.maxHp, 100f, dt);
+            }
+        }
 
         public void Banner(string big, string small, Color color, float time = 4f, int size = 96)
         {
@@ -314,6 +381,7 @@ namespace Embervale
                 }
             }
             else lockImg.gameObject.SetActive(false);
+            UpdateWorldUi(g, dt);
         }
     }
 }

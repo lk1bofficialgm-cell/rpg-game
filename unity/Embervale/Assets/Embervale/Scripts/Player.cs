@@ -140,13 +140,27 @@ namespace Embervale
         public bool IsFree => state == S.Free;
         public bool IsResting => state == S.Rest;
 
-        public void TakeHit(float dmg, Vector3 from, bool heavy)
+        Enemy riposteTarget; float riposteEnd;
+
+        public void TakeHit(float dmg, Vector3 from, bool heavy, Enemy attacker = null)
         {
             if (!Alive || state == S.Rest || state == S.Cinematic) return;
             if (Time.time < iframeEnd) return; // rolled through it
             var g = Game.I;
             Vector3 toFoe = from - transform.position; toFoe.y = 0f;
             float ang = Vector3.Angle(transform.forward, toFoe);
+            if (state == S.Block && ang < 100f && !blockReleased && t < 0.2f)
+            {
+                // parry: guard raised just in time. No damage, the foe reels, the next blow is a riposte
+                Sfx.Play("block", transform.position + Vector3.up, 1f, 0f, 1.35f);
+                Fx.HitSparks(transform.position + Vector3.up * 1.3f + transform.forward * 0.6f, true);
+                Fx.FlashLight(transform.position + Vector3.up * 1.3f + transform.forward * 0.6f, new Color(1f, 0.8f, 0.5f), 6f, 0.2f);
+                g.HitStop(0.12f);
+                g.cam.Shake(0.3f);
+                if (attacker != null) { attacker.Parried(); riposteTarget = attacker; riposteEnd = Time.time + 2.2f; }
+                g.hud.Toast("Parried", 0.9f);
+                return;
+            }
             if (state == S.Block && ang < 100f)
             {
                 float cost = dmg * (heavy ? 0.75f : 0.5f);
@@ -407,7 +421,14 @@ namespace Embervale
                 if (Mathf.Abs(e.transform.position.y - transform.position.y) > 3f + e.kind.height * 0.5f) continue;
                 if (cur.arc < 360f && Vector3.Angle(transform.forward, d) > cur.arc * 0.5f) continue;
                 struck.Add(e);
-                e.TakeHit(cur.dmg * DmgMult * Random.Range(0.95f, 1.05f), transform.position, cur.poise);
+                float dmg = cur.dmg * DmgMult * Random.Range(0.95f, 1.05f);
+                if (e == riposteTarget && Time.time < riposteEnd)
+                {
+                    dmg *= 2.6f; riposteTarget = null;   // riposte
+                    g.HitStop(0.16f);
+                    Fx.FlashLight(e.Center, new Color(1f, 0.6f, 0.25f), 7f, 0.3f);
+                }
+                e.TakeHit(dmg, transform.position, cur.poise);
                 any = true;
             }
             if (any)

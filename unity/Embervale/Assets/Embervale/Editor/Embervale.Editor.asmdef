@@ -1,0 +1,12 @@
+{
+    "name": "Embervale.Editor",
+    "rootNamespace": "Embervale.EditorTools",
+    "references": [
+        "Embervale",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ]
+}
