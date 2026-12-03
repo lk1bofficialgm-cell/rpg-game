@@ -1,0 +1,4575 @@
+/* Embervale interface style sheet (USS), converted from web/src/style.css by uss/conv.py and then checked by hand.
+   The DOM layer (Scripts/Dom) gives every element its HTML classes plus `t-<tag>`, and mirrors data-ico / data-act /
+   data-tab / type as classes. ::before / ::after are real children `.pseudo-before` / `.pseudo-after` (see DomCss.cs).
+   Media queries are classes on the root element: .coarse .landscape .portrait .narrow .short .vshort .wide .mid .tall.
+   Not available in USS and dropped: grid (turned into wrapping rows), gap, box-shadow, gradients (first colour kept),
+   filters, masks, clip-path, line-height, :not / :nth-child / :first-child / :empty / :focus-visible / :has selectors.
+*/
+:root {
+    --soot-0: #0a0908;
+    --soot-1: #12100e;
+    --soot-2: #1b1815;
+    --soot-3: #272219;
+    --iron-1: #352f29;
+    --iron-2: #554c41;
+    --iron-3: #7d7364;
+    --bone-1: #e8dfcb;
+    --bone-2: #b9ae98;
+    --bone-3: #91877a;
+    --rust-1: #55290f;
+    --rust-2: #8a4520;
+    --rust-3: #c26c30;
+    --crimson-1: #5c1a18;
+    --crimson-2: #a5322b;
+    --crimson-3: #e0634f;
+    --ember: #ff9a3c;
+    --hp: #b5392f;
+    --mp: #5d86b4;
+    --st: #d9c99a;
+    --xp: #c26c30;
+    --good: #a3b86c;
+    --bad: #e0634f;
+    --r0: #b9ae98;
+    --r1: #8fb0d6;
+    --r2: #dcb44c;
+    --r3: #ff9a3c;
+    --font-px: resource("Fonts/Handjet-Bold");
+    --font-px-s: resource("Fonts/Handjet-Bold");
+    --font-body: resource("Fonts/AtkinsonHyperlegible-Regular");
+    --edge: 2px;
+    --slab: rgba(18, 16, 14, 0.9);
+    --scrim: rgba(10, 9, 8, 0.72);
+    --safe-l: 12px;
+    --safe-r: 12px;
+    --safe-t: 12px;
+    --safe-b: 12px;
+    --bg0: var(--soot-0);
+    --panel: var(--soot-1);
+    --panel2: var(--soot-2);
+    --plum: var(--soot-3);
+    --plum2: var(--rust-1);
+    --magenta: var(--ember);
+    --gold: var(--bone-2);
+    --gold-hi: var(--bone-1);
+    --bronze: var(--iron-2);
+    --line: var(--iron-2);
+    --line-soft: var(--iron-1);
+    --ink: var(--bone-1);
+    --muted: var(--bone-3);
+    --hp-hi: var(--hp);
+    --mp-hi: var(--mp);
+    --title: var(--font-px);
+    --body: var(--font-body);
+}
+
+.t-html,
+.t-body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--soot-0);
+    color: var(--bone-1);
+    -unity-font-definition: resource("Fonts/AtkinsonHyperlegible-Regular");
+    font-size: 15px;
+}
+
+#c {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+}
+
+.t-button {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    border-radius: 0;
+}
+
+.t-b,
+.t-strong {
+    -unity-font-style: bold;
+}
+
+.gold {
+    color: var(--ember);
+}
+
+svg.ico {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+svg.ico .i2 {
+    opacity: 0.45;
+}
+
+.data-ico {
+    display: flex;
+    align-items: center;
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+.ttext svg.ico,
+.t-p svg.ico,
+.t-li svg.ico {
+    display: flex;
+    color: var(--bone-1);
+}
+
+.ic {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    flex-grow: 0;
+    flex-shrink: 0;
+    background-color: var(--bone-1);
+}
+
+.ic.coin {
+    color: var(--r2);
+}
+
+.ic.flask {
+    color: var(--crimson-3);
+}
+
+.ic.key {
+    color: var(--bone-2);
+}
+
+.ic.shard {
+    color: var(--ember);
+}
+
+.ic.dim {
+    color: var(--iron-3);
+}
+
+.slab {
+    background-color: var(--slab);
+    border-width: var(--edge);
+    border-color: var(--edge);
+    color: var(--bone-1);
+}
+
+.slab.solid {
+    background-color: var(--soot-1);
+}
+
+.tag {
+    display: flex;
+    padding-top: 0;
+    padding-right: 6px;
+    padding-bottom: 0;
+    padding-left: 6px;
+    height: 16px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    white-space: nowrap;
+    color: var(--bone-1);
+    background-color: var(--rust-1);
+}
+
+.tag.dim {
+    background-color: var(--iron-1);
+    color: var(--bone-2);
+}
+
+.tag.hot {
+    background-color: var(--ember);
+    color: var(--soot-0);
+}
+
+.t-kbd {
+    display: flex;
+    min-width: 18px;
+    height: 16px;
+    padding-top: 0;
+    padding-right: 4px;
+    padding-bottom: 0;
+    padding-left: 4px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+    color: var(--soot-0);
+    background-color: var(--bone-2);
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-3);
+}
+
+.btn,
+.rbtn,
+#screen .btns .t-button,
+.howpanel .t-footer .t-button {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    min-width: 132px;
+    min-height: 44px;
+    padding-top: 0;
+    padding-right: 18px;
+    padding-bottom: 0;
+    padding-left: 18px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    letter-spacing: 0.5px;
+    color: var(--bone-1);
+    background-color: var(--soot-2);
+    border-width: var(--edge);
+    border-color: var(--edge);
+}
+
+.btn:hover,
+.rbtn:hover,
+#screen .btns .t-button:hover,
+.howpanel .t-footer .t-button:hover {
+    border-color: var(--bone-1);
+}
+
+.btn:active,
+.rbtn:active,
+#screen .btns .t-button:active,
+.howpanel .t-footer .t-button:active {
+    translate: 0 2px;
+}
+
+.btn.primary,
+.rbtn.primary,
+#screen .btns .t-button.primary,
+.howpanel .t-footer .t-button.primary {
+    background-color: var(--rust-2);
+    border-color: var(--ember);
+    color: #fff6e6;
+}
+
+.btn.danger,
+.rbtn.danger {
+    background-color: var(--crimson-1);
+    border-color: var(--crimson-2);
+}
+
+.btn:disabled,
+.rbtn:disabled {
+    color: var(--iron-3);
+    border-color: var(--iron-1);
+    background-color: var(--soot-1);
+}
+
+.bar,
+.meter,
+.ltrack,
+#bossbar .track {
+    position: relative;
+    overflow: hidden;
+    height: 12px;
+    background-color: var(--soot-0);
+    border-width: var(--edge);
+    border-color: var(--edge);
+}
+
+.bar .t-i,
+.meter .t-i,
+.ltrack .t-i,
+#bossbar .track .t-i {
+    position: absolute;
+    top: 0;
+    right: auto;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    background-color: var(--bone-2);
+}
+
+.bar > .pseudo-after,
+.meter > .pseudo-after,
+.ltrack > .pseudo-after,
+#bossbar .track > .pseudo-after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background-color: var(--soot-0);
+}
+
+.bar.hp .t-i {
+    background-color: var(--hp);
+}
+
+.bar.mp .t-i {
+    background-color: var(--mp);
+}
+
+.bar.st .t-i {
+    background-color: var(--st);
+}
+
+.bar.xp .t-i,
+.meter.xp .t-i {
+    background-color: var(--xp);
+}
+
+.meter.secret .t-i {
+    background-color: var(--bone-2);
+}
+
+.bar .t-span {
+    display: none;
+}
+
+.win {
+    position: relative;
+    background-color: var(--soot-1);
+    border-width: var(--edge);
+    border-color: var(--edge);
+}
+
+.wtitle {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 44px;
+    padding-top: 6px;
+    padding-right: 56px;
+    padding-bottom: 6px;
+    padding-left: 16px;
+    background-color: var(--soot-2);
+    border-bottom-width: var(--edge);
+    border-bottom-color: var(--edge);
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    letter-spacing: 0.5px;
+    color: var(--bone-1);
+}
+
+.wclose {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 44px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    border-width: 0;
+    border-left-width: var(--edge);
+    border-left-color: var(--edge);
+    background-color: var(--soot-2);
+    color: var(--bone-2);
+    font-size: 0;
+}
+
+.wclose > .pseudo-before {
+    width: 24px;
+    height: 24px;
+    background-color: var(--bone-1);
+}
+
+.wclose:hover {
+    color: var(--bone-1);
+    background-color: var(--soot-3);
+}
+
+.label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 20px;
+    margin-right: 0;
+    margin-bottom: 10px;
+    margin-left: 0;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-2);
+}
+
+.label > .pseudo-after {
+    flex-grow: 1;
+    flex-basis: 0;
+    height: 2px;
+    background-color: var(--iron-1);
+}
+
+.label .count {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    letter-spacing: 0;
+    color: var(--bone-1);
+}
+
+#loading {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    background-color: var(--soot-0);
+}
+
+#loading.done {
+    opacity: 0;
+}
+
+#loading .lcard {
+    width: 400px;
+    display: flex;
+    align-items: stretch;
+}
+
+.lbar {
+    display: flex;
+    width: 100%;
+}
+
+.llabel {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+.ltrack {
+    height: 16px;
+    --cuts: 20;
+}
+
+.ltrack .t-i {
+    width: 0;
+    background-color: var(--rust-3);
+}
+
+#loadtext {
+    font-size: 15px;
+    color: var(--bone-2);
+}
+
+.emblem {
+    display: flex;
+    align-items: stretch;
+}
+
+.emblem .etext {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 112px;
+    letter-spacing: 2px;
+    color: var(--bone-1);
+    white-space: nowrap;
+    text-shadow: 5px 5px 0 var(--rust-1);
+    padding-bottom: 6px;
+}
+
+.emblem.small .etext {
+    font-size: 60px;
+    text-shadow: 3px 3px 0 var(--rust-1);
+}
+
+#hud {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+}
+
+#lcol {
+    position: absolute;
+    left: var(--safe-l);
+    top: var(--safe-t);
+    display: flex;
+    flex-direction: row;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 344px;
+}
+
+#unit {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    padding-right: 10px;
+    padding-bottom: 6px;
+    padding-left: 10px;
+    width: 100%;
+}
+
+#unit .lv {
+    display: flex;
+    align-content: center;
+    align-items: center;
+    min-width: 40px;
+    padding-right: 10px;
+    border-right-width: 2px;
+    border-right-color: var(--iron-1);
+}
+
+#unit .lv .t-span {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+#unit .lv .t-b {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 48px;
+    color: var(--bone-1);
+}
+
+.vitals {
+    display: flex;
+    align-content: center;
+}
+
+.vital {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.vital .t-abbr {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+.vital > .t-span {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+    -unity-text-align: middle-right;
+    white-space: nowrap;
+}
+
+#hp {
+    width: 160px;
+    height: 16px;
+}
+
+#mp {
+    width: 160px;
+    height: 12px;
+}
+
+#st {
+    width: 160px;
+    height: 4px;
+    --cuts: 5;
+}
+
+#st > .pseudo-after {
+    display: none;
+}
+
+.purse {
+    display: flex;
+    flex-direction: row;
+    margin-top: 7px;
+    padding-top: 5px;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.purse .item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+}
+
+.purse .item .t-b {
+    -unity-font-style: normal;
+}
+
+.purse .data-ico-gold {
+    color: var(--r2);
+}
+
+.purse .data-ico-potion {
+    color: var(--crimson-3);
+}
+
+.purse .data-ico-key {
+    color: var(--bone-2);
+}
+
+.purse .data-ico-shard {
+    color: var(--ember);
+}
+
+#buffs {
+    display: flex;
+    flex-direction: row;
+}
+
+#buffs .t-span {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 30px;
+    padding-top: 0;
+    padding-right: 8px;
+    padding-bottom: 0;
+    padding-left: 4px;
+    background-color: var(--slab);
+    border-width: 2px;
+    border-color: var(--iron-2);
+    color: var(--good);
+}
+
+#buffs .t-b {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+}
+
+#quest {
+    width: 100%;
+    padding-top: 6px;
+    padding-right: 10px;
+    padding-bottom: 8px;
+    padding-left: 12px;
+    background-color: var(--slab);
+    border-left-width: 4px;
+    border-left-color: var(--ember);
+}
+
+.qhead {
+    display: flex;
+    width: auto;
+    background-color: none;
+    padding: 0;
+    color: var(--ember);
+}
+
+.qbody {
+    margin-top: 1px;
+}
+
+#qtext {
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+#tutorial {
+    position: relative;
+    width: 100%;
+    padding-top: 14px;
+    padding-right: 12px;
+    padding-bottom: 9px;
+    padding-left: 12px;
+    background-color: var(--slab);
+    border-width: 2px;
+    border-color: var(--iron-2);
+    margin-top: 8px;
+}
+
+#tutorial .tstep {
+    position: absolute;
+    left: 8px;
+    top: -9px;
+}
+
+#tutorial .ttext {
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+#tutorial.done {
+    border-color: var(--good);
+}
+
+#tutorial.done .tstep {
+    background-color: var(--good);
+    color: var(--soot-0);
+}
+
+#party {
+    width: 220px;
+    padding-top: 6px;
+    padding-right: 10px;
+    padding-bottom: 8px;
+    padding-left: 10px;
+    background-color: var(--slab);
+    border-width: 2px;
+    border-color: var(--iron-2);
+    font-size: 13px;
+}
+
+#party .phead {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+    margin-bottom: 2px;
+}
+
+#party .phead .t-b {
+    -unity-font-style: normal;
+    color: var(--bone-1);
+}
+
+#party .pm {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 3px;
+    margin-right: 0;
+    margin-bottom: 3px;
+    margin-left: 0;
+}
+
+#party .pm.off {
+    color: var(--iron-3);
+}
+
+#party .pm .t-small {
+    color: var(--bone-3);
+}
+
+#party .t-i {
+    display: flex;
+    height: 6px;
+    background-color: var(--soot-0);
+    border-width: 1px;
+    border-color: var(--iron-2);
+}
+
+#party .t-i .t-b {
+    display: flex;
+    height: 100%;
+    background-color: var(--hp);
+}
+
+#party .pboss {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+    color: var(--crimson-3);
+}
+
+#party .pboss .t-i {
+    height: 8px;
+    margin-top: 3px;
+}
+
+#party .pboss .t-i .t-b {
+    background-color: var(--crimson-2);
+}
+
+#party .pboss.won {
+    color: var(--good);
+}
+
+#actionbar {
+    position: absolute;
+    left: 50%;
+    bottom: 46px;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: row;
+}
+
+.slot {
+    position: relative;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    color: var(--bone-1);
+    background-color: var(--slab);
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+.slot.gap {
+    margin-left: 10px;
+}
+
+.slot svg.ico {
+    width: 36px;
+    height: 36px;
+}
+
+.slot:hover {
+    border-color: var(--bone-2);
+}
+
+.slot.active {
+    border-color: var(--bone-1);
+    background-color: var(--soot-3);
+}
+
+.slot.off {
+    color: var(--iron-3);
+}
+
+.slot .t-kbd {
+    position: absolute;
+    left: 50%;
+    bottom: -10px;
+    translate: -50% 0;
+}
+
+.slot.off .t-kbd {
+    background-color: var(--iron-3);
+}
+
+.slot .t-em {
+    position: absolute;
+    right: 2px;
+    top: 1px;
+    -unity-font-style: normal;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+}
+
+.slot .cd,
+.acts .cd {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0;
+    background-color: var(--ember);
+}
+
+.slot.warcry {
+    border-color: var(--ember);
+}
+
+.bagdot,
+#bagdot {
+    position: absolute;
+    right: -6px;
+    top: -6px;
+    min-width: 18px;
+    height: 16px;
+    padding-top: 0;
+    padding-right: 3px;
+    padding-bottom: 0;
+    padding-left: 3px;
+    background-color: var(--good);
+    color: var(--soot-0);
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    -unity-text-align: middle-center;
+    -unity-font-style: normal;
+}
+
+#xpwrap {
+    position: absolute;
+    left: 50%;
+    bottom: var(--safe-b);
+    translate: -50% 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding-left: 84px;
+}
+
+#xpwrap .t-abbr {
+    display: none;
+}
+
+#xpwrap .t-abbr,
+#xpt {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-2);
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+    white-space: nowrap;
+}
+
+#xpt {
+    min-width: 76px;
+}
+
+#xp {
+    width: 480px;
+    height: 6px;
+    --cuts: 20;
+}
+
+#mapframe {
+    position: absolute;
+    right: var(--safe-r);
+    top: var(--safe-t);
+    padding: 0;
+}
+
+#zone {
+    height: 28px;
+    padding-top: 0;
+    padding-right: 8px;
+    padding-bottom: 0;
+    padding-left: 8px;
+    display: flex;
+    align-items: center;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+    background-color: var(--soot-2);
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-text-overflow-position: end;
+    max-width: 172px;
+}
+
+#minimap {
+    display: flex;
+    width: 172px;
+    height: 172px;
+    background-color: var(--soot-0);
+}
+
+#menubtn,
+#bagbtn {
+    position: absolute;
+    left: -52px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    color: var(--bone-1);
+    background-color: var(--slab);
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+#menubtn {
+    top: -2px;
+}
+
+#bagbtn {
+    top: 48px;
+}
+
+#menubtn:hover,
+#bagbtn:hover {
+    border-color: var(--bone-2);
+}
+
+#qarrow {
+    position: absolute;
+    left: 50%;
+    top: var(--safe-t);
+    width: 64px;
+    height: 64px;
+    margin-left: -32px;
+    display: flex;
+    align-items: center;
+}
+
+#qarrow .tip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+}
+
+#qarrow .tip > .pseudo-before {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    margin-left: -9px;
+    border-left-width: 9px;
+    border-left-color: transparent;
+    border-right-width: 9px;
+    border-right-color: transparent;
+    border-bottom-width: 14px;
+    border-bottom-color: var(--ember);
+}
+
+#qdist {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+}
+
+#bossbar {
+    position: absolute;
+    left: 50%;
+    top: 88px;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+}
+
+.tportrait {
+    color: var(--bone-1);
+    width: 40px;
+    height: 40px;
+    background-color: var(--crimson-1);
+    border-width: 2px;
+    border-color: var(--crimson-2);
+}
+
+.tportrait svg.ico {
+    width: 36px;
+    height: 36px;
+}
+
+#bossbar .name {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    letter-spacing: 0.5px;
+    color: var(--bone-1);
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+    margin-bottom: 4px;
+    white-space: nowrap;
+}
+
+#bossbar .track {
+    width: 480px;
+    height: 12px;
+    --cuts: 20;
+}
+
+#bossbar .track .t-i {
+    width: 100%;
+    background-color: var(--crimson-2);
+}
+
+#bossbar.enraged .name {
+    color: var(--ember);
+}
+
+#bossbar.enraged .name > .pseudo-after {
+    margin-left: 10px;
+    padding-top: 0;
+    padding-right: 6px;
+    padding-bottom: 0;
+    padding-left: 6px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    background-color: var(--ember);
+    color: var(--soot-0);
+    text-shadow: none;
+}
+
+#bossbar.enraged .track {
+    border-color: var(--ember);
+}
+
+#bossbar.enraged .track .t-i {
+    background-color: #d8452f;
+}
+
+#prompt {
+    position: absolute;
+    left: 50%;
+    bottom: 130px;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 32px;
+    padding-top: 0;
+    padding-right: 12px;
+    padding-bottom: 0;
+    padding-left: 8px;
+    white-space: nowrap;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+    background-color: var(--slab);
+    border-width: 2px;
+    border-color: var(--ember);
+}
+
+#prompt .t-kbd {
+    background-color: var(--ember);
+    border-bottom-color: var(--rust-2);
+}
+
+#toast {
+    position: absolute;
+    left: 50%;
+    top: 23%;
+    translate: -50% 0;
+    opacity: 0;
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+    padding-top: 5px;
+    padding-right: 14px;
+    padding-bottom: 6px;
+    padding-left: 14px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    letter-spacing: 0.5px;
+    color: var(--bone-1);
+    background-color: var(--slab);
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+#toast.show {
+    opacity: 1;
+}
+
+#toast .t-small {
+    display: flex;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-2);
+}
+
+#toast .t-b {
+    display: flex;
+    -unity-font-style: normal;
+    font-size: 48px;
+    color: var(--bone-1);
+    padding-bottom: 2px;
+}
+
+#toast.level,
+#toast.big {
+    padding-top: 8px;
+    padding-right: 28px;
+    padding-bottom: 8px;
+    padding-left: 28px;
+    border-color: var(--rust-3);
+    border-width: 2px 0;
+    background-color: var(--slab);
+}
+
+#toast.big {
+    font-size: 32px;
+}
+
+#toast.boss {
+    font-size: 48px;
+    color: var(--crimson-3);
+    background-color: none;
+    border-width: 0;
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+}
+
+#toast.quest {
+    border-color: var(--ember);
+    border-width: 0 0 0 4px;
+    color: var(--ember);
+}
+
+#toast.secret {
+    font-size: 32px;
+    border-width: 2px 0;
+    border-color: var(--bone-2);
+}
+
+#toast.r1 {
+    color: var(--r1);
+    border-color: var(--r1);
+}
+
+#toast.r2 {
+    color: var(--r2);
+    border-color: var(--r2);
+}
+
+#toast.r3 {
+    color: var(--r3);
+    border-color: var(--r3);
+}
+
+#floaters {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+}
+
+.float {
+    position: absolute;
+    left: 0;
+    top: 0;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    white-space: nowrap;
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+}
+
+.float.dmg {
+    color: var(--bone-1);
+}
+
+.float.crit {
+    color: var(--ember);
+    font-size: 48px;
+}
+
+.float.hurt {
+    color: var(--crimson-3);
+}
+
+.float.heal {
+    color: var(--good);
+}
+
+.float.xp {
+    color: var(--rust-3);
+    font-size: 24px;
+}
+
+.float.gold {
+    color: var(--r2);
+    font-size: 24px;
+}
+
+.float.info {
+    color: var(--bone-2);
+    font-size: 24px;
+}
+
+.float.alert {
+    color: var(--crimson-3);
+    font-size: 48px;
+}
+
+.float.pick {
+    font-size: 24px;
+}
+
+.float.pick.r0 {
+    color: var(--r0);
+}
+
+.float.pick.r1 {
+    color: var(--r1);
+}
+
+.float.pick.r2 {
+    color: var(--r2);
+}
+
+.float.pick.r3 {
+    color: var(--r3);
+    font-size: 32px;
+}
+
+.ebar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 52px;
+    height: 8px;
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--soot-0);
+    overflow: hidden;
+    display: none;
+}
+
+.ebar .t-i {
+    display: flex;
+    height: 100%;
+    background-color: var(--hp);
+}
+
+.ebar.elite {
+    width: 84px;
+    height: 10px;
+    overflow: visible;
+    border-color: var(--rust-3);
+}
+
+.ebar.elite .t-i {
+    background-color: var(--crimson-2);
+}
+
+.ebar.elite > .pseudo-before {
+    position: absolute;
+    left: 50%;
+    bottom: 10px;
+    translate: -50% 0;
+    white-space: nowrap;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--rust-3);
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+}
+
+.loot {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 20px;
+    padding-top: 0;
+    padding-right: 6px;
+    padding-bottom: 0;
+    padding-left: 5px;
+    white-space: nowrap;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    background-color: var(--slab);
+    border-left-width: 4px;
+    border-left-color: var(--r0);
+    color: var(--r0);
+}
+
+.loot.r1 {
+    color: var(--r1);
+    border-color: var(--r1);
+}
+
+.loot.r2 {
+    color: var(--r2);
+    border-color: var(--r2);
+}
+
+.loot.r3 {
+    color: var(--r3);
+    border-color: var(--r3);
+}
+
+.nametag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    -unity-text-align: middle-center;
+    display: none;
+    white-space: nowrap;
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+}
+
+.nametag .t-b {
+    display: flex;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+}
+
+.nametag .t-span {
+    display: none;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 0.5px;
+    color: var(--bone-2);
+}
+
+.nametag.near .t-span,
+.nametag.player .t-span {
+    display: flex;
+}
+
+.nametag.player .t-b {
+    color: var(--r1);
+}
+
+.nametag.player .t-i {
+    display: flex;
+    height: 4px;
+    margin-top: 2px;
+    margin-right: auto;
+    margin-bottom: 0;
+    margin-left: auto;
+    background-color: var(--hp);
+}
+
+#vignette {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    opacity: 0;
+}
+
+#fade {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background-color: #000;
+    opacity: 0;
+}
+
+#fade.on {
+    opacity: 1;
+}
+
+#letterbox {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+}
+
+#letterbox .bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 11%;
+    background-color: #000;
+    border-width: 0;
+    overflow: visible;
+}
+
+#letterbox .bar > .pseudo-after {
+    display: none;
+}
+
+#letterbox .top {
+    top: 0;
+}
+
+#letterbox .bottom {
+    bottom: 0;
+    display: flex;
+    align-items: center;
+}
+
+#letterbox .bottom .t-span {
+    display: flex;
+    position: relative;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+#letterbox .caption {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 20%;
+    -unity-text-align: middle-center;
+    padding-top: 0;
+    padding-right: 20px;
+    padding-bottom: 0;
+    padding-left: 20px;
+}
+
+#letterbox .c1 {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 40px;
+    color: var(--bone-1);
+    text-shadow: 4px 4px 0 var(--soot-0);
+}
+
+#letterbox .c2 {
+    font-size: 15px;
+    margin-top: 10px;
+    color: var(--bone-1);
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+}
+
+#screen {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    padding: 16px;
+}
+
+#screen.title {
+    align-items: stretch;
+    padding: 0;
+    background-color: none;
+}
+
+.lobby {
+    display: flex;
+    flex-direction: row;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    height: 100%;
+    width: 470px;
+    padding-top: 30px;
+    padding-right: 28px;
+    padding-bottom: 30px;
+    padding-left: 40px;
+    background-color: rgba(10, 9, 8, 0.9);
+    border-right-width: 2px;
+    border-right-color: var(--iron-1);
+}
+
+.emblem .esub {
+    height: 20px;
+}
+
+.menu-list {
+    width: 100%;
+    display: flex;
+    margin: 0;
+}
+
+.menu-list .t-button {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    align-content: center;
+    min-height: 48px;
+    padding-top: 6px;
+    padding-right: 12px;
+    padding-bottom: 6px;
+    padding-left: 34px;
+    border-width: 0;
+    background-color: none;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    letter-spacing: 0.5px;
+    -unity-text-align: middle-left;
+    color: var(--bone-2);
+}
+
+.menu-list .t-button .t-small {
+    -unity-font-definition: resource("Fonts/AtkinsonHyperlegible-Regular");
+    -unity-font-style: normal;
+    font-size: 13px;
+    letter-spacing: 0;
+    color: var(--bone-3);
+}
+
+.menu-list .t-button > .pseudo-before {
+    position: absolute;
+    left: 4px;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    margin-top: -12px;
+    background-color: var(--ember);
+    opacity: 0;
+}
+
+.menu-list .t-button.primary {
+    color: var(--bone-1);
+}
+
+.menu-list .t-button.primary > .pseudo-before {
+    opacity: 1;
+}
+
+.menu-list:hover .t-button.primary > .pseudo-before,
+.menu-list:focus-within .t-button.primary > .pseudo-before {
+    opacity: 0;
+}
+
+.menu-list .t-button:hover {
+    color: var(--bone-1);
+    background-color: var(--soot-2);
+}
+
+.menu-list:hover .t-button:hover > .pseudo-before {
+    opacity: 1;
+}
+
+.menu-list .t-button.danger {
+    color: var(--crimson-3);
+}
+
+.menu-list .confirm {
+    margin-top: 0;
+    margin-right: 0;
+    margin-bottom: 8px;
+    margin-left: 34px;
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.lobby .tip {
+    display: flex;
+    align-items: stretch;
+    max-width: 360px;
+    padding-left: 34px;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.lobby .tip .t-b {
+    -unity-font-style: normal;
+}
+
+.hero-tag {
+    position: absolute;
+    right: 20px;
+    bottom: 24px;
+    display: flex;
+    align-items: stretch;
+    -unity-text-align: middle-right;
+}
+
+.hero-tag .t-b {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 48px;
+    color: var(--bone-1);
+    text-shadow: 3px 3px 0 var(--soot-0);
+}
+
+.hero-tag .t-small {
+    font-size: 13px;
+    color: var(--bone-1);
+    text-shadow: 1px 1px 0 rgb(10, 9, 8);
+    max-width: 46%;
+}
+
+#touch {
+    display: none;
+}
+
+#stickzone {
+    display: none;
+}
+
+#stick {
+    position: absolute;
+    left: 16px;
+    bottom: 28px;
+    width: 124px;
+    height: 124px;
+    background-color: rgba(10, 9, 8, 0.35);
+    border-width: 2px;
+    border-color: var(--iron-3);
+    opacity: 0.6;
+}
+
+#stick > .pseudo-before {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    bottom: 6px;
+    left: 6px;
+    background-color: var(--iron-3);
+}
+
+#stick.live {
+    opacity: 1;
+}
+
+#knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 52px;
+    height: 52px;
+    margin: -26px;
+    background-color: var(--soot-2);
+    border-width: 2px;
+    border-color: var(--bone-2);
+}
+
+.acts {
+    position: absolute;
+    right: 12px;
+    bottom: 14px;
+    width: 270px;
+    height: 270px;
+}
+
+.acts .t-button {
+    position: absolute;
+    width: 60px;
+    height: 60px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    color: var(--bone-1);
+    background-color: rgba(18, 16, 14, 0.78);
+    border-width: 2px;
+    border-color: var(--iron-3);
+}
+
+.acts .t-button svg.ico {
+    width: 36px;
+    height: 36px;
+}
+
+.acts .t-button:active {
+    background-color: var(--soot-3);
+    border-color: var(--bone-1);
+    translate: 0 2px;
+}
+
+.acts .t-button.off {
+    color: var(--iron-3);
+    border-color: var(--iron-1);
+}
+
+.acts .big {
+    width: 92px;
+    height: 92px;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(138, 69, 32, 0.88);
+    border-color: var(--bone-2);
+}
+
+.acts .big svg.ico {
+    width: 60px;
+    height: 60px;
+}
+
+.acts .data-act-roll {
+    right: 128px;
+    bottom: 16px;
+}
+
+.acts .data-act-potion {
+    right: 95px;
+    bottom: 95px;
+    overflow: visible;
+    color: var(--crimson-3);
+}
+
+.acts .data-act-potion.off {
+    color: var(--iron-3);
+}
+
+.acts .data-act-potion .t-em {
+    position: absolute;
+    right: -6px;
+    top: -6px;
+    min-width: 20px;
+    height: 18px;
+    padding-top: 0;
+    padding-right: 3px;
+    padding-bottom: 0;
+    padding-left: 3px;
+    -unity-font-style: normal;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    background-color: var(--bone-1);
+    color: var(--soot-0);
+}
+
+.acts .data-act-fire {
+    right: 16px;
+    bottom: 128px;
+}
+
+.acts #blockbtn {
+    right: 190px;
+    bottom: 62px;
+    width: 56px;
+    height: 56px;
+}
+
+.acts .data-act-charge {
+    right: 173px;
+    bottom: 131px;
+    width: 54px;
+    height: 54px;
+}
+
+.acts .data-act-cry {
+    right: 105px;
+    bottom: 188px;
+    width: 54px;
+    height: 54px;
+}
+
+.acts .data-act-whirl {
+    right: 26px;
+    bottom: 209px;
+    width: 54px;
+    height: 54px;
+}
+
+.acts .data-act-talk {
+    right: 183px;
+    bottom: 209px;
+    width: 54px;
+    height: 54px;
+    display: none;
+}
+
+.acts .data-act-talk.ready {
+    display: flex;
+    border-color: var(--ember);
+    color: var(--ember);
+}
+
+.acts .skill.ready {
+    border-color: var(--bone-2);
+}
+
+.coarse #touch {
+    display: flex;
+}
+
+.coarse #stickzone {
+    display: flex;
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 46%;
+    height: 52%;
+}
+
+.coarse #actionbar {
+    display: none;
+}
+
+.coarse #lcol {
+    width: 276px;
+    left: 8px;
+    top: 8px;
+}
+
+.coarse #unit {
+    padding-top: 6px;
+    padding-right: 8px;
+    padding-bottom: 4px;
+    padding-left: 8px;
+}
+
+.coarse #unit .lv {
+    min-width: 30px;
+    padding-right: 8px;
+}
+
+.coarse #unit .lv .t-b {
+    font-size: 32px;
+}
+
+.coarse .vital {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.coarse .vital > .t-span {
+    font-size: 20px;
+}
+
+.coarse #hp,
+.coarse #mp,
+.coarse #st {
+    width: 120px;
+}
+
+.coarse #hp {
+    height: 14px;
+}
+
+.coarse #mp {
+    height: 10px;
+}
+
+.coarse .purse {
+    margin-top: 5px;
+    padding-top: 3px;
+}
+
+.coarse #quest {
+    padding-top: 4px;
+    padding-right: 8px;
+    padding-bottom: 5px;
+    padding-left: 8px;
+}
+
+.coarse #qtext {
+    font-size: 13px;
+}
+
+.coarse #tutorial {
+    padding-top: 12px;
+    padding-right: 8px;
+    padding-bottom: 6px;
+    padding-left: 8px;
+    margin-top: 6px;
+}
+
+.coarse #tutorial .ttext {
+    font-size: 13px;
+}
+
+.coarse #party {
+    width: 180px;
+}
+
+.coarse #xpwrap {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    padding: 0;
+}
+
+.coarse #xpt {
+    display: none;
+}
+
+.coarse #xp {
+    width: auto;
+    height: 4px;
+    border-width: 2px 0 0;
+}
+
+.coarse #mapframe {
+    right: 8px;
+    top: 8px;
+}
+
+.coarse #zone {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    display: flex;
+    height: 20px;
+    padding-top: 0;
+    padding-right: 6px;
+    padding-bottom: 0;
+    padding-left: 6px;
+    max-width: none;
+    font-size: 16px;
+    letter-spacing: 0.5px;
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+.coarse #minimap {
+    width: 104px;
+    height: 104px;
+}
+
+.coarse #menubtn {
+    left: -50px;
+}
+
+.coarse #bagbtn {
+    left: -50px;
+    top: 46px;
+}
+
+.coarse #qarrow {
+    top: 6px;
+    width: 52px;
+    height: 52px;
+    margin-left: -26px;
+}
+
+.coarse #prompt {
+    bottom: 16px;
+    padding-top: 0;
+    padding-right: 12px;
+    padding-bottom: 0;
+    padding-left: 12px;
+}
+
+.coarse #prompt .t-kbd {
+    display: none;
+}
+
+.coarse .tportrait {
+    width: 28px;
+    height: 28px;
+}
+
+.coarse .tportrait svg.ico {
+    width: 24px;
+    height: 24px;
+}
+
+.coarse #bossbar .name {
+    font-size: 24px;
+}
+
+.coarse #bossbar .track {
+    height: 8px;
+}
+
+.coarse #toast {
+    top: 28%;
+}
+
+.coarse #toast .t-b {
+    font-size: 32px;
+}
+
+.coarse #toast.boss,
+.coarse #toast.big,
+.coarse #toast.secret {
+    font-size: 24px;
+}
+
+.coarse .float {
+    font-size: 24px;
+}
+
+.coarse .float.crit,
+.coarse .float.alert {
+    font-size: 32px;
+}
+
+.coarse .float.xp,
+.coarse .float.gold,
+.coarse .float.info,
+.coarse .float.pick {
+    font-size: 20px;
+}
+
+.coarse.landscape #bossbar {
+    left: 300px;
+    right: 214px;
+    top: 6px;
+}
+
+.coarse.landscape #bagbtn {
+    left: -98px;
+    top: -2px;
+}
+
+.coarse.landscape #stick {
+    bottom: 14px;
+}
+
+.coarse.landscape #party {
+    padding-top: 4px;
+    padding-right: 8px;
+    padding-bottom: 4px;
+    padding-left: 8px;
+    font-size: 12px;
+}
+
+.coarse.landscape #party .phead {
+    display: none;
+}
+
+.coarse.landscape #party .pm {
+    margin-top: 1px;
+    margin-right: 0;
+    margin-bottom: 1px;
+    margin-left: 0;
+}
+
+.coarse.landscape #party .pboss {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 3px;
+    padding-top: 3px;
+}
+
+.coarse.landscape #party .pboss .t-i {
+    margin: 0;
+}
+
+.coarse.landscape #bossbar .tmain {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.coarse.landscape #bossbar .track {
+    width: auto;
+}
+
+.coarse.landscape #tutorial {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    translate: -50% 0;
+    width: auto;
+    max-width: 380px;
+    margin: 0;
+}
+
+.coarse.landscape.vshort #minimap {
+    width: 88px;
+    height: 88px;
+}
+
+.coarse.landscape.vshort .acts .data-act-whirl {
+    bottom: 196px;
+}
+
+.coarse.landscape.vshort .acts .data-act-talk {
+    bottom: 196px;
+}
+
+.coarse.portrait #lcol {
+    width: 132px;
+    max-width: 300px;
+}
+
+.coarse.portrait .vital {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.coarse.portrait .vital .t-abbr {
+    display: none;
+}
+
+.coarse.portrait #menubtn {
+    left: -2px;
+    top: auto;
+    bottom: -50px;
+    width: 53px;
+}
+
+.coarse.portrait #bagbtn {
+    left: auto;
+    right: -2px;
+    top: auto;
+    bottom: -50px;
+    width: 53px;
+}
+
+.coarse.portrait #qarrow {
+    left: auto;
+    right: 34px;
+    margin: 0;
+    top: 8px;
+}
+
+.coarse.portrait #toast {
+    top: 38%;
+    white-space: normal;
+    width: auto;
+    max-width: 86%;
+}
+
+.coarse.portrait #bossbar {
+    top: 8px;
+}
+
+.coarse.portrait #bossbar .track {
+    width: 62%;
+}
+
+.tall .lobby {
+    justify-content: flex-end;
+    width: 100%;
+    height: auto;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-top: 22px;
+    padding-right: 20px;
+    padding-bottom: 22px;
+    padding-left: 20px;
+    border-right-width: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.tall .lobby .tip,
+.tall .hero-tag {
+    display: none;
+}
+
+.tall .emblem .etext {
+    font-size: 80px;
+}
+
+.short .lobby {
+    width: 400px;
+}
+
+.short .emblem .etext {
+    font-size: 60px;
+    text-shadow: 3px 3px 0 var(--rust-1);
+}
+
+.short .menu-list .t-button {
+    min-height: 44px;
+    font-size: 24px;
+}
+
+.short .menu-list .t-button .t-small {
+    font-size: 12px;
+}
+
+.short .lobby .tip {
+    display: none;
+}
+
+.short .hero-tag .t-b {
+    font-size: 32px;
+}
+
+.hint {
+    margin-top: 8px;
+    margin-right: 0;
+    margin-bottom: 8px;
+    margin-left: 0;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.hint.warn {
+    padding-top: 6px;
+    padding-right: 10px;
+    padding-bottom: 6px;
+    padding-left: 10px;
+    border-left-width: 4px;
+    border-left-color: var(--crimson-2);
+    background-color: var(--soot-2);
+    color: var(--bone-1);
+}
+
+.formmsg {
+    min-height: 20px;
+    margin-top: 8px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    font-size: 13px;
+    -unity-font-style: bold;
+    color: var(--crimson-3);
+}
+
+.formmsg.wait {
+    color: var(--bone-2);
+}
+
+.mini {
+    min-height: 28px;
+    padding-top: 0;
+    padding-right: 8px;
+    padding-bottom: 0;
+    padding-left: 8px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-1);
+    background-color: var(--soot-2);
+    border-width: 2px;
+    border-color: var(--iron-3);
+}
+
+.mini:hover {
+    border-color: var(--bone-1);
+}
+
+.tin {
+    width: 100%;
+    height: 44px;
+    padding-top: 0;
+    padding-right: 10px;
+    padding-bottom: 0;
+    padding-left: 10px;
+    -unity-font-definition: resource("Fonts/AtkinsonHyperlegible-Regular");
+    font-size: 16px;
+    color: var(--bone-1);
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--iron-3);
+    border-radius: 0;
+}
+
+.tin:focus {
+    border-color: var(--bone-1);
+}
+
+.tag.rar {
+    background-color: var(--iron-1);
+    color: var(--bone-1);
+}
+
+.r1 .tag.rar,
+.tag.rar.r1 {
+    background-color: var(--r1);
+    color: var(--soot-0);
+}
+
+.r2 .tag.rar,
+.tag.rar.r2 {
+    background-color: var(--r2);
+    color: var(--soot-0);
+}
+
+.r3 .tag.rar,
+.tag.rar.r3 {
+    background-color: var(--r3);
+    color: var(--soot-0);
+}
+
+.cols {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
+.cols > .t-section {
+    min-width: 0;
+}
+
+.statgrid {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin: 0;
+}
+
+.statgrid.one {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.statgrid > .t-div {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 32px;
+    padding-top: 4px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+}
+
+.statgrid dt {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    align-self: center;
+    font-size: 15px;
+    color: var(--bone-2);
+    white-space: nowrap;
+}
+
+.statgrid dd {
+    margin-top: 0;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: auto;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+    white-space: nowrap;
+}
+
+.statgrid dd .t-small {
+    margin-left: 8px;
+    -unity-font-definition: resource("Fonts/AtkinsonHyperlegible-Regular");
+    -unity-font-style: normal;
+    font-size: 13px;
+    color: var(--bone-3);
+}
+
+.treasure {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.treasure .t-span {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    font-size: 13px;
+    color: var(--bone-2);
+    white-space: nowrap;
+}
+
+.treasure .t-b {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+}
+
+#menu,
+#shop,
+#howto {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    padding: 16px;
+    background-color: var(--scrim);
+}
+
+#menu .panel,
+#shop .panel,
+.howpanel {
+    display: flex;
+    flex-direction: row;
+    flex-direction: column;
+    min-width: 0;
+}
+
+#menu .t-footer,
+#shop .t-footer,
+.howpanel .t-footer {
+    flex-grow: 0;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    padding-right: 16px;
+    padding-bottom: 8px;
+    padding-left: 16px;
+    background-color: var(--soot-2);
+    border-top-width: 2px;
+    border-top-color: var(--iron-2);
+}
+
+#menu .t-footer .hint,
+#shop .t-footer .hint {
+    margin: 0;
+}
+
+#menu .panel {
+    width: 1000px;
+    height: 620px;
+}
+
+#menu .wtitle {
+    flex-grow: 0;
+    flex-shrink: 0;
+    align-items: stretch;
+    min-height: 48px;
+    padding-top: 0;
+    padding-right: 44px;
+    padding-bottom: 0;
+    padding-left: 0;
+}
+
+#menutitle {
+    display: none;
+    align-self: center;
+    padding-left: 12px;
+}
+
+#menu .tabs {
+    display: flex;
+    flex-direction: row;
+    min-width: 0;
+}
+
+#menu .tabs .t-button {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-width: 48px;
+    padding-top: 0;
+    padding-right: 18px;
+    padding-bottom: 0;
+    padding-left: 14px;
+    border-width: 0;
+    border-right-width: 2px;
+    border-right-color: var(--iron-1);
+    background-color: none;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    letter-spacing: 0.5px;
+    color: var(--bone-3);
+}
+
+#menu .tabs .t-button .t-b {
+    -unity-font-style: bold;
+}
+
+#menu .tabs .t-button:hover {
+    color: var(--bone-1);
+}
+
+#menu .tabs .t-button.on {
+    color: var(--bone-1);
+    background-color: var(--soot-1);
+    margin-bottom: -2px;
+}
+
+#menubody {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+    overflow: visible;
+    padding-top: 16px;
+    padding-right: 20px;
+    padding-bottom: 20px;
+    padding-left: 20px;
+}
+
+.seg,
+#shop .tabs {
+    display: flex;
+    flex-direction: row;
+    margin-top: 0;
+    margin-right: 0;
+    margin-bottom: 14px;
+    margin-left: 0;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+}
+
+.seg .t-button,
+#shop .tabs .t-button {
+    min-height: 30px;
+    padding-top: 0;
+    padding-right: 0;
+    padding-bottom: 4px;
+    padding-left: 0;
+    margin-bottom: -2px;
+    border-width: 0;
+    border-bottom-width: 2px;
+    border-bottom-color: transparent;
+    background-color: none;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+.seg .t-button:hover,
+#shop .tabs .t-button:hover {
+    color: var(--bone-1);
+}
+
+.seg .t-button.on,
+#shop .tabs .t-button.on {
+    color: var(--bone-1);
+    border-bottom-color: var(--bone-1);
+}
+
+#shop .tabs .t-button .t-small {
+    margin-left: 4px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    color: var(--bone-2);
+}
+
+.bagwrap {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.bagwrap .label {
+    margin-top: 0;
+}
+
+.wear,
+.bagcol {
+    min-width: 0;
+}
+
+.gear {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.gslot {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 48px;
+    padding: 0;
+    color: var(--r0);
+    background-color: var(--soot-2);
+    border-width: 2px;
+    border-color: var(--iron-2);
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-text-align: middle-left;
+}
+
+.gslot .t-i,
+.brow .t-i,
+.ware > .t-i {
+    display: flex;
+    align-items: center;
+    -unity-font-style: normal;
+}
+
+.gslot .t-small,
+.gslot .t-span {
+    display: none;
+}
+
+.gslot.empty {
+    color: var(--iron-2);
+    background-color: var(--soot-1);
+    border-color: var(--iron-1);
+}
+
+.gslot.r1 {
+    color: var(--r1);
+    border-color: var(--r1);
+}
+
+.gslot.r2 {
+    color: var(--r2);
+    border-color: var(--r2);
+}
+
+.gslot.r3 {
+    color: var(--r3);
+    border-color: var(--r3);
+}
+
+.brow:hover,
+.ware:hover {
+    background-color: var(--soot-2);
+}
+
+.gslot.sel,
+.brow.sel,
+.ware.sel {
+    background-color: var(--soot-3);
+}
+
+.bagfill {
+    height: 8px;
+    margin-top: -2px;
+    margin-right: 0;
+    margin-bottom: 8px;
+    margin-left: 0;
+}
+
+.bagfill .t-i {
+    background-color: var(--bone-2);
+}
+
+.bagcol.full .bagfill .t-i {
+    background-color: var(--crimson-2);
+}
+
+.bagcol.full .label .count {
+    color: var(--crimson-3);
+}
+
+.bagtools {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+
+.ups {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    font-size: 13px;
+    -unity-font-style: bold;
+    color: var(--good);
+}
+
+.ups svg.ico,
+.brow .t-em svg.ico,
+.cmp svg.ico {
+    width: 12px;
+    height: 12px;
+}
+
+.baglist,
+.shelf {
+    display: flex;
+    align-content: flex-start;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.brow,
+.ware {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    width: 100%;
+    min-height: 40px;
+    padding-top: 0;
+    padding-right: 10px;
+    padding-bottom: 0;
+    padding-left: 6px;
+    border-width: 0;
+    border-left-width: 4px;
+    border-left-color: var(--iron-2);
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+    background-color: none;
+    color: var(--r0);
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-text-align: middle-left;
+}
+
+.brow > .t-span,
+.ware .wn {
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: var(--bone-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-text-overflow-position: end;
+    white-space: nowrap;
+}
+
+.brow.r1,
+.ware.r1 {
+    border-left-color: var(--r1);
+    color: var(--r1);
+}
+
+.brow.r1 > .t-span,
+.ware.r1 .wn {
+    color: var(--r1);
+}
+
+.brow.r2,
+.ware.r2 {
+    border-left-color: var(--r2);
+    color: var(--r2);
+}
+
+.brow.r2 > .t-span,
+.ware.r2 .wn {
+    color: var(--r2);
+}
+
+.brow.r3,
+.ware.r3 {
+    border-left-color: var(--r3);
+    color: var(--r3);
+}
+
+.brow.r3 > .t-span,
+.ware.r3 .wn {
+    color: var(--r3);
+}
+
+.brow .t-em,
+.istats .t-em {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    -unity-font-style: normal;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    white-space: nowrap;
+}
+
+.t-em.up {
+    color: var(--good);
+}
+
+.t-em.down {
+    color: var(--bad);
+}
+
+.t-em.same {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+.bagcol .hint.pick {
+    margin-top: 12px;
+}
+
+#itemview {
+    position: relative;
+    min-width: 0;
+}
+
+.icard {
+    position: relative;
+    padding: 12px;
+    background-color: var(--soot-2);
+    border-width: 2px;
+    border-color: var(--iron-2);
+    border-top-width: 4px;
+    color: var(--r0);
+}
+
+.icard.r1 {
+    border-top-color: var(--r1);
+    color: var(--r1);
+}
+
+.icard.r2 {
+    border-top-color: var(--r2);
+    color: var(--r2);
+}
+
+.icard.r3 {
+    border-color: var(--r3);
+    color: var(--r3);
+}
+
+.ihead {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
+#itemview .ihead {
+    padding-right: 30px;
+}
+
+.iglyph {
+    display: flex;
+    align-items: center;
+    width: 52px;
+    height: 52px;
+    -unity-font-style: normal;
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--bone-1);
+}
+
+.iglyph svg.ico {
+    width: 36px;
+    height: 36px;
+}
+
+.iname {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    letter-spacing: 0.5px;
+    padding-top: 2px;
+}
+
+.icard.r0 .iname {
+    color: var(--bone-1);
+}
+
+.itype {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 8px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-2);
+}
+
+.idesc {
+    margin-top: 12px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.istats {
+    margin-top: 12px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    padding: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.istats .t-li {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 30px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.istats .t-li.lost .t-span {
+    color: var(--bone-3);
+}
+
+.istats .t-em.down,
+.istats .t-em.up {
+    font-size: 24px;
+}
+
+.istats .t-li.lost .t-em {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    font-size: 16px;
+    letter-spacing: 1px;
+}
+
+.power {
+    margin-top: 12px;
+    padding-top: 8px;
+    padding-right: 10px;
+    padding-bottom: 9px;
+    padding-left: 10px;
+    background-color: var(--soot-1);
+    border-left-width: 4px;
+    border-left-color: var(--r3);
+}
+
+.power .tag {
+    background-color: var(--r3);
+    color: var(--soot-0);
+}
+
+.power .t-p {
+    margin-top: 6px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.cmp {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 12px;
+    font-size: 13px;
+    -unity-font-style: bold;
+}
+
+.cmp.up {
+    color: var(--good);
+}
+
+.cmp.down {
+    color: var(--bad);
+}
+
+.cmp.worn {
+    color: var(--bone-3);
+}
+
+.ibtns {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.ibtns .rbtn {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: auto;
+    min-width: 0;
+    padding-top: 0;
+    padding-right: 12px;
+    padding-bottom: 0;
+    padding-left: 12px;
+}
+
+.ivclose {
+    position: absolute;
+    right: 2px;
+    top: 4px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    border-width: 0;
+    background-color: none;
+    color: var(--bone-2);
+}
+
+.ivclose > .pseudo-before {
+    width: 24px;
+    height: 24px;
+    background-color: var(--bone-1);
+}
+
+.ivclose:hover {
+    color: var(--bone-1);
+}
+
+.ivempty {
+    padding: 12px;
+    border-width: 2px;
+    border-color: var(--iron-1);
+}
+
+.ivempty .t-p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.rarkey {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.bagwrap .ivempty {
+    display: none;
+}
+
+#itemview.open {
+    position: absolute;
+    bottom: -20px;
+    margin-top: 0;
+    margin-right: -20px;
+    margin-bottom: -20px;
+    margin-left: -20px;
+    padding: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-2);
+}
+
+#itemview.open .icard {
+    border-width: 4px 0 0;
+}
+
+.statwrap {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
+.statwrap > .t-section {
+    min-width: 0;
+}
+
+.hero-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 18px;
+}
+
+.hero-top .grow {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.hero-top .label {
+    margin-top: 0;
+    margin-right: 0;
+    margin-bottom: 6px;
+    margin-left: 0;
+}
+
+.hero-top .t-small {
+    display: flex;
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.ring {
+    display: flex;
+    align-items: center;
+    align-content: center;
+    flex-grow: 0;
+    flex-shrink: 0;
+    width: 76px;
+    height: 76px;
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+.ring .t-span {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+.ring .t-b {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 48px;
+    color: var(--bone-1);
+}
+
+.meter.xp,
+.meter.secret {
+    height: 12px;
+}
+
+.quest-now {
+    padding-top: 8px;
+    padding-right: 12px;
+    padding-bottom: 10px;
+    padding-left: 12px;
+    background-color: var(--soot-2);
+    border-left-width: 4px;
+    border-left-color: var(--ember);
+}
+
+.quest-now .t-p {
+    margin-top: 4px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    font-size: 17px;
+    color: var(--bone-1);
+}
+
+.quest-log {
+    margin-top: 12px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    padding: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.quest-log .t-li {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 34px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+    font-size: 15px;
+    color: var(--bone-3);
+}
+
+.quest-log svg.ico {
+    width: 12px;
+    height: 12px;
+}
+
+.quest-log .t-li > .t-i {
+    width: 12px;
+    height: 12px;
+    flex-grow: 0;
+    flex-shrink: 0;
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+.quest-log .done svg.ico {
+    color: var(--good);
+}
+
+.quest-log .now {
+    color: var(--bone-1);
+    -unity-font-style: bold;
+}
+
+.quest-log .now svg.ico {
+    color: var(--ember);
+}
+
+blockquote {
+    margin-top: 0;
+    margin-right: 0;
+    margin-bottom: 6px;
+    margin-left: 0;
+    padding-top: 8px;
+    padding-right: 12px;
+    padding-bottom: 8px;
+    padding-left: 12px;
+    background-color: var(--soot-2);
+    border-left-width: 4px;
+    border-left-color: var(--iron-2);
+    font-size: 15px;
+    -unity-font-style: italic;
+    color: var(--bone-1);
+}
+
+.mapwrap {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+}
+
+#bigmap {
+    display: flex;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 460px;
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+.maptitle {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    color: var(--bone-1);
+    margin-bottom: 16px;
+}
+
+.legend {
+    display: flex;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.legend .t-span {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 28px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+    font-size: 13px;
+    color: var(--bone-1);
+}
+
+.legend .t-i {
+    display: flex;
+    flex-grow: 0;
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    margin-top: 0;
+    margin-right: 1px;
+    margin-bottom: 0;
+    margin-left: 1px;
+}
+
+.legend .t-i.ring {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    border-width: 2px;
+    border-color: #ffd23f;
+    border-radius: 50%;
+}
+
+.setting {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.toggle {
+    min-width: 76px;
+    height: 36px;
+    padding-top: 0;
+    padding-right: 12px;
+    padding-bottom: 0;
+    padding-left: 12px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-3);
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+.toggle.on {
+    color: var(--soot-0);
+    background-color: var(--bone-2);
+    border-color: var(--bone-1);
+}
+
+.setting .t-input.type-range {
+    width: 180px;
+    height: 44px;
+    margin: 0;
+    background-color: none;
+}
+
+.setting .t-input.type-range::-moz-range-track {
+    height: 8px;
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--iron-2);
+}
+
+.setting .t-input.type-range::-moz-range-thumb {
+    width: 14px;
+    height: 28px;
+    background-color: var(--bone-2);
+    border-width: 0;
+    border-radius: 0;
+}
+
+.pick {
+    position: relative;
+    display: flex;
+}
+
+.pick .t-select {
+    height: 36px;
+    min-width: 180px;
+    padding-top: 0;
+    padding-right: 34px;
+    padding-bottom: 0;
+    padding-left: 10px;
+    -unity-font-definition: resource("Fonts/AtkinsonHyperlegible-Regular");
+    font-size: 15px;
+    color: var(--bone-1);
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--iron-2);
+    border-radius: 0;
+}
+
+.pick > .pseudo-after {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    margin-top: -6px;
+    background-color: var(--bone-2);
+}
+
+.setting-btns {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.keys {
+    display: flex;
+    margin: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.keys > .t-div {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 30px;
+    padding-top: 3px;
+    padding-right: 0;
+    padding-bottom: 3px;
+    padding-left: 0;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+}
+
+.keys dt {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    font-size: 13px;
+    color: var(--bone-1);
+}
+
+.keys dt svg.ico {
+    color: var(--bone-1);
+}
+
+.keys dd {
+    margin: 0;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.offline {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 52px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+}
+
+.offline .t-p {
+    margin: 0;
+    font-size: 15px;
+}
+
+.setting .tin {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    letter-spacing: 2px;
+}
+
+.pcodebox {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-top: 10px;
+    padding-right: 12px;
+    padding-bottom: 10px;
+    padding-left: 12px;
+    background-color: var(--soot-2);
+    border-left-width: 4px;
+    border-left-color: var(--iron-2);
+}
+
+.pcodebox .pcode {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 48px;
+    letter-spacing: 4px;
+    color: var(--bone-1);
+}
+
+.pcodebox .t-p {
+    margin-top: 6px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.plist {
+    margin-top: 12px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    padding: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.plist .t-li {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-top: 6px;
+    padding-right: 0;
+    padding-bottom: 8px;
+    padding-left: 0;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+    font-size: 15px;
+}
+
+.plist .t-li .t-b .t-small {
+    margin-left: 4px;
+    -unity-font-style: normal;
+    font-size: 13px;
+    color: var(--bone-3);
+}
+
+.plist .t-li > .t-span {
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.plist .t-li .t-em {
+    min-width: 92px;
+    -unity-text-align: middle-right;
+    -unity-font-style: normal;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--bone-1);
+}
+
+.plist .t-li.off {
+    color: var(--bone-3);
+}
+
+.plist .meter {
+    height: 8px;
+}
+
+.meter.hpm .t-i {
+    background-color: var(--hp);
+}
+
+.plog {
+    max-height: 120px;
+    padding-top: 8px;
+    padding-right: 10px;
+    padding-bottom: 8px;
+    padding-left: 10px;
+    background-color: var(--soot-0);
+    border-width: 2px;
+    border-color: var(--iron-1);
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.tips {
+    margin: 0;
+    padding: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.tips .t-li {
+    position: relative;
+    padding-top: 7px;
+    padding-right: 0;
+    padding-bottom: 7px;
+    padding-left: 18px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.tips .t-li > .pseudo-before {
+    position: absolute;
+    left: 2px;
+    top: 14px;
+    width: 6px;
+    height: 6px;
+    background-color: var(--rust-3);
+}
+
+.acct {
+    display: flex;
+    width: 100%;
+    max-width: 380px;
+}
+
+.acct-title {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    color: var(--bone-1);
+}
+
+.acct-note {
+    margin-top: 0;
+    margin-bottom: 0;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.field {
+    display: flex;
+}
+
+.field > .t-span {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-2);
+}
+
+.field .t-small {
+    margin-left: 6px;
+    font-size: 13px;
+    -unity-font-definition: resource("Fonts/AtkinsonHyperlegible-Regular");
+    letter-spacing: 0;
+    color: var(--bone-3);
+}
+
+.acct .formmsg {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+#shop .panel {
+    width: 900px;
+    height: 600px;
+}
+
+#shop .wtitle {
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+.wallet {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-left: auto;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 32px;
+    color: var(--r2);
+}
+
+.wallet .t-b {
+    -unity-font-style: bold;
+}
+
+.shop-body {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.shop-left {
+    min-width: 0;
+    overflow: visible;
+    padding-top: 16px;
+    padding-right: 20px;
+    padding-bottom: 20px;
+    padding-left: 20px;
+}
+
+.shop-detail {
+    min-width: 0;
+    overflow: visible;
+    padding: 16px;
+    background-color: var(--soot-0);
+    border-left-width: 2px;
+    border-left-color: var(--iron-2);
+}
+
+.shop-detail .hint.warn {
+    margin-bottom: 0;
+}
+
+.shop-head {
+    display: flex;
+    align-items: stretch;
+    margin-bottom: 16px;
+}
+
+.shop-head .t-p {
+    margin: 0;
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.ware .wp {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    color: var(--r2);
+}
+
+.ware .wp .ic {
+    width: 12px;
+    height: 12px;
+}
+
+.ware.poor .wp {
+    color: var(--crimson-3);
+}
+
+.ware.poor .wp .ic {
+    color: var(--crimson-3);
+}
+
+.shelf .hint {
+    margin-top: 12px;
+    margin-right: 0;
+    margin-bottom: 12px;
+    margin-left: 0;
+}
+
+.restock {
+    margin-top: 10px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+}
+
+#sh-junk {
+    margin-top: 10px;
+}
+
+#dialog {
+    position: absolute;
+    left: 50%;
+    bottom: 26px;
+    translate: -50% 0;
+    width: 720px;
+}
+
+#dialog .dplate {
+    position: absolute;
+    left: 14px;
+    top: -15px;
+    height: 26px;
+    padding-top: 0;
+    padding-right: 10px;
+    padding-bottom: 0;
+    padding-left: 10px;
+    font-size: 24px;
+    letter-spacing: 1px;
+}
+
+#dialog .wbody {
+    padding-top: 22px;
+    padding-right: 20px;
+    padding-bottom: 10px;
+    padding-left: 20px;
+}
+
+#dtext {
+    min-height: 48px;
+    font-size: 17px;
+    color: var(--bone-1);
+}
+
+#dchoices {
+    display: flex;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+#dchoices .t-button {
+    position: relative;
+    min-height: 44px;
+    padding-top: 4px;
+    padding-right: 12px;
+    padding-bottom: 4px;
+    padding-left: 34px;
+    border-width: 0;
+    background-color: none;
+    -unity-text-align: middle-left;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+    letter-spacing: 0.5px;
+    color: var(--bone-2);
+}
+
+#dchoices .t-button > .pseudo-before {
+    position: absolute;
+    left: 6px;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    margin-top: -12px;
+    background-color: var(--ember);
+    opacity: 0;
+}
+
+#dchoices .t-button.sel,
+#dchoices .t-button:hover {
+    color: var(--bone-1);
+    background-color: var(--soot-2);
+}
+
+#dchoices .t-button.sel > .pseudo-before {
+    opacity: 1;
+}
+
+#dchoices .t-button:hover > .pseudo-before {
+    opacity: 1;
+}
+
+#dnext {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    height: 20px;
+    margin-top: 4px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--ember);
+}
+
+#dnext .t-kbd {
+    background-color: var(--ember);
+    border-bottom-color: var(--rust-2);
+}
+
+#dnext .t {
+    display: none;
+}
+
+#dnext > .pseudo-after {
+    width: 12px;
+    height: 12px;
+    background-color: var(--bone-1);
+}
+
+.howpanel {
+    width: 920px;
+    max-height: 100%;
+}
+
+.howpanel .wtitle {
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+.howgrid {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+    overflow: visible;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-top: 16px;
+    padding-right: 20px;
+    padding-bottom: 20px;
+    padding-left: 20px;
+}
+
+.howgrid .t-section {
+    min-width: 0;
+}
+
+.howpanel .t-footer {
+    justify-content: flex-end;
+}
+
+.steps {
+    margin: 0;
+    padding: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.steps .t-li {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    padding-right: 0;
+    padding-bottom: 9px;
+    padding-left: 0;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+}
+
+.steps .t-li > .pseudo-before {
+    align-self: flex-start;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    background-color: var(--rust-1);
+    color: var(--bone-1);
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 24px;
+}
+
+.steps .t-b {
+    font-size: 15px;
+    color: var(--bone-1);
+}
+
+.steps .t-span {
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.note {
+    margin-top: 10px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    font-size: 13px;
+    color: var(--bone-2);
+}
+
+.t-p.note {
+    padding-top: 6px;
+    padding-right: 10px;
+    padding-bottom: 6px;
+    padding-left: 10px;
+    border-left-width: 4px;
+    border-left-color: var(--ember);
+    background-color: var(--soot-2);
+    color: var(--bone-1);
+}
+
+#screen.dead,
+#screen.victory {
+    padding: 0;
+    align-items: center;
+    background-color: var(--scrim);
+}
+
+#screen.dead {
+    background-color: rgba(36, 8, 7, 0.78);
+}
+
+#screen .card {
+    display: flex;
+    align-items: center;
+    padding-top: 26px;
+    padding-right: 20px;
+    padding-bottom: 24px;
+    padding-left: 20px;
+    -unity-text-align: middle-center;
+    background-color: rgba(10, 9, 8, 0.92);
+    border-color: var(--iron-2);
+    border-width: 2px 0;
+}
+
+#screen.dead .card {
+    border-color: var(--crimson-2);
+}
+
+#screen .card .t-h1 {
+    margin-top: 12px;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 64px;
+    letter-spacing: 2px;
+    color: var(--bone-1);
+    text-shadow: 5px 5px 0 var(--rust-1);
+}
+
+#screen.dead .card .t-h1 {
+    color: var(--crimson-3);
+    text-shadow: 5px 5px 0 var(--crimson-1);
+}
+
+#screen .sub {
+    max-width: 520px;
+    margin-top: 18px;
+    font-size: 17px;
+    color: var(--bone-1);
+}
+
+#screen .btns {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-top: 20px;
+}
+
+#screen .btns .t-button {
+    min-width: 220px;
+}
+
+#screen .card .note {
+    margin-top: 12px;
+}
+
+#screen .stats {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-top: 18px;
+    border-color: var(--iron-1);
+    border-width: 2px 0;
+}
+
+#screen .stats .t-div {
+    display: flex;
+    align-items: center;
+    min-width: 124px;
+    padding-top: 8px;
+    padding-right: 14px;
+    padding-bottom: 9px;
+    padding-left: 14px;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-2);
+}
+
+#screen .stats .t-b {
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 48px;
+    letter-spacing: 0;
+    color: var(--bone-1);
+}
+
+.wide #menubody.data-tab-hero {
+    display: flex;
+    flex-direction: row;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.wide .bagwrap {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.wide .wear,
+.wide #itemview {
+    overflow: visible;
+}
+
+.wide .bagcol {
+    display: flex;
+    flex-direction: row;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.wide .baglist {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+    overflow: visible;
+}
+
+.wide .bagwrap .ivempty {
+    display: flex;
+}
+
+.wide .bagcol .hint.pick {
+    display: none;
+}
+
+.wide #itemview.open {
+    position: relative;
+    bottom: auto;
+    margin: 0;
+    border-top-width: 0;
+}
+
+.wide #itemview.open .icard {
+    border-width: 4px 2px 2px;
+}
+
+.wide .gear {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-top-width: 2px;
+    border-top-color: var(--iron-1);
+}
+
+.wide .gslot {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    height: 46px;
+    padding-top: 0;
+    padding-right: 8px;
+    padding-bottom: 0;
+    padding-left: 6px;
+    background-color: none;
+    border-width: 0;
+    border-left-width: 4px;
+    border-left-color: var(--iron-2);
+    border-bottom-width: 2px;
+    border-bottom-color: var(--iron-1);
+}
+
+.wide .gslot .t-small {
+    display: flex;
+    -unity-font-definition: resource("Fonts/Handjet-Bold");
+    -unity-font-style: bold;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--bone-3);
+}
+
+.wide .gslot .t-span {
+    display: flex;
+    max-width: 100%;
+    font-size: 15px;
+    -unity-font-style: bold;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-text-overflow-position: end;
+    white-space: nowrap;
+}
+
+.wide .gslot.empty {
+    background-color: none;
+    border-left-color: var(--iron-1);
+    border-bottom-color: var(--iron-1);
+}
+
+.wide .gslot.empty .t-span {
+    -unity-font-style: normal;
+    color: var(--bone-3);
+}
+
+.wide .gslot.r0 .t-span {
+    color: var(--bone-1);
+}
+
+.wide .gslot.r1 {
+    border-color: var(--r1);
+    border-bottom-color: var(--iron-1);
+}
+
+.wide .gslot.r2 {
+    border-color: var(--r2);
+    border-bottom-color: var(--iron-1);
+}
+
+.wide .gslot.r3 {
+    border-color: var(--r3);
+    border-bottom-color: var(--iron-1);
+}
+
+.mid .bagwrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
+.mid #itemview,
+.mid #itemview.open {
+    position: absolute;
+    top: 0;
+    bottom: auto;
+    margin: 0;
+    border-top-width: 0;
+}
+
+.mid #itemview.open .icard {
+    border-width: 4px 2px 2px;
+}
+
+.mid .bagwrap .ivempty {
+    display: flex;
+}
+
+.mid .bagcol .hint.pick {
+    display: none;
+}
+
+.mid .wear .treasure {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    margin-top: 10px;
+    padding-top: 0;
+    border-top-width: 0;
+}
+
+.narrow #menu,
+.short #menu,
+.narrow #shop,
+.short #shop,
+.narrow #howto,
+.short #howto {
+    padding: 0;
+}
+
+.narrow #menu .panel,
+.short #menu .panel,
+.narrow #shop .panel,
+.short #shop .panel,
+.narrow .howpanel,
+.short .howpanel {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-width: 0;
+}
+
+.narrow #menubody,
+.short #menubody {
+    padding-top: 12px;
+    padding-right: 14px;
+    padding-bottom: 16px;
+    padding-left: 14px;
+}
+
+.narrow #itemview.open,
+.short #itemview.open {
+    bottom: -16px;
+    margin-top: 0;
+    margin-right: -14px;
+    margin-bottom: -16px;
+    margin-left: -14px;
+}
+
+.narrow .shop-left,
+.short .shop-left {
+    padding-top: 12px;
+    padding-right: 14px;
+    padding-bottom: 16px;
+    padding-left: 14px;
+}
+
+.narrow .shop-detail,
+.short .shop-detail {
+    padding-top: 12px;
+    padding-right: 14px;
+    padding-bottom: 12px;
+    padding-left: 14px;
+}
+
+.narrow .howgrid,
+.short .howgrid {
+    padding-top: 12px;
+    padding-right: 14px;
+    padding-bottom: 16px;
+    padding-left: 14px;
+}
+
+.narrow #dialog,
+.short #dialog {
+    width: 16px;
+    bottom: 8px;
+}
+
+.short #menu .t-footer,
+.short #shop .t-footer {
+    display: none;
+}
+
+.short .howpanel .t-footer {
+    display: none;
+}
+
+.short #shop .panel .wtitle,
+.short .howpanel .wtitle {
+    min-height: 44px;
+    font-size: 24px;
+}
+
+.short .wallet {
+    font-size: 24px;
+}
+
+.short .shop-head {
+    margin-bottom: 10px;
+}
+
+.short #dialog .wbody {
+    padding-top: 18px;
+    padding-right: 16px;
+    padding-bottom: 8px;
+    padding-left: 16px;
+}
+
+.short #dtext {
+    font-size: 15px;
+    min-height: 48px;
+}
+
+.short #dchoices .t-button {
+    min-height: 40px;
+}
+
+.short #screen .card {
+    padding-top: 16px;
+    padding-right: 16px;
+    padding-bottom: 14px;
+    padding-left: 16px;
+}
+
+.short #screen .card .t-h1 {
+    font-size: 64px;
+    margin-top: 8px;
+}
+
+.short #screen .sub {
+    margin-top: 12px;
+    font-size: 15px;
+}
+
+.short #screen .btns {
+    margin-top: 12px;
+}
+
+.short #screen .stats {
+    margin-top: 12px;
+}
+
+.short #screen .stats .t-b {
+    font-size: 32px;
+}
+
+.short #screen .card .note {
+    margin-top: 8px;
+}
+
+.short .mapwrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.short #bigmap {
+    max-height: 80px;
+}
+
+.short .acct-note {
+    display: none;
+}
+
+.short .acct {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: none;
+}
+
+.short .acct > .field {
+    margin-left: 0;
+}
+
+.short .acct > .field:first-of-type {
+    margin-left: 34px;
+}
+
+.narrow #menu .tabs .t-button {
+    justify-content: center;
+    width: 52px;
+    min-width: 0;
+    padding: 0;
+}
+
+.narrow #menu .tabs .t-button .t-b {
+    display: none;
+}
+
+.narrow #menutitle {
+    display: flex;
+    font-size: 24px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-text-overflow-position: end;
+}
+
+.narrow .cols,
+.narrow .howgrid {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.narrow .statgrid {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.narrow .statwrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.narrow .mapwrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.narrow #bigmap {
+    width: 100%;
+    max-height: none;
+}
+
+.narrow .maptitle {
+    margin-bottom: 10px;
+}
+
+.narrow .legend {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.narrow .shop-body {
+    display: flex;
+    flex-direction: row;
+    flex-direction: column;
+}
+
+.narrow .shop-left {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.narrow .shop-detail {
+    flex-grow: 0;
+    flex-shrink: 0;
+    max-height: 52%;
+    border-left-width: 0;
+    border-top-width: 2px;
+    border-top-color: var(--iron-2);
+}
+
+.narrow .shop-detail .ivempty {
+    border-width: 0;
+    padding: 0;
+}
+
+.narrow .iname {
+    font-size: 24px;
+}
+
+.narrow .ihead {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.narrow .iglyph {
+    width: 44px;
+    height: 44px;
+}
+
+.narrow .iglyph svg.ico {
+    width: 24px;
+    height: 24px;
+}
+
+.narrow .wallet {
+    font-size: 24px;
+}
+
+.narrow #shop .wtitle {
+    font-size: 24px;
+}
+
+.narrow .keys > .t-div {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.narrow #screen .stats .t-div {
+    min-width: 0;
+    width: 50%;
+}
+
+.narrow #screen .btns .t-button {
+    min-width: 0;
+    width: 100%;
+}
+
+.narrow #screen .btns {
+    width: 100%;
+    max-width: 320px;
+}
+
+.coarse .brow,
+.coarse .ware {
+    min-height: 48px;
+}
+
+.coarse .seg .t-button,
+.coarse #shop .tabs .t-button {
+    min-height: 44px;
+    padding-top: 0;
+    padding-right: 4px;
+    padding-bottom: 4px;
+    padding-left: 4px;
+}
+
+.coarse .mini {
+    min-height: 44px;
+    padding-top: 0;
+    padding-right: 12px;
+    padding-bottom: 0;
+    padding-left: 12px;
+}
+
+.coarse .toggle,
+.coarse .pick .t-select {
+    height: 44px;
+}
+
+.coarse .ivclose {
+    width: 44px;
+    height: 44px;
+    right: 0;
+    top: 2px;
+}
+
+.coarse #dnext .t-kbd,
+.coarse #dnext .k {
+    display: none;
+}
+
+.coarse #dnext .t {
+    display: flex;
+}
+
+.coarse .gslot {
+    height: 52px;
+}
