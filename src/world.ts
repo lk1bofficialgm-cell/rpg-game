@@ -167,6 +167,8 @@ export interface World {
   update(t: number): void;
   /** n: 0 day .. 1 night; fog: the current fog colour (the low mist takes its tint from it). */
   setNight(n: number, fog?: THREE.Color): void;
+  /** w: 0 dry .. 1 soaked: the ground darkens and turns glossy, the clouds sink lower and blacker (call after setNight). */
+  setWet(w: number): void;
   /** Grim look: a warm light pool on the ground (a lantern or fire set down outside world.ts). */
   addPool(x: number, z: number, r: number): void;
   setSeeThrough(hero: THREE.Vector3, cam: THREE.Vector3): void;
@@ -319,7 +321,8 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     colors.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, map: groundDetail(), envMapIntensity: 0.35 }));
+  const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, map: groundDetail(), envMapIntensity: 0.35 });
+  const terrain = new THREE.Mesh(geo, terrainMat);
   terrain.receiveShadow = true;
   scene.add(terrain);
   /** Grim look: darken the painted ground in a soft disc (grass under trees, mud at the foot of walls). */
@@ -1189,6 +1192,12 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
       seeC.value.copy(cam);
     },
     addPool,
+    setWet(w: number) {
+      terrainMat.roughness = 0.96 - w * 0.42;
+      terrainMat.envMapIntensity = 0.35 + w * 0.9;
+      terrainMat.color.setScalar(1 - w * 0.22);
+      cloudMat.color.multiplyScalar(1 - w * 0.55);
+    },
     setNight(n: number, fog?: THREE.Color) {
       // grim look: windows and lanterns burn all day in the gloom (the only warm colour in the village)
       windowMat.emissiveIntensity = pick(0.75, 0.1) + n * pick(1.5, 1.6);

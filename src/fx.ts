@@ -67,4 +67,4 @@ export class Particles {
 
 // ---------- Sound and music ----------
 // All audio lives in sound.ts (synthesised with the Web Audio API); these names stay importable from here.
-export { audioStart, isMuted, toggleMute, setVolume, getVolume, sfx, kitSfx, kitSound, soundProbe, matOf, setMusic, musicTick } from './sound';
+export { audioStart, isMuted, toggleMute, setVolume, getVolume, sfx, kitSfx, kitSound, soundProbe, matOf, setMusic, musicTick, weatherSfx } from './sound';

@@ -33,7 +33,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
-import { Particles, audioStart, isMuted, kitSfx, matOf, musicTick, setMusic, sfx, soundProbe, toggleMute } from './fx';
+import { Particles, audioStart, isMuted, kitSfx, matOf, musicTick, setMusic, sfx, soundProbe, toggleMute, weatherSfx } from './fx';
+import { createStorm } from './storm';
 import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -370,6 +371,13 @@ const torchLights = [0, 1, 2, 3].map(() => new THREE.PointLight('#ffb35c', 0, 16
 scene.add(playerLight, ...torchLights);
 const sparks = new Particles(scene, 900, true);
 const dust = new Particles(scene, 500, false);
+// Thunderstorms (storm.ts): they come and go on their own outdoors; ?weather=storm or ?weather=clear pins one
+const storm = createStorm(scene, groundY, mobile);
+storm.pickTarget = (x, z) => {
+  const near = enemies.filter((e) => e.state !== 'dead' && Math.hypot(e.x - x, e.z - z) < 26 && Math.hypot(e.x - x, e.z - z) > 4);
+  const e = near[Math.floor(Math.random() * near.length)];
+  return e ? { x: e.x, z: e.z } : null;
+};
 
 // =====================================================================
 // Player
@@ -4073,6 +4081,55 @@ function updateSky(dt: number) {
   if (fireLight.intensity > 0) fireLight.intensity = Math.max(0, fireLight.intensity - dt * 200);
 }
 
+// The storm leans on the sky updateSky just set: a lower, darker overcast, a weaker sun, wet glossy ground,
+// and for a blink at each strike the whole valley lit cold white.
+const stormGrey = new THREE.Color('#2a2f37'), stormTop = new THREE.Color('#0a0c11'), flashSky = new THREE.Color('#9aa8c8'), flashHemi = new THREE.Color('#d0dcff');
+let stormSaid = false;
+function updateStorm(dt: number) {
+  const outside = !dungeon && mode !== 'title' && mode !== 'intro';
+  const s = storm.update(dt, { x: P.x, z: P.z, outside });
+  const w = outside ? storm.level : 0;
+  weatherSfx.rain(w);
+  world.setWet(w);
+  if (!outside) return;
+  const fog = scene.fog as THREE.Fog, bg = scene.background as THREE.Color;
+  if (w > 0.01) {
+    fog.color.lerp(stormGrey, w * 0.55);
+    fog.near *= 1 - w * 0.35; fog.far *= 1 - w * 0.3;
+    skyMat.uniforms.top.value.lerp(stormTop, w * 0.7);
+    sun.intensity *= 1 - w * 0.62;
+    hemi.intensity *= 1 - w * 0.12;
+    scene.environmentIntensity += w * 0.18; // the wet sheen catches the sky
+    villageLight.intensity *= 1 + w * 0.5; // the lamps matter more in the gloom
+  }
+  const f = storm.flash;
+  if (f > 0.01) {
+    fog.color.lerp(flashSky, f * 0.6);
+    hemi.intensity += f * 2.4;
+    hemi.color.lerp(flashHemi, f * 0.75);
+    skyMat.uniforms.top.value.lerp(flashSky, f * 0.5);
+  }
+  bg.copy(fog.color);
+  skyMat.uniforms.horizon.value.copy(fog.color);
+  if (w > 0.35 && !stormSaid) { stormSaid = true; if (mode === 'play') toast('A storm rolls over the valley'); }
+  if (w < 0.15 && stormSaid) { stormSaid = false; if (mode === 'play') toast('The storm passes'); }
+  if (!s) return;
+  weatherSfx.thunder(s.dist);
+  if (s.dist < 30) shake = Math.max(shake, 0.5 * (1 - s.dist / 30));
+  // the bolt scorches the ground where it lands, and burns whatever stands there
+  sparks.burst(s.x, s.y + 0.3, s.z, '#d8e4ff', 36, 9, 0.14, 0.55, -9, 4);
+  dust.ring(s.x, s.y + 0.2, s.z, '#6d7078', 22, 6, 0.3, 0.6);
+  if (s.near) {
+    let hit = 0;
+    for (const e of enemies) {
+      if (e.state === 'dead' || Math.hypot(e.x - s.x, e.z - s.z) > 2.8) continue;
+      damageEnemy(e, e.T.boss ? 120 : Math.round(30 + e.T.hp * 0.4), true, s.x, s.z, 10);
+      hit++;
+    }
+    if (hit && mode === 'play') floatText('Struck by lightning!', s.x, s.y + 3, s.z, 'crit');
+  }
+}
+
 const camPos = new THREE.Vector3(0, 30, 120);
 function updateCamera(dt: number) {
   if (cine.cam) {
@@ -4757,6 +4814,7 @@ function loop(now: number) {
     updateHUD(realDt);
   }
   updateSky(realDt);
+  updateStorm(realDt);
   setMusic(mode === 'title' ? 'adventure' : !bossBar.hidden ? 'boss' : dungeon ? 'dungeon' : night > 0.6 ? 'night' : 'adventure');
   musicTick();
   updateVfx(realDt);
@@ -4822,7 +4880,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       kit, vfxStats, clearVfx, setHeroClass, classAsset, CLASSES, CLASS_IDS, GRIP_TUNE, MOVE_TIMING, newGame, get heroClass() { return heroClass; }, get reaperBody() { return reaperBody; }, get freeze() { return freeze; }, get shake() { return shake; },
       drops, bag, gear, heroGear, GEAR_TUNE, setSwordGlow, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
-      openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, advance, hitSecrets, get secretTotal() { return SECRET_TOTAL; }, secretCount, LORE, saveData, save, interact, spots, drinkPotion, BAG_MAX, TYPES, zones, gainXp, xpNeed, armorCut, sellPrice, itemPrice, navRoute, setDay: (v: number) => { dayT = v; }, get boulderPosV() { return boulderPos; }, get FOUNTAINV() { return FOUNTAIN; }, QUESTS, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
+      openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, advance, hitSecrets, get secretTotal() { return SECRET_TOTAL; }, secretCount, LORE, saveData, save, interact, spots, drinkPotion, BAG_MAX, TYPES, zones, gainXp, xpNeed, armorCut, sellPrice, itemPrice, navRoute, setDay: (v: number) => { dayT = v; }, storm, get boulderPosV() { return boulderPos; }, get FOUNTAINV() { return FOUNTAIN; }, QUESTS, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },
   });
 }

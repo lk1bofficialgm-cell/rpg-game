@@ -808,6 +808,62 @@ function pollProbe() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Weather: a rain bed that swells with the storm, and thunder that rolls in late when the strike is far
+// ---------------------------------------------------------------------------------------------------------------
+let rainH: { g: GainNode; stop(): void } | null = null;
+function rainLoop(t: number) {
+  if (!O) return null;
+  const c = O.ac, g = c.createGain();
+  g.gain.setValueAtTime(0, t);
+  const hiss = c.createBufferSource(), hp = c.createBiquadFilter(), hg = c.createGain();
+  hiss.buffer = O.white; hiss.loop = true; hp.type = 'highpass'; hp.frequency.value = 2200; hg.gain.value = 0.11;
+  const patter = c.createBufferSource(), bp = c.createBiquadFilter(), pg = c.createGain();
+  patter.buffer = O.white; patter.loop = true; bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.7; pg.gain.value = 0.09;
+  const mass = c.createBufferSource(), lp = c.createBiquadFilter(), mg = c.createGain();
+  mass.buffer = O.brown; mass.loop = true; lp.type = 'lowpass'; lp.frequency.value = 420; mg.gain.value = 0.32;
+  // the rain breathes: a slow wobble on the patter band
+  const lfo = c.createOscillator(), lg = c.createGain();
+  lfo.frequency.value = 0.17; lg.gain.value = 260; lfo.connect(lg).connect(bp.frequency);
+  hiss.connect(hp).connect(hg).connect(g); patter.connect(bp).connect(pg).connect(g); mass.connect(lp).connect(mg).connect(g);
+  g.connect(O.sfx); sendTo(g, 0.15);
+  const srcs = [hiss, patter, mass, lfo];
+  hiss.start(t, 0.3); patter.start(t, 1.1); mass.start(t); lfo.start(t);
+  return { g, stop() { const e = c.currentTime; g.gain.setTargetAtTime(0, e, 0.4); for (const s of srcs) s.stop(e + 2); } };
+}
+function thunder(t: number, dist: number) {
+  const near = dist < 28, far = Math.min(1, dist / 80);
+  if (near) {
+    // the crack: a tearing burst right overhead
+    nz(t, 0.12, 0.6, 5000, 1500, { type: 'highpass', a: 0.001 });
+    nz(t + 0.02, 0.35, 0.5, 2600, 500, { q: 0.6, a: 0.002, send: 0.4 });
+    thump(t, 70, 28, 0.9, 0.7);
+  }
+  // the roll: several swells of low noise, each a little later and darker
+  const vol = 0.55 - far * 0.3, n = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) {
+    const at = t + (near ? 0.1 : 0) + i * (0.45 + Math.random() * 0.5);
+    const len = 1.6 + Math.random() * 1.8;
+    nz(at, len, vol * (1 - i * 0.14), 260 - far * 120, 70, { type: 'lowpass', brown: true, a: 0.25 + far * 0.4, send: 0.35 });
+  }
+  osc(t, 'sine', 48, 32, 2.6, near ? 0.32 : 0.14 * (1 - far), { a: 0.08 });
+}
+export const weatherSfx = {
+  /** 0..1: how hard it rains where the hero stands (0 stops the loop) */
+  rain(level: number) {
+    if (!O?.live) return;
+    const want = level > 0.03 && !muted;
+    if (want && !rainH) rainH = rainLoop(now());
+    else if (!want && rainH) { rainH.stop(); rainH = null; }
+    if (rainH) rainH.g.gain.setTargetAtTime(Math.min(1, level) * 0.9, now(), 0.5);
+  },
+  /** a strike `dist` units away: the sound arrives later the farther it is */
+  thunder(dist: number) {
+    note(`thunder:${Math.round(dist)}`);
+    fire((t) => thunder(t + Math.min(2.6, dist / 32), dist), 2);
+  },
+};
+
+// ---------------------------------------------------------------------------------------------------------------
 // Music: slow, modal, sparse. Low drones, bowed notes, distant bells; the boss is driven by drums and an ostinato.
 // ---------------------------------------------------------------------------------------------------------------
 type Mode = 'off' | 'adventure' | 'boss' | 'night' | 'dungeon';
