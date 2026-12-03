@@ -42,7 +42,7 @@ namespace Embervale
             {
                 var html = document.documentElement;
                 if (root != null && html.ve.hierarchy.parent != root) root.hierarchy.Insert(0, html.ve);
-                html.ve.StretchToParentSize();
+                stretch(html.ve);
                 measure(true);
                 DomInput.attach(root);
             }
@@ -50,6 +50,12 @@ namespace Embervale
             Engine.onUpdate.Add(update);
             Engine.onLateUpdate.Add(lateUpdate);
             UE.Application.quitting += () => DomEvents.dispatch(null, new Event("beforeunload") { cancelable = false });
+        }
+
+        static void stretch(UIE.VisualElement v)
+        {
+            v.style.position = UIE.Position.Absolute;
+            v.style.left = 0; v.style.top = 0; v.style.right = 0; v.style.bottom = 0;
         }
 
         static string pageMarkup()
@@ -98,7 +104,7 @@ namespace Embervale
                 UE.Debug.LogError("Embervale UI: the UIDocument gave no root element; the interface will not show.");
                 root = new UIE.VisualElement();
             }
-            root.StretchToParentSize();
+            stretch(root);
             root.pickingMode = UIE.PickingMode.Ignore;
             var sheet = UE.Resources.Load<UIE.StyleSheet>("UI/embervale");
             if (sheet != null) root.styleSheets.Add(sheet);

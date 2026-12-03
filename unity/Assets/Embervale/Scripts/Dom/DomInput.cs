@@ -381,7 +381,7 @@ namespace Embervale
         static void ignore(UIE.EventBase ev)
         {
             ev.StopPropagation();
-            try { if (root != null && root.focusController != null) root.focusController.IgnoreEvent(ev); } catch (Exception) { }
+            try { ev.PreventDefault(); } catch (Exception) { }
         }
     }
 }

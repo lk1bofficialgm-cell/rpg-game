@@ -312,6 +312,8 @@ namespace Embervale
         const int JOIN_MITER = 0, JOIN_ROUND = 1, JOIN_BEVEL = 2;
         /// <summary>How far (in pixels) a flattened curve may stray from the true curve.</summary>
         const double CURVE_TOL = 0.01, ARC_TOL = 0.02;
+        /// <summary>A curve gets one very short piece at each end, so that line ends and corners there follow the curve's true direction.</summary>
+        const double END_PIECE = 1e-3;
 
         // ---- drawing state (everything save() keeps)
         CanvasStyle _fillStyle, _strokeStyle;
@@ -584,9 +586,9 @@ namespace Embervale
             double ddx = x0 - 2 * cx + ex, ddy = y0 - 2 * cy + ey;
             int n = (int)SM.Ceiling(SM.Sqrt(SM.Sqrt(ddx * ddx + ddy * ddy) / (4 * CURVE_TOL)));
             if (n < 1) n = 1; if (n > 2000) n = 2000;
-            for (int i = 1; i <= n; i++)
+            for (int i = 0; i <= n + 1; i++)
             {
-                double t = (double)i / n, mt = 1 - t;
+                double t = i == 0 ? END_PIECE / n : i == n ? 1 - END_PIECE / n : i == n + 1 ? 1 : (double)i / n, mt = 1 - t;
                 _path.Line(mt * mt * x0 + 2 * mt * t * cx + t * t * ex, mt * mt * y0 + 2 * mt * t * cy + t * t * ey);
             }
         }
@@ -601,9 +603,10 @@ namespace Embervale
             double dd = SM.Sqrt(SM.Max(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y));
             int n = (int)SM.Ceiling(SM.Sqrt(0.75 * dd / CURVE_TOL));
             if (n < 1) n = 1; if (n > 2000) n = 2000;
-            for (int i = 1; i <= n; i++)
+            for (int i = 0; i <= n + 1; i++)
             {
-                double t = (double)i / n, mt = 1 - t, w0 = mt * mt * mt, w1 = 3 * mt * mt * t, w2 = 3 * mt * t * t, w3 = t * t * t;
+                double t = i == 0 ? END_PIECE / n : i == n ? 1 - END_PIECE / n : i == n + 1 ? 1 : (double)i / n;
+                double mt = 1 - t, w0 = mt * mt * mt, w1 = 3 * mt * mt * t, w2 = 3 * mt * t * t, w3 = t * t * t;
                 _path.Line(w0 * x0 + w1 * ax + w2 * bx + w3 * ex, w0 * y0 + w1 * ay + w2 * by + w3 * ey);
             }
         }
@@ -633,12 +636,15 @@ namespace Embervale
             // points between the ends sit a hair outside the true curve, so that the polygon has the area of the round shape
             bool full = SM.Abs(sweep) >= TAU - 1e-12;
             double dth = sweep / n, ad = SM.Abs(dth), k = ad > 1e-9 ? SM.Sqrt(ad / SM.Sin(ad)) : 1;
-            for (int i = 0; i <= n; i++)
+            for (int i = -1; i <= n + 1; i++)
             {
-                double th = startAngle + dth * i, kk = (full || (i > 0 && i < n)) ? k : 1;
+                // i = -1 is the start, i = n + 1 the end; 0 and n are the two very short end pieces
+                double th = i < 0 ? startAngle : i > n ? startAngle + sweep : i == 0 ? startAngle + dth * END_PIECE : i == n ? startAngle + sweep - dth * END_PIECE : startAngle + dth * i;
+                double kk = (full || (i > 0 && i < n)) ? k : 1;
                 double px = radiusX * kk * SM.Cos(th), py = radiusY * kk * SM.Sin(th);
                 double ux = x + px * cr - py * sr, uy = y + px * sr + py * cr;
                 _path.Line(_a * ux + _c * uy + _e, _b * ux + _d * uy + _f);
+                if (sweep == 0) break;
             }
         }
         public void arcTo(double x1, double y1, double x2, double y2, double radius)
