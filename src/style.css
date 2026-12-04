@@ -838,7 +838,8 @@ blockquote { margin: 0 0 6px; padding: 8px 12px; background: var(--soot-2); bord
 /* ---- Map ---- */
 .mapwrap { display: grid; grid-template-columns: auto minmax(0, 240px); justify-content: center; gap: 24px; align-items: start; }
 /* The valley map is drawn on pale ground: pressed down to iron so it sits in the panel; legend pips take the same filter */
-#bigmap { display: block; width: min(660px, calc(100dvh - 305px)); height: auto; max-width: 100%; aspect-ratio: 1; background: var(--soot-0); border: 2px solid var(--iron-2); touch-action: none; cursor: grab; outline: none; }
+#menu .panel:has(#bigmap) { height: min(820px, 100%); }
+#bigmap { display: block; width: min(660px, calc(min(820px, 100dvh - 32px) - 170px)); height: auto; max-width: 100%; aspect-ratio: 1; background: var(--soot-0); border: 2px solid var(--iron-2); touch-action: none; cursor: grab; outline: none; }
 #bigmap:focus-visible { border-color: #ffd23f; }
 .mapframe { position: relative; min-width: 0; user-select: none; -webkit-user-select: none; }
 .mapzoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; }

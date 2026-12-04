@@ -19,7 +19,7 @@ export interface MapVec {
   labels: MapLabel[];
 }
 /** A sheet and the patch of the world it covers: world (x, z) -> pixel ((x - x0) / span * W, (z - z0) / span * W). */
-export interface MapSheet { img: HTMLCanvasElement; x0: number; z0: number; span: number; paper: string; vec?: MapVec }
+export interface MapSheet { img: HTMLCanvasElement | HTMLImageElement; x0: number; z0: number; span: number; paper: string; vec?: MapVec; painted?: boolean }
 /** what one map canvas shows: the world square from (x0, z0), span metres wide, on a canvas S pixels wide */
 export interface MapCam { x0: number; z0: number; span: number; S: number }
 
@@ -205,7 +205,8 @@ export function drawInk(g: CanvasRenderingContext2D, sh: MapSheet, cam: MapCam, 
   const inView = (x: number, z: number, pad: number) => x > cam.x0 - pad && x < vx1 + pad && z > cam.z0 - pad && z < vz1 + pad;
   g.save();
   g.lineCap = 'round'; g.lineJoin = 'round';
-
+  // on a hand-painted sheet the art already shows the land: only the names go on top
+  if (!sh.painted) {
   // contours: faint ones only once you are close enough to tell them apart
   const lightA = sm(2.2, 5, m) * 0.32, heavyA = 0.55;
   const segs = (A: Float32Array, B: Buckets, pick: (id: number) => boolean) => {
@@ -401,12 +402,13 @@ export function drawInk(g: CanvasRenderingContext2D, sh: MapSheet, cam: MapCam, 
     g.strokeStyle = INK; g.lineWidth = Math.max(1, 0.25 * m); g.strokeRect(a, c, w, h);
   }
 
+  } // end of the hand-drawn land
   // names: the regions fade as you zoom in (the marks' own names take over), the river along its bend
   if (names) {
     const fade = 1 - sm(2.2, 3.6, zoom);
     if (fade > 0.02) for (const l of v.labels) {
       if (!inView(l.x, l.z, 30)) continue;
-      inkText(g, l.text, X(l.x), Z(l.z), l.size * u * 0.36, { spread: (l.spread ?? 0) * u * 0.36, alpha: (l.alpha ?? 1) * fade, italic: l.italic });
+      inkText(g, l.text, X(l.x), Z(l.z), l.size * u * 0.36, { spread: (l.spread ?? 0) * u * 0.36, alpha: Math.min(1, (l.alpha ?? 1) * (sh.painted ? 1.35 : 1)) * fade, italic: l.italic });
     }
     const size = 10 * u;
     g.font = `italic 700 ${size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -468,7 +470,7 @@ function compass(g: CanvasRenderingContext2D, cx: number, cy: number, r: number)
 }
 
 /** The Hollow: a charcoal sketch of the cavern, its root tunnel and the way up to the valley. */
-export function paintHollow(N: number, cave: { x: number; z: number; r: number }, path: Array<[number, number]>, half: number, spots: Array<{ text: string; x: number; z: number; kind: 'shrine' | 'forge' | 'exit'; dx?: number; dy?: number }>): MapSheet {
+export function paintHollow(N: number, cave: { x: number; z: number; r: number }, path: Array<[number, number]>, half: number, spots: Array<{ text: string; x: number; z: number; kind: 'shrine' | 'forge' | 'exit'; dx?: number; dy?: number }>, art?: HTMLImageElement): MapSheet {
   const x0 = cave.x - 46, z0 = 250, span = 92;
   const px = N / span;
   const cv = document.createElement('canvas');
@@ -476,6 +478,8 @@ export function paintHollow(N: number, cave: { x: number; z: number; r: number }
   const g = cv.getContext('2d')!;
   const rnd = seeded(91);
   const P = (x: number, z: number): [number, number] => [(x - x0) * px, (z - z0) * px];
+  const [hx, hz] = P(cave.x, cave.z);
+  if (art) { g.imageSmoothingQuality = 'high'; g.drawImage(art, 0, 0, N, N); } else {
   // the rock: dark, with a scratchy grain
   g.fillStyle = '#1c1712'; g.fillRect(0, 0, N, N);
   for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '90, 70, 50' : '0, 0, 0'}, ${0.05 + rnd() * 0.1})`; g.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 3, 1 + rnd() * 2); }
@@ -490,7 +494,6 @@ export function paintHollow(N: number, cave: { x: number; z: number; r: number }
   floor('#0b0806', 1.4);
   floor('#6e5a44', 0);
   // floor grain and the ember glow around the heart
-  const [hx, hz] = P(cave.x, cave.z);
   const glow = g.createRadialGradient(hx, hz, 0, hx, hz, cave.r * px);
   glow.addColorStop(0, 'rgba(255, 150, 60, 0.45)'); glow.addColorStop(1, 'rgba(255, 150, 60, 0)');
   g.fillStyle = glow; g.beginPath(); g.arc(hx, hz, cave.r * px, 0, Math.PI * 2); g.fill();
@@ -503,6 +506,7 @@ export function paintHollow(N: number, cave: { x: number; z: number; r: number }
     g.quadraticCurveTo(hx + Math.cos(a + 0.6) * r0 * 0.5 * px, hz + Math.sin(a + 0.6) * r0 * 0.5 * px, hx + Math.cos(a + 1.1) * r0 * 0.25 * px, hz + Math.sin(a + 1.1) * r0 * 0.25 * px);
     g.stroke();
   }
+  } // end of the hand-drawn cave
   for (const s of spots) {
     const [a, b] = P(s.x, s.z), u = N / 420;
     if (s.kind !== 'exit') { g.fillStyle = 'rgba(20, 14, 9, 0.85)'; g.strokeStyle = '#e9d7a8'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(a, b, 12 * u, 0, Math.PI * 2); g.fill(); g.stroke(); }

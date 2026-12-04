@@ -4362,21 +4362,31 @@ function updateHUD(dt: number) {
 // The valley's painted base is made once, after the fonts load; its ink (contours, trees, houses, names) is drawn
 // live, so it stays sharp at any zoom. Until the base is ready the map is just marks on soot.
 let valleySheet: MapSheet | null = null, hollowSheet: MapSheet | null = null;
-function paintMaps() {
-  const big = (t: string, x: number, z: number, size = 30, alpha = 0.72) => ({ text: t, x, z, size, spread: size * 0.3, alpha });
-  valleySheet = paintValley(mobile ? 1280 : 1792, [
-    big('THE ASHEN PEAKS', -66, -64, 26, 0.75), big('THE ASHEN PEAKS', 66, -64, 26, 0.75),
-    big("WARDEN'S PASS", -18, -50, 20, 0.9),
-    big('WESTERN WILDS', -58, -14), big('GOBLIN HILLS', 60, -2),
-    big('SLIME MEADOWS', -46, 37), big('EASTERN FIELDS', 58, 70),
-    big('EMBERVALE', VILLAGE.x, VILLAGE.z - 19, 32, 0.95),
-  ]);
-  addMapProps(valleySheet, propBlocks);
+const valleyArt = new Image();
+valleyArt.decoding = 'async';
+valleyArt.onload = () => { if (valleySheet) { valleySheet.img = valleyArt; valleySheet.painted = true; } };
+valleyArt.src = `${import.meta.env.BASE_URL}maps/valley${mobile ? '-2k' : ''}.webp`;
+const hollowArt = new Image(); // a painted Hollow goes in public/maps/hollow.webp once made (set its src then)
+hollowArt.decoding = 'async';
+hollowArt.onload = () => { if (hollowSheet) paintHollowSheet(); };
+function paintHollowSheet() {
   hollowSheet = paintHollow(mobile ? 800 : 1100, HOLLOW, HOLLOW_TUNNEL.path, HOLLOW_TUNNEL.half, [
     { text: 'Ember Shrine', x: HEART.x, z: HEART.z, kind: 'shrine', dx: 10.5, dy: 0 },
     { text: "Bram's forge", x: SMITH.x, z: SMITH.z, kind: 'forge', dx: -2, dy: 3.9 },
     { text: 'Up to the valley', x: HOLLOW_EXIT.x, z: HOLLOW_EXIT.z + 3, kind: 'exit', dy: -3.2 },
+  ], hollowArt.complete && hollowArt.naturalWidth ? hollowArt : undefined);
+}
+function paintMaps() {
+  const big = (t: string, x: number, z: number, size = 30, alpha = 0.72) => ({ text: t, x, z, size, spread: size * 0.3, alpha });
+  valleySheet = paintValley(mobile ? 1280 : 1792, [
+    big('THE ASHEN PEAKS', -66, -64, 26, 0.75), big('THE ASHEN PEAKS', 66, -64, 26, 0.75),
+    big('WESTERN WILDS', -58, -14), big('GOBLIN HILLS', 60, -2),
+    big('SLIME MEADOWS', -46, 37), big('EASTERN FIELDS', 58, 70),
   ]);
+  addMapProps(valleySheet, propBlocks);
+  // the hand-painted valley replaces the drawn one as soon as it has loaded
+  if (valleyArt.complete && valleyArt.naturalWidth) { valleySheet.img = valleyArt; valleySheet.painted = true; }
+  paintHollowSheet();
 }
 document.fonts.ready.then(() => setTimeout(paintMaps, 30)).catch(() => setTimeout(paintMaps, 30));
 
@@ -4447,7 +4457,7 @@ function mapMarks(): MapMark[] {
 
 /** the full map's camera: zoom 1 shows the whole sheet; while 'anchor' is set the zoom eases about that point */
 const bigView = { zoom: 2.2, cx: 0, cz: 0, tz: 2.2, vx: 0, vz: 0, anchor: null as null | { wx: number; wz: number; fx: number; fy: number } };
-const MAX_ZOOM = { valley: 10, hollow: 4 };
+const MAX_ZOOM = { valley: 7, hollow: 4 };
 function sheetNow() { return inHollow(P.x, P.z) ? hollowSheet : valleySheet; }
 /** what a map canvas shows */
 function mapCam(big: boolean, S: number): { sh: MapSheet; cam: MapCam; zoom: number } | null {
