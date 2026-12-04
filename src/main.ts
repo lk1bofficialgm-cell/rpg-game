@@ -36,7 +36,7 @@ import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
 import { Particles, audioStart, isMuted, kitSfx, matOf, musicTick, setMusic, sfx, soundProbe, toggleMute, weatherSfx } from './fx';
 import { createStorm } from './storm';
 import { prop, animProp, updateProps, preloadProps } from './props3d';
-import { paintHollow, paintValley, inkText, type MapSheet } from './mapart';
+import { addMapProps, drawFrame, drawInk, inkText, paintHollow, paintValley, type MapCam, type MapSheet } from './mapart';
 import { HEART, HOLLOW, HOLLOW_RIM_Z, HOLLOW_TUNNEL, HOLLOW_ENTRY, HOLLOW_EXIT, HOLLOW_WAKE, SMITH, buildHollow, emberShrine, hollowCollide, hollowGround, hollowWalkable, inHollow, type EmberShrine } from './hollow';
 import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
@@ -3803,51 +3803,50 @@ function renderMenu() {
     // Legend pips use the colours drawMap paints with; the same filter as the map is applied to both in CSS.
     const pip = (c: string, t: string, cls = '') => `<span><i class="${cls}" style="background:${c}"></i>${t}</span>`;
     const zoomable = !dungeon;
-    body.innerHTML = `<div class="mapwrap"><div class="mapframe"><canvas id="bigmap" width="960" height="960"></canvas>
-        ${zoomable ? '<div class="mapzoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">&minus;</button><button type="button" data-z="me" aria-label="Centre on you">&#9678;</button></div>' : ''}</div>
+    const L = mapPrefs.layers;
+    const sw = (id: keyof typeof L, icon: string, t: string) => `<button type="button" class="maplayer ${L[id] ? 'on' : ''}" data-layer="${id}" aria-pressed="${L[id]}">${icon}<span>${t}</span><em>${L[id] ? 'Shown' : 'Hidden'}</em></button>`;
+    body.innerHTML = `<div class="mapwrap"><div class="mapframe">
+        <canvas id="bigmap" tabindex="0" aria-label="Map. Drag to move, scroll or pinch to zoom, click a place to see it, click the ground to set a marker."></canvas>
+        ${zoomable ? `<div class="mapzoom">
+          <button type="button" data-z="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+          <div class="mapzbar" aria-hidden="true"><i></i></div>
+          <button type="button" data-z="out" title="Zoom out (&minus;)" aria-label="Zoom out">&minus;</button>
+          <button type="button" data-z="me" title="Find me (C)" aria-label="Centre on you">&#9678;</button>
+          <button type="button" data-z="quest" title="Find the quest" aria-label="Centre on the quest">!</button>
+          <button type="button" data-z="all" title="Whole map" aria-label="Show the whole map">&#9634;</button>
+          <button type="button" data-z="pin" hidden aria-hidden="true" tabindex="-1"></button>
+        </div>
+        <div class="maptip" hidden></div><div class="mapcard" hidden></div><div class="mapread"></div>` : ''}
+      </div>
       <div class="mapside">
         <div class="maptitle">${dungeon ? dungeon.def.name : inHollow(P.x, P.z) ? 'The Hollow' : 'The Valley of Embervale'}</div>
-        <div class="label">Marks</div>
-        <div class="legend">${dungeon
-          ? pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#ffd23f', 'Key') + pip('#9a6a3a', 'Locked door') + pip('#8a4a4a', 'Spikes') + pip('#ff4a3a', 'Monster') + pip('#7fe3ff', 'Way out')
-          : pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#e8b923', 'People', 'dot') + pip('#b3261e', 'Monster', 'dot') + pip('#8a5a2a', 'Chest', 'chest') + pip('#120d09', 'Cave', 'cave') + pip('#ffb347', 'Ember shrine', 'gem') + pip('#7fe3ff', 'Rune stone you have read')}</div>
-        <p class="hint">${dungeon ? 'You only see the rooms you have walked through.' : 'Scroll or use + and &minus; to zoom. Drag to look around. The ring marks where your quest goes next.'}</p>
+        ${zoomable ? `<div class="label">Show on the map</div>
+        <div class="maplayers">
+          ${sw('places', '<i class="mk cave"></i>', 'Places and shrines')}
+          ${sw('people', '<i class="mk dot" style="background:#e8b923"></i>', 'People')}
+          ${sw('foes', '<i class="mk dot" style="background:#b3261e"></i>', 'Monsters')}
+          ${sw('loot', '<i class="mk chest"></i>', 'Chests and rune stones')}
+        </div>
+        <div id="map-pin" class="mappin" ${mapPrefs.pin ? '' : 'hidden'}><span><i class="mk flag"></i>Your marker</span><button type="button" class="rbtn" data-z="pin">Find</button><button type="button" class="rbtn" id="map-unpin">Remove</button></div>
+        <p class="hint">Scroll or pinch to zoom, drag to look around, double-click to dive in. Point at anything to see what it is. Click a kindled shrine to travel there, or click the ground to set a marker: a beam of light shows the way.</p>`
+        : `<div class="label">Marks</div><div class="legend">${pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#ffd23f', 'Key') + pip('#9a6a3a', 'Locked door') + pip('#8a4a4a', 'Spikes') + pip('#ff4a3a', 'Monster') + pip('#7fe3ff', 'Way out')}</div><p class="hint">You only see the rooms you have walked through.</p>`}
       </div></div>`;
     const c = $('bigmap') as HTMLCanvasElement;
-    const cg = c.getContext('2d')!;
-    const redraw = () => drawMap(cg, c.width, true);
-    redraw();
+    const frameEl = body.querySelector('.mapframe') as HTMLElement;
     if (zoomable) {
-      // zoom about a point on the canvas (in 0..1), keeping that point still
-      const zoomAt = (f: number, fx = 0.5, fy = 0.5) => {
-        const v = mapView(true); if (!v) return;
-        const wx = v.cx + (fx - 0.5) * v.span, wz = v.cz + (fy - 0.5) * v.span;
-        bigView.zoom = Math.max(1, Math.min(5, bigView.zoom * f));
-        const span = v.sh.span / bigView.zoom;
-        bigView.cx = wx - (fx - 0.5) * span; bigView.cz = wz - (fy - 0.5) * span;
-        redraw();
-      };
-      body.querySelectorAll<HTMLButtonElement>('.mapzoom button').forEach((b) => b.onclick = () => {
-        if (b.dataset.z === 'me') { bigView.zoom = Math.max(bigView.zoom, 2.5); bigView.cx = P.x; bigView.cz = P.z; redraw(); return; }
-        if (b.dataset.z === 'in' && bigView.zoom === 1) { bigView.cx = P.x; bigView.cz = P.z; }
-        zoomAt(b.dataset.z === 'in' ? 1.6 : 1 / 1.6, 0.5, 0.5);
+      wireBigMap(c, frameEl);
+      body.querySelectorAll<HTMLButtonElement>('.maplayer').forEach((b) => b.onclick = () => {
+        const id = b.dataset.layer as keyof typeof L;
+        L[id] = !L[id]; saveMapPrefs();
+        b.classList.toggle('on', L[id]); b.setAttribute('aria-pressed', String(L[id])); (b.querySelector('em') as HTMLElement).textContent = L[id] ? 'Shown' : 'Hidden';
       });
-      c.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        const r = c.getBoundingClientRect();
-        zoomAt(e.deltaY < 0 ? 1.25 : 0.8, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-      }, { passive: false });
-      let drag: { x: number; y: number; cx: number; cz: number } | null = null;
-      c.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, cx: bigView.cx, cz: bigView.cz }; c.setPointerCapture(e.pointerId); });
-      c.addEventListener('pointermove', (e) => {
-        if (!drag || bigView.zoom === 1) return;
-        const v = mapView(true); if (!v) return;
-        const k = v.span / c.getBoundingClientRect().width;
-        bigView.cx = drag.cx - (e.clientX - drag.x) * k; bigView.cz = drag.cz - (e.clientY - drag.y) * k;
-        redraw();
-      });
-      c.addEventListener('pointerup', () => { drag = null; });
-      c.addEventListener('dblclick', () => { bigView.zoom = 1; redraw(); });
+      const findPin = body.querySelector<HTMLButtonElement>('#map-pin [data-z=pin]');
+      if (findPin) findPin.onclick = () => (frameEl.querySelector('.mapzoom [data-z=pin]') as HTMLButtonElement | null)?.click();
+      const unpin = document.getElementById('map-unpin');
+      if (unpin) unpin.onclick = () => { clearPin(); ($('map-pin') as HTMLElement).hidden = true; };
+    } else {
+      c.width = c.height = 880;
+      drawMap(c.getContext('2d')!, c.width, true);
     }
   } else {
     body.innerHTML = `
@@ -4258,6 +4257,10 @@ paintKeys();
 // =====================================================================
 const mm = $('minimap') as HTMLCanvasElement;
 const mctx = mm.getContext('2d')!;
+// the minimap: scroll over it to see more or less around you; click it for the full map
+mm.addEventListener('wheel', (e) => { e.preventDefault(); mapPrefs.mini = Math.max(30, Math.min(160, mapPrefs.mini * Math.pow(1.0015, e.deltaY))); saveMapPrefs(); }, { passive: false });
+mm.addEventListener('pointerdown', (e) => e.stopPropagation());
+mm.addEventListener('click', (e) => { e.stopPropagation(); audioStart(); if (mode === 'play') openMenu('map'); });
 let hudCache = '';
 const slotFire = $('slot-fire'), slotFireCd = slotFire.querySelector('.cd') as HTMLElement, slotRoll = $('slot-roll');
 const skillCdEls = Object.fromEntries((Object.keys(SKILLS) as SkillId[]).map((id) => [id, [...document.querySelectorAll<HTMLElement>(`[data-act='${id}'] .cd`)]])) as Record<SkillId, HTMLElement[]>;
@@ -4266,14 +4269,7 @@ const slotPotion = $('slot-potion'), potSlot = $('potslot'), blockSlot = $('bloc
 /** The name of the area the hero is in, shown above the minimap. */
 function zoneName() {
   if (dungeon) return dungeon.def.name;
-  if (inHollow(P.x, P.z)) return P.z > HOLLOW_RIM_Z ? 'The Hollow' : 'The Root Tunnel';
-  const vd = Math.hypot(P.x - VILLAGE.x, P.z - VILLAGE.z);
-  if (vd < 26) return 'Embervale Village';
-  if (Math.hypot(P.x - ARENA.x, P.z - ARENA.z) < ARENA.r + 4) return "Warden's Arena";
-  if (P.z < -48) return "Warden's Pass";
-  if (Math.abs(P.z - 20) < 9) return 'Silverrun River';
-  if (P.z < 12) return P.x < -20 ? 'Western Wilds' : P.x > 20 ? 'Goblin Hills' : 'Northern Road';
-  return P.x < -20 ? 'Slime Meadows' : P.x > 20 ? 'Eastern Fields' : 'Southern Road';
+  return zoneAt(P.x, P.z);
 }
 function updateHUD(dt: number) {
   const key = [Math.ceil(P.hp), P.maxHp, Math.floor(P.mp), P.maxMp, Math.floor(P.st), P.lvl, P.xp, P.gold, P.potions, P.keys, shards, stage].join(',');
@@ -4344,6 +4340,7 @@ function updateHUD(dt: number) {
 
   // Minimap
   drawMap(mctx, mm.width);
+  updatePinBeam();
 
   // Quest compass arrow on screen edge
   const arrow = $('qarrow');
@@ -4361,18 +4358,20 @@ function updateHUD(dt: number) {
   } else arrow.hidden = true;
 }
 
-// ---------- The painted maps ----------
-// Painted once, after the fonts load (the place names are baked in); until then the map is just marks on soot.
+// ---------- The maps ----------
+// The valley's painted base is made once, after the fonts load; its ink (contours, trees, houses, names) is drawn
+// live, so it stays sharp at any zoom. Until the base is ready the map is just marks on soot.
 let valleySheet: MapSheet | null = null, hollowSheet: MapSheet | null = null;
 function paintMaps() {
   const big = (t: string, x: number, z: number, size = 30, alpha = 0.72) => ({ text: t, x, z, size, spread: size * 0.3, alpha });
   valleySheet = paintValley(mobile ? 1280 : 1792, [
-    big('THE ASHEN PEAKS', -66, -64, 24, 0.75), big('THE ASHEN PEAKS', 66, -64, 24, 0.75),
-    big("WARDEN'S PASS", -18, -50, 18, 0.9),
+    big('THE ASHEN PEAKS', -66, -64, 26, 0.75), big('THE ASHEN PEAKS', 66, -64, 26, 0.75),
+    big("WARDEN'S PASS", -18, -50, 20, 0.9),
     big('WESTERN WILDS', -58, -14), big('GOBLIN HILLS', 60, -2),
     big('SLIME MEADOWS', -46, 37), big('EASTERN FIELDS', 58, 70),
-    big('EMBERVALE', VILLAGE.x, VILLAGE.z - 19, 30, 0.95),
+    big('EMBERVALE', VILLAGE.x, VILLAGE.z - 19, 32, 0.95),
   ]);
+  addMapProps(valleySheet, propBlocks);
   hollowSheet = paintHollow(mobile ? 800 : 1100, HOLLOW, HOLLOW_TUNNEL.path, HOLLOW_TUNNEL.half, [
     { text: 'Ember Shrine', x: HEART.x, z: HEART.z, kind: 'shrine', dx: 10.5, dy: 0 },
     { text: "Bram's forge", x: SMITH.x, z: SMITH.z, kind: 'forge', dx: -2, dy: 3.9 },
@@ -4381,22 +4380,126 @@ function paintMaps() {
 }
 document.fonts.ready.then(() => setTimeout(paintMaps, 30)).catch(() => setTimeout(paintMaps, 30));
 
-/** the full map's zoom and centre (zoom 1 shows the whole sheet) */
-const bigView = { zoom: 1, cx: 0, cz: 0 };
-/** what a map canvas shows: the sheet, its centre and how many metres across */
-function mapView(big: boolean) {
-  const sh = inHollow(P.x, P.z) ? hollowSheet : valleySheet;
-  if (!sh) return null;
-  const span = big ? sh.span / bigView.zoom : sh === hollowSheet ? 44 : 76;
-  const half = span / 2, lo = (v: number, o: number) => Math.max(o + half, Math.min(o + sh.span - half, v));
-  const cx = big && bigView.zoom === 1 ? sh.x0 + sh.span / 2 : lo(big ? bigView.cx : P.x, sh.x0);
-  const cz = big && bigView.zoom === 1 ? sh.z0 + sh.span / 2 : lo(big ? bigView.cz : P.z, sh.z0);
-  if (big) { bigView.cx = cx; bigView.cz = cz; }
-  return { sh, cx, cz, span };
+// what the map shows (the layer switches) and the marker you set on it; both kept between visits
+const MAP_KEY = 'embervale-map';
+const mapPrefs: { layers: Record<'people' | 'foes' | 'loot' | 'places', boolean>; pin: { x: number; z: number; hollow: boolean } | null; mini: number } = (() => {
+  const def = { layers: { people: true, foes: true, loot: true, places: true }, pin: null, mini: 76 };
+  try { return { ...def, ...JSON.parse(localStorage.getItem(MAP_KEY) || '{}') }; } catch { return def; }
+})();
+const saveMapPrefs = () => { try { localStorage.setItem(MAP_KEY, JSON.stringify(mapPrefs)); } catch { /* ignore */ } };
+
+type MarkKind = 'npc' | 'foe' | 'boss' | 'chest' | 'cave' | 'hollow' | 'shrine' | 'lore' | 'fountain' | 'seal' | 'pin';
+interface MapMark { kind: MarkKind; x: number; z: number; name: string; sub?: string; layer: keyof typeof mapPrefs.layers | 'pin'; color?: string; lit?: boolean; acts?: Array<{ label: string; run: () => void }> }
+
+/** a region's name for any spot in the world (the HUD uses it for where you stand) */
+function zoneAt(x: number, z: number) {
+  if (inHollow(x, z)) return z > HOLLOW_RIM_Z ? 'The Hollow' : 'The Root Tunnel';
+  if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 26) return 'Embervale Village';
+  if (Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 4) return "Warden's Arena";
+  if (z < -48) return "Warden's Pass";
+  if (Math.abs(z - 20) < 9) return 'Silverrun River';
+  if (z < 12) return x < -20 ? 'Western Wilds' : x > 20 ? 'Goblin Hills' : 'Northern Road';
+  return x < -20 ? 'Slime Meadows' : x > 20 ? 'Eastern Fields' : 'Southern Road';
+}
+/** you can travel from the map unless foes are hunting you, or you are underground or fighting the Warden */
+function travelBlock() {
+  if (dungeon) return 'You cannot travel from underground.';
+  if (!B.beaten && B.state !== 'sleep') return 'Not while the Warden is awake.';
+  if (enemies.some((e) => e.state !== 'dead' && e.state !== 'wander' && Math.hypot(e.x - P.x, e.z - P.z) < 32)) return 'Foes are hunting you. Get clear first.';
+  return '';
+}
+function mapTravel(s: Shrine) {
+  const why = travelBlock();
+  if (why) { toast(why); return; }
+  closeMenu();
+  travelTo(s);
+}
+function setPin(x: number, z: number) { mapPrefs.pin = { x, z, hollow: inHollow(x, z) }; saveMapPrefs(); sfx.uiTab(); }
+function clearPin() { mapPrefs.pin = null; saveMapPrefs(); }
+
+/** Everything the map marks, with a name and a line of detail for the hover card, and what clicking it can do. */
+function mapMarks(): MapMark[] {
+  const out: MapMark[] = [];
+  const hol = inHollow(P.x, P.z);
+  const pace = (x: number, z: number) => `${Math.round(Math.hypot(x - P.x, z - P.z))} paces away`;
+  const travel = (s: Shrine) => kindled(s) ? [{ label: 'Travel here', run: () => mapTravel(s) }] : [];
+  if (!hol) {
+    for (const e of entrances) {
+      if (e.d.def.secret && !flags.has('secret:boulder')) continue;
+      out.push({ kind: 'cave', x: e.x, z: e.z, name: e.d.def.name, sub: `Dungeon · ${pace(e.x, e.z)}`, layer: 'places', color: e.d.def.torch });
+    }
+    out.push({ kind: 'hollow', x: hollowMouth.x, z: hollowMouth.z, name: 'The Hollow', sub: 'The cavern under the dead Ember Tree, where you wake', layer: 'places', color: '#ff7a32', acts: travel(SHRINES[0]) });
+    for (const s of SHRINES) if (s.id !== 'hollow') out.push({ kind: 'shrine', x: s.x, z: s.z, name: `${s.name}`, sub: kindled(s) ? 'Ember shrine · kindled' : 'Ember shrine · not kindled yet. Rest here to link it.', layer: 'places', lit: kindled(s), acts: travel(s) });
+    for (const c of chests) if (!c.opened && c.where === 'out') out.push({ kind: 'chest', x: c.x, z: c.z, name: 'Chest', sub: 'Not opened yet', layer: 'loot' });
+    for (const l of loreStones) if (flags.has(`secret:lore:${l.i}`)) out.push({ kind: 'lore', x: l.x, z: l.z, name: 'Rune stone', sub: l.text, layer: 'loot' });
+    if (flags.has('secret:fountain')) out.push({ kind: 'fountain', x: FOUNTAIN.x, z: FOUNTAIN.z, name: 'Fairy fountain', layer: 'places' });
+    if (!flags.has('gate')) out.push({ kind: 'seal', x: GATE.x, z: GATE.z, name: 'Warden Seal', sub: 'Only one who carries both Ember shards may open it', layer: 'places' });
+    if (!B.beaten) out.push({ kind: 'boss', x: B.x, z: B.z, name: 'The Stone Warden', sub: 'Guardian of the pass', layer: 'foes' });
+    for (const e of enemies) if (e.state !== 'dead') out.push({ kind: e.T.boss ? 'boss' : 'foe', x: e.x, z: e.z, name: e.T.name, sub: e.T.boss ? `Great foe · ${pace(e.x, e.z)}` : pace(e.x, e.z), layer: 'foes' });
+  } else {
+    out.push({ kind: 'shrine', x: HEART.x, z: HEART.z, name: 'Ember Shrine', sub: 'The heart of the Hollow. Rest here.', layer: 'places', lit: true });
+  }
+  for (const n of npcs) if (inHollow(n.x, n.z) === hol) out.push({ kind: 'npc', x: n.x, z: n.z, name: n.name, sub: n.shop ? 'Trader · talk to buy and sell' : 'Talk to them', layer: 'people' });
+  const pin = mapPrefs.pin;
+  if (pin && pin.hollow === hol) out.push({ kind: 'pin', x: pin.x, z: pin.z, name: 'Your marker', sub: pace(pin.x, pin.z), layer: 'pin', acts: [{ label: 'Remove marker', run: clearPin }] });
+  return out.filter((k) => k.layer === 'pin' || mapPrefs.layers[k.layer]);
 }
 
-/** Draws the outdoor map or the current dungeon (only the parts you have seen). big: the full map screen (names, zoom). */
-function drawMap(g: CanvasRenderingContext2D, S: number, big = false) {
+/** the full map's camera: zoom 1 shows the whole sheet; while 'anchor' is set the zoom eases about that point */
+const bigView = { zoom: 2.2, cx: 0, cz: 0, tz: 2.2, vx: 0, vz: 0, anchor: null as null | { wx: number; wz: number; fx: number; fy: number } };
+const MAX_ZOOM = { valley: 10, hollow: 4 };
+function sheetNow() { return inHollow(P.x, P.z) ? hollowSheet : valleySheet; }
+/** what a map canvas shows */
+function mapCam(big: boolean, S: number): { sh: MapSheet; cam: MapCam; zoom: number } | null {
+  const sh = sheetNow();
+  if (!sh) return null;
+  const zoom = big ? bigView.zoom : sh.span / (sh === hollowSheet ? 44 : mapPrefs.mini);
+  const span = sh.span / zoom, half = span / 2;
+  const lo = (v: number, o: number) => Math.max(o + half, Math.min(o + sh.span - half, v));
+  const cx = lo(big ? bigView.cx : P.x, sh.x0), cz = lo(big ? bigView.cz : P.z, sh.z0);
+  if (big) { bigView.cx = cx; bigView.cz = cz; }
+  return { sh, zoom, cam: { x0: cx - half, z0: cz - half, span, S } };
+}
+
+const markGlyph = (g: CanvasRenderingContext2D, k: MapMark, x: number, y: number, u: number, hot: boolean) => {
+  const ink = '#2a1f16';
+  const s = hot ? 1.4 : 1;
+  if (hot) { g.fillStyle = 'rgba(255, 214, 120, 0.35)'; g.beginPath(); g.arc(x, y, 11 * u, 0, Math.PI * 2); g.fill(); }
+  g.lineWidth = 1.2 * u; g.strokeStyle = ink;
+  const ring = (fill: string, r: number) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r * u * s, 0, Math.PI * 2); g.fill(); g.stroke(); };
+  switch (k.kind) {
+    case 'npc': ring('#e8b923', 2.6); break;
+    case 'foe': ring('#b3261e', 2.2); break;
+    case 'boss': ring('#e0401e', 4.2); g.strokeStyle = '#ff8c1a'; g.beginPath(); g.arc(x, y, 7.5 * u * s, 0, Math.PI * 2); g.stroke(); break;
+    case 'chest': g.fillStyle = '#8a5a2a'; g.strokeStyle = '#f0c060'; g.fillRect(x - 3 * u * s, y - 2.3 * u * s, 6 * u * s, 4.6 * u * s); g.strokeRect(x - 3 * u * s, y - 2.3 * u * s, 6 * u * s, 4.6 * u * s); break;
+    case 'lore': g.fillStyle = '#7fe3ff'; g.fillRect(x - 1.8 * u * s, y - 3.4 * u * s, 3.6 * u * s, 6.8 * u * s); g.strokeRect(x - 1.8 * u * s, y - 3.4 * u * s, 3.6 * u * s, 6.8 * u * s); break;
+    case 'fountain': ring('#ff9ce6', 3.2); break;
+    case 'seal': g.fillStyle = '#ff7a1a'; g.fillRect(x - 6.5 * u * s, y - 1.8 * u * s, 13 * u * s, 3.6 * u * s); g.strokeRect(x - 6.5 * u * s, y - 1.8 * u * s, 13 * u * s, 3.6 * u * s); break;
+    case 'cave': case 'hollow': {
+      const r = (k.kind === 'hollow' ? 6.5 : 5.5) * u * s;
+      g.fillStyle = '#120d09'; g.strokeStyle = k.color ?? '#ff7a32'; g.lineWidth = 1.8 * u;
+      g.beginPath(); g.moveTo(x - r, y + r * 0.7); g.lineTo(x - r, y); g.arc(x, y, r, Math.PI, 0); g.lineTo(x + r, y + r * 0.7); g.closePath(); g.fill(); g.stroke();
+      break;
+    }
+    case 'shrine': {
+      const r = 5.5 * u * s;
+      if (k.lit) { const gl = g.createRadialGradient(x, y, 0, x, y, r * 2.2); gl.addColorStop(0, 'rgba(255, 170, 70, 0.55)'); gl.addColorStop(1, 'rgba(255, 170, 70, 0)'); g.fillStyle = gl; g.beginPath(); g.arc(x, y, r * 2.2, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = k.lit ? '#ffb347' : '#6d655a'; g.strokeStyle = ink;
+      g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r * 0.7, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.7, y); g.closePath(); g.fill(); g.stroke();
+      break;
+    }
+    case 'pin': { // a flag on a pole, gold like the beam you see in the world
+      g.strokeStyle = ink; g.lineWidth = 1.6 * u;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 14 * u * s); g.stroke();
+      g.fillStyle = '#ffd27a'; g.beginPath(); g.moveTo(x, y - 14 * u * s); g.lineTo(x + 9 * u * s, y - 11 * u * s); g.lineTo(x, y - 8 * u * s); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = ink; g.beginPath(); g.arc(x, y, 1.6 * u, 0, Math.PI * 2); g.fill();
+      break;
+    }
+  }
+};
+
+/** Draws the outdoor map or the current dungeon (only the parts you have seen). big: the full map screen. */
+function drawMap(g: CanvasRenderingContext2D, S: number, big = false, hot: MapMark | null = null) {
   g.clearRect(0, 0, S, S);
   const u = S / 300; // one "map pixel": marks keep their size on screen whatever the zoom
   const dot = (x: number, y: number, c: string, r = 1.5) => { g.fillStyle = c; g.fillRect(x - r * u, y - r * u, r * 2 * u, r * 2 * u); };
@@ -4424,45 +4527,31 @@ function drawMap(g: CanvasRenderingContext2D, S: number, big = false) {
     if (d.reward.shard.visible) dot(...toM(d.reward.x, d.reward.z), '#ff8c1a', 3.5);
     for (const e of enemies) if (e.state !== 'dead' && d.seen.has(`${d.cell(e.x, e.z)[1]},${d.cell(e.x, e.z)[0]}`)) dot(...toM(e.x, e.z), '#ff4a3a', e.T.boss ? 3.5 : 2);
   } else {
-    const v = mapView(big);
+    const v = mapCam(big, S);
     if (v) {
-      const { sh, cx, cz, span } = v, W = sh.img.width / sh.span;
+      const { sh, cam, zoom } = v, W = sh.img.width / sh.span;
       g.fillStyle = sh.paper; g.fillRect(0, 0, S, S);
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-      g.drawImage(sh.img, (cx - span / 2 - sh.x0) * W, (cz - span / 2 - sh.z0) * W, span * W, span * W, 0, 0, S, S);
-      toM = (x, z) => [((x - (cx - span / 2)) / span) * S, ((z - (cz - span / 2)) / span) * S];
+      g.drawImage(sh.img, (cam.x0 - sh.x0) * W, (cam.z0 - sh.z0) * W, cam.span * W, cam.span * W, 0, 0, S, S);
+      drawInk(g, sh, cam, zoom, true);
+      toM = (x, z) => [((x - cam.x0) / cam.span) * S, ((z - cam.z0) / cam.span) * S];
     } else {
       g.fillStyle = '#1a140f'; g.fillRect(0, 0, S, S);
       toM = (x, z) => [(x / SIZE + 0.5) * S, (z / SIZE + 0.5) * S];
     }
-    const ink = '#2a1f16';
-    const ring = (x: number, y: number, fill: string, r: number) => { g.fillStyle = fill; g.strokeStyle = ink; g.lineWidth = 1.2 * u; g.beginPath(); g.arc(x, y, r * u, 0, Math.PI * 2); g.fill(); g.stroke(); };
-    const name = (t: string, x: number, y: number, dy = 11) => { if (big) inkText(g, t.toUpperCase(), x, y + dy * u, 8.5 * u, { spread: 1.2 * u }); };
-    const cave = (x: number, y: number, glow: string) => {
-      g.fillStyle = '#120d09'; g.strokeStyle = glow; g.lineWidth = 1.6 * u;
-      g.beginPath(); g.moveTo(x - 5 * u, y + 3.5 * u); g.lineTo(x - 5 * u, y - 0.5 * u); g.arc(x, y - 0.5 * u, 5 * u, Math.PI, 0); g.lineTo(x + 5 * u, y + 3.5 * u); g.closePath(); g.fill(); g.stroke();
-    };
-    if (!inHollow(P.x, P.z)) {
-      for (const e of entrances) {
-        if (e.d.def.secret && !flags.has('secret:boulder')) continue;
-        const [x, y] = toM(e.x, e.z); cave(x, y, e.d.def.torch); name(e.d.def.name, x, y);
-      }
-      { const [x, y] = toM(hollowMouth.x, hollowMouth.z); cave(x, y, '#ff7a32'); name('The Hollow', x, y, 11); }
-      for (const sh of SHRINES) {
-        if (sh.id === 'hollow') continue;
-        const [x, y] = toM(sh.x, sh.z), lit = kindled(sh);
-        g.fillStyle = lit ? '#ffb347' : '#6d655a'; g.strokeStyle = ink; g.lineWidth = 1.2 * u;
-        g.beginPath(); g.moveTo(x, y - 5 * u); g.lineTo(x + 3.5 * u, y); g.lineTo(x, y + 5 * u); g.lineTo(x - 3.5 * u, y); g.closePath(); g.fill(); g.stroke();
-        if (lit && sh.id !== 'cliff') name(sh.name, x, y);
-      }
-      for (const c of chests) if (!c.opened && c.where === 'out') { const [x, y] = toM(c.x, c.z); g.fillStyle = '#8a5a2a'; g.strokeStyle = '#f0c060'; g.lineWidth = u; g.fillRect(x - 2.6 * u, y - 2 * u, 5.2 * u, 4 * u); g.strokeRect(x - 2.6 * u, y - 2 * u, 5.2 * u, 4 * u); }
-      for (const l of loreStones) if (flags.has(`secret:lore:${l.i}`)) { const [x, y] = toM(l.x, l.z); g.fillStyle = '#7fe3ff'; g.strokeStyle = ink; g.lineWidth = u; g.fillRect(x - 1.6 * u, y - 3 * u, 3.2 * u, 6 * u); g.strokeRect(x - 1.6 * u, y - 3 * u, 3.2 * u, 6 * u); }
-      if (flags.has('secret:fountain')) { const [x, y] = toM(FOUNTAIN.x, FOUNTAIN.z); ring(x, y, '#ff9ce6', 3); name('Fairy fountain', x, y); }
-      if (!flags.has('gate')) { const [x, y] = toM(GATE.x, GATE.z); g.fillStyle = '#ff7a1a'; g.strokeStyle = ink; g.lineWidth = u; g.fillRect(x - 6 * u, y - 1.5 * u, 12 * u, 3 * u); g.strokeRect(x - 6 * u, y - 1.5 * u, 12 * u, 3 * u); name('Warden seal', x, y, -9); }
-      if (!B.beaten) { const [x, y] = toM(B.x, B.z); ring(x, y, '#ff8c1a', 4.5); g.strokeStyle = '#ff8c1a'; g.lineWidth = 1.2 * u; g.beginPath(); g.arc(x, y, 7.5 * u, 0, Math.PI * 2); g.stroke(); }
-      for (const e of enemies) if (e.state !== 'dead') { const [x, y] = toM(e.x, e.z); ring(x, y, e.T.boss ? '#e0401e' : '#b3261e', e.T.boss ? 3.6 : 2.1); }
+    const zoom = v?.zoom ?? 1;
+    const marks = mapMarks();
+    // the small marks first, then places, the marker and whatever the pointer is on last
+    const rank = (k: MapMark) => (k === hot ? 9 : k.kind === 'pin' ? 8 : k.layer === 'places' ? 5 : k.kind === 'boss' ? 4 : k.kind === 'npc' ? 3 : 1);
+    marks.sort((a, b) => rank(a) - rank(b));
+    for (const k of marks) {
+      const [x, y] = toM(k.x, k.z);
+      if (x < -20 * u || y < -20 * u || x > S + 20 * u || y > S + 20 * u) continue;
+      markGlyph(g, k, x, y, u, k === hot);
+      if (!big) continue;
+      const named = k.layer === 'places' ? !(k.kind === 'shrine' && !k.lit) || zoom > 3 : k.kind === 'npc' ? zoom > 2.6 : false;
+      if (named) inkText(g, k.name.toUpperCase(), x, y + (k.kind === 'hollow' ? 13 : k.kind === 'npc' ? 9 : 11) * u, (k.kind === 'npc' ? 7.5 : 8.5) * u, { spread: 1.2 * u });
     }
-    for (const n of npcs) { const [x, y] = toM(n.x, n.z); ring(x, y, '#e8b923', 2.4); if (big && bigView.zoom > 1.6) name(n.name, x, y, 8); }
   }
   const target = questTarget();
   if (target) {
@@ -4474,10 +4563,11 @@ function drawMap(g: CanvasRenderingContext2D, S: number, big = false) {
     g.stroke();
   }
   const [px, py] = toM(P.x, P.z);
-  const a = u * 1.25;
+  const a = u * 1.3;
   g.save();
   g.translate(px, py);
   g.rotate(-P.face + Math.PI);
+  g.fillStyle = 'rgba(255, 255, 255, 0.18)'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 22 * a, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45); g.closePath(); g.fill(); // where you face
   g.fillStyle = '#ffffff';
   g.strokeStyle = '#000';
   g.lineWidth = 1.2 * u;
@@ -4485,6 +4575,238 @@ function drawMap(g: CanvasRenderingContext2D, S: number, big = false) {
   g.moveTo(0, -6 * a); g.lineTo(4 * a, 4 * a); g.lineTo(0, 2 * a); g.lineTo(-4 * a, 4 * a); g.closePath();
   g.fill(); g.stroke();
   g.restore();
+  if (!dungeon) { const v = mapCam(big, S); if (v) drawFrame(g, v.cam, { compass: big, scale: big }); }
+}
+
+/** The full map screen: smooth zoom (wheel, pinch, buttons, double-click, keys), drag with a glide, hover cards,
+ *  click a place for what you can do there, click the ground to set a marker. */
+function wireBigMap(c: HTMLCanvasElement, frame: HTMLElement) {
+  const g = c.getContext('2d')!;
+  const tip = frame.querySelector('.maptip') as HTMLElement, card = frame.querySelector('.mapcard') as HTMLElement, read = frame.querySelector('.mapread') as HTMLElement;
+  const zbar = frame.querySelector('.mapzbar i') as HTMLElement | null;
+  const maxZ = () => (sheetNow() === hollowSheet ? MAX_ZOOM.hollow : MAX_ZOOM.valley);
+  let S = 0;
+  const fit = () => { const r = c.getBoundingClientRect(); const n = Math.round(Math.min(2, devicePixelRatio || 1) * r.width); if (n > 0 && n !== c.width) { c.width = c.height = n; } S = c.width; };
+  fit();
+  // open centred on you
+  bigView.cx = P.x; bigView.cz = P.z; bigView.zoom = bigView.tz = Math.min(bigView.tz, maxZ()); bigView.anchor = null; bigView.vx = bigView.vz = 0;
+  let hot: MapMark | null = null, dirty = true, lastDraw = 0;
+  const world = (clientX: number, clientY: number) => {
+    const r = c.getBoundingClientRect(), v = mapCam(true, S);
+    const fx = (clientX - r.left) / r.width, fy = (clientY - r.top) / r.height;
+    return v ? { fx, fy, wx: v.cam.x0 + fx * v.cam.span, wz: v.cam.z0 + fy * v.cam.span, cam: v.cam } : null;
+  };
+  const zoomTo = (tz: number, fx = 0.5, fy = 0.5) => {
+    const w = mapCam(true, S); if (!w) return;
+    bigView.anchor = { wx: w.cam.x0 + fx * w.cam.span, wz: w.cam.z0 + fy * w.cam.span, fx, fy };
+    bigView.tz = Math.max(1, Math.min(maxZ(), tz));
+    bigView.vx = bigView.vz = 0; dirty = true;
+  };
+  const flyTo = (x: number, z: number, tz = bigView.tz) => { bigView.anchor = null; bigView.tz = Math.max(1, Math.min(maxZ(), tz)); fly = { x, z }; dirty = true; };
+  let fly: { x: number; z: number } | null = null;
+  const hit = (clientX: number, clientY: number) => {
+    const r = c.getBoundingClientRect(), v = mapCam(true, S); if (!v) return null;
+    let best: MapMark | null = null, bd = 16;
+    for (const k of mapMarks()) {
+      const sx = ((k.x - v.cam.x0) / v.cam.span) * r.width + r.left, sy = ((k.z - v.cam.z0) / v.cam.span) * r.height + r.top - (k.kind === 'pin' ? 10 : 0);
+      const dd = Math.hypot(sx - clientX, sy - clientY) - (k.layer === 'places' ? 4 : 0);
+      if (dd < bd) { bd = dd; best = k; }
+    }
+    return best;
+  };
+  const showCard = (k: MapMark | null, clientX: number, clientY: number, wx = 0, wz = 0) => {
+    const r = frame.getBoundingClientRect();
+    card.innerHTML = '';
+    const h = document.createElement('b'); h.textContent = k ? k.name : zoneAt(wx, wz);
+    const p = document.createElement('span'); p.textContent = k ? (k.sub ?? '') : `${Math.round(Math.hypot(wx - P.x, wz - P.z))} paces away`;
+    card.append(h, p);
+    const acts = k ? [...(k.acts ?? [])] : [];
+    if (!k || k.kind !== 'pin') acts.push({ label: k ? 'Set marker here' : 'Set a marker here', run: () => setPin(k ? k.x : wx, k ? k.z : wz) });
+    const block = travelBlock();
+    for (const a of acts) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'rbtn'; b.textContent = a.label;
+      if (a.label === 'Travel here' && block) { b.disabled = true; b.title = block; }
+      b.onclick = (e) => { e.stopPropagation(); a.run(); card.hidden = true; dirty = true; renderSidePin(); };
+      card.append(b);
+    }
+    if (acts.some((a) => a.label === 'Travel here') && block) { const n = document.createElement('small'); n.textContent = block; card.append(n); }
+    card.hidden = false;
+    const x = Math.min(clientX - r.left + 14, r.width - card.offsetWidth - 8), y = Math.min(clientY - r.top + 14, r.height - card.offsetHeight - 8);
+    card.style.left = `${Math.max(8, x)}px`; card.style.top = `${Math.max(8, y)}px`;
+    tip.hidden = true;
+  };
+  const renderSidePin = () => {
+    const el = document.getElementById('map-pin'); if (!el) return;
+    el.hidden = !mapPrefs.pin;
+  };
+  // pointers: one drags, two pinch
+  const pts = new Map<number, { x: number; y: number }>();
+  let drag: null | { x: number; y: number; cx: number; cz: number; moved: number; t: number; lx: number; ly: number; lt: number } = null;
+  let pinch: null | { d: number; zoom: number; wx: number; wz: number } = null;
+  let clickTimer = 0;
+  c.addEventListener('pointerdown', (e) => {
+    c.focus({ preventScroll: true });
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    c.setPointerCapture(e.pointerId);
+    bigView.anchor = null; fly = null; bigView.vx = bigView.vz = 0; bigView.tz = bigView.zoom;
+    if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, cx: bigView.cx, cz: bigView.cz, moved: 0, t: performance.now(), lx: e.clientX, ly: e.clientY, lt: performance.now() };
+    else if (pts.size === 2) {
+      const [a, b] = [...pts.values()], w = world((a.x + b.x) / 2, (a.y + b.y) / 2);
+      if (w) pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: bigView.zoom, wx: w.wx, wz: w.wz };
+      drag = null;
+    }
+  });
+  c.addEventListener('pointermove', (e) => {
+    const r = c.getBoundingClientRect();
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      const z = Math.max(1, Math.min(maxZ(), pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+      const sh = sheetNow(); if (!sh) return;
+      const span = sh.span / z, fx = ((a.x + b.x) / 2 - r.left) / r.width, fy = ((a.y + b.y) / 2 - r.top) / r.height;
+      bigView.zoom = bigView.tz = z; bigView.cx = pinch.wx - (fx - 0.5) * span; bigView.cz = pinch.wz - (fy - 0.5) * span; dirty = true;
+      return;
+    }
+    if (drag) {
+      const v = mapCam(true, S); if (!v) return;
+      const k = v.cam.span / r.width, now = performance.now();
+      drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+      bigView.cx = drag.cx - (e.clientX - drag.x) * k; bigView.cz = drag.cz - (e.clientY - drag.y) * k;
+      const dt = Math.max(1, now - drag.lt) / 1000;
+      bigView.vx = (-(e.clientX - drag.lx) * k) / dt * 0.6 + bigView.vx * 0.4; bigView.vz = (-(e.clientY - drag.ly) * k) / dt * 0.6 + bigView.vz * 0.4;
+      drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = now;
+      dirty = true; tip.hidden = true;
+      if (drag.moved > 6) { c.style.cursor = 'grabbing'; card.hidden = true; }
+      return;
+    }
+    // hover: a card for the mark under the pointer, and where the pointer is
+    const k = hit(e.clientX, e.clientY);
+    if (k !== hot) { hot = k; dirty = true; }
+    c.style.cursor = k ? 'pointer' : 'grab';
+    const w = world(e.clientX, e.clientY);
+    if (w) read.textContent = `${zoneAt(w.wx, w.wz)} · ${Math.round(Math.hypot(w.wx - P.x, w.wz - P.z))} paces from you`;
+    if (k && card.hidden) {
+      tip.innerHTML = ''; const b = document.createElement('b'); b.textContent = k.name; tip.append(b);
+      if (k.sub) { const s = document.createElement('span'); s.textContent = k.sub; tip.append(s); }
+      tip.hidden = false;
+      const fr = frame.getBoundingClientRect();
+      tip.style.left = `${Math.min(e.clientX - fr.left + 16, fr.width - tip.offsetWidth - 6)}px`; tip.style.top = `${Math.max(6, e.clientY - fr.top - tip.offsetHeight - 10)}px`;
+    } else tip.hidden = true;
+  });
+  const up = (e: PointerEvent) => {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (!drag) return;
+    const d = drag; drag = null; c.style.cursor = 'grab';
+    if (performance.now() - d.lt > 90) { bigView.vx = bigView.vz = 0; }
+    if (d.moved > 6) return;
+    bigView.vx = bigView.vz = 0;
+    // a click: wait a moment in case it is the first half of a double-click
+    const cx = e.clientX, cy = e.clientY;
+    clearTimeout(clickTimer);
+    clickTimer = window.setTimeout(() => {
+      const k = hit(cx, cy), w = world(cx, cy);
+      if (k) showCard(k, cx, cy);
+      else if (w) { if (!card.hidden) card.hidden = true; else showCard(null, cx, cy, w.wx, w.wz); }
+    }, 230);
+  };
+  c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  c.addEventListener('pointerleave', () => { if (hot) { hot = null; dirty = true; } tip.hidden = true; });
+  c.addEventListener('dblclick', (e) => { clearTimeout(clickTimer); const r = c.getBoundingClientRect(); zoomTo(bigView.tz * 2.2, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); });
+  c.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = c.getBoundingClientRect();
+    const f = Math.pow(1.0018, -(e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY));
+    zoomTo(bigView.tz * f, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    card.hidden = true;
+  }, { passive: false });
+  c.addEventListener('keydown', (e) => {
+    const v = mapCam(true, S); if (!v) return;
+    const stepM = v.cam.span * 0.15;
+    const move: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (move[e.code]) { e.preventDefault(); e.stopPropagation(); flyTo(bigView.cx + move[e.code][0] * stepM, bigView.cz + move[e.code][1] * stepM); }
+    else if (e.key === '+' || e.key === '=') { e.stopPropagation(); zoomTo(bigView.tz * 1.6); }
+    else if (e.key === '-' || e.key === '_') { e.stopPropagation(); zoomTo(bigView.tz / 1.6); }
+    else if (e.code === 'KeyC') { e.stopPropagation(); flyTo(P.x, P.z, Math.max(bigView.tz, 3)); }
+  });
+  frame.querySelectorAll<HTMLButtonElement>('.mapzoom button').forEach((b) => b.onclick = () => {
+    card.hidden = true;
+    const z = b.dataset.z;
+    if (z === 'in') zoomTo(bigView.tz * 1.7);
+    else if (z === 'out') zoomTo(bigView.tz / 1.7);
+    else if (z === 'me') flyTo(P.x, P.z, Math.max(bigView.tz, 3.5));
+    else if (z === 'quest') { const q = questTarget(); if (q) flyTo(q[0], q[1], Math.max(bigView.tz, 3)); else toast('No quest mark right now'); }
+    else if (z === 'pin') { const p = mapPrefs.pin; if (p) flyTo(p.x, p.z, Math.max(bigView.tz, 3)); }
+    else if (z === 'all') flyTo(bigView.cx, bigView.cz, 1);
+  });
+  // the animation: ease the zoom about its anchor, fly to a point, glide after a drag; redraw while anything moves
+  let last = performance.now();
+  const tick = (now: number) => {
+    if (!c.isConnected) return;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    fit();
+    const sh = sheetNow();
+    if (sh) {
+      const e = 1 - Math.exp(-dt * 11);
+      if (Math.abs(bigView.tz - bigView.zoom) > 1e-4) {
+        bigView.zoom += (bigView.tz - bigView.zoom) * e;
+        if (Math.abs(bigView.tz - bigView.zoom) < 1e-3) bigView.zoom = bigView.tz;
+        dirty = true;
+      }
+      if (bigView.anchor) {
+        const a = bigView.anchor, span = sh.span / bigView.zoom;
+        bigView.cx = a.wx - (a.fx - 0.5) * span; bigView.cz = a.wz - (a.fy - 0.5) * span;
+        if (bigView.zoom === bigView.tz) bigView.anchor = null;
+      }
+      if (fly) {
+        bigView.cx += (fly.x - bigView.cx) * e; bigView.cz += (fly.z - bigView.cz) * e;
+        if (Math.hypot(fly.x - bigView.cx, fly.z - bigView.cz) < 0.05) fly = null;
+        dirty = true;
+      }
+      if (!drag && !pinch && (bigView.vx || bigView.vz)) {
+        bigView.cx += bigView.vx * dt; bigView.cz += bigView.vz * dt;
+        const f = Math.exp(-dt * 4.5); bigView.vx *= f; bigView.vz *= f;
+        if (Math.hypot(bigView.vx, bigView.vz) < 0.3) bigView.vx = bigView.vz = 0;
+        dirty = true;
+      }
+      if (zbar) zbar.style.height = `${(Math.log(bigView.zoom) / Math.log(maxZ())) * 100}%`;
+    }
+    // live marks move and the quest ring breathes: a quiet redraw a few times a second
+    if (dirty || now - lastDraw > 120) { drawMap(g, S, true, hot); dirty = false; lastDraw = now; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/** The marker's beam: a tall gold light you can see from across the valley, until you reach it. */
+const pinBeam = (() => {
+  const grp = new THREE.Group();
+  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 128;
+  const cg = cv.getContext('2d')!, gr = cg.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,1)');
+  cg.fillStyle = gr; cg.fillRect(0, 0, 4, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  const mat = new THREE.MeshBasicMaterial({ color: '#ffcf6a', map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 60, 16, 1, true), mat);
+  beam.position.y = 30;
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 60, 8, 1, true), mat);
+  core.position.y = 30;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.5, 40), new THREE.MeshBasicMaterial({ color: '#ffcf6a', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
+  grp.add(beam, core, ring); grp.visible = false; grp.renderOrder = 5;
+  scene.add(grp);
+  return { grp, ring, beam };
+})();
+function updatePinBeam() {
+  const p = mapPrefs.pin;
+  const show = !!p && !dungeon && p.hollow === inHollow(P.x, P.z);
+  pinBeam.grp.visible = show;
+  if (!show || !p) return;
+  pinBeam.grp.position.set(p.x, groundY(p.x, p.z), p.z);
+  const s = 1 + Math.sin(time * 3) * 0.12;
+  pinBeam.ring.scale.set(s, s, s);
+  (pinBeam.beam.material as THREE.MeshBasicMaterial).opacity = 0.75 + Math.sin(time * 2) * 0.15;
+  if (mode === 'play' && Math.hypot(P.x - p.x, P.z - p.z) < 3.5) { clearPin(); toast('Marker reached'); sfx.uiTab(); }
 }
 
 // grim look: a cold, low overcast; a dull ember dusk; a blue-black night

@@ -112,6 +112,8 @@ const boxes: Box[] = [];
 export const mapTrees: number[] = [];
 export const mapRocks: number[] = [];
 export const mapBoxes: ReadonlyArray<Box> = boxes;
+/** every round collider (trees, rocks, wells, posts, graves, stones): the map draws the ones that are not trees or rocks */
+export const mapCircles: ReadonlyArray<{ x: number; z: number; r: number }> = circles;
 const grid = new Map<string, Circle[]>();
 const CELL = 4;
 function addCircle(x: number, z: number, r: number) {
