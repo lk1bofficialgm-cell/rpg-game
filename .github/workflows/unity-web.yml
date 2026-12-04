@@ -1,0 +1,72 @@
+# Builds the Unity version of Embervale for the browser and puts it online at
+#   https://<owner>.github.io/<repo>/unity/
+# next to the web version (which stays at the site root).
+#
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
+#   UNITY_LICENSE   (may be optional) the text of your Unity licence file (Unity_lic.ulf; on Windows C:\ProgramData\Unity\Unity_lic.ulf)
+#   UNITY_EMAIL     the email of your Unity account
+#   UNITY_PASSWORD  its password
+name: Unity web build
+on:
+  push:
+    branches: [claude/ecstatic-darwin-yq9y0l]
+    paths: ['unity/**', '.github/workflows/unity-web.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: unity-web
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the Unity secrets are set
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          if [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; then
+            echo "::error::Add the UNITY_EMAIL and UNITY_PASSWORD secrets (see the top of this file)."
+            exit 1
+          fi
+          if [ -z "$UNITY_LICENSE" ]; then echo "::warning::No UNITY_LICENSE secret: trying to sign in with email and password only."; fi
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/cache@v4
+        with:
+          path: unity/Library
+          key: unity-library-web-${{ hashFiles('unity/Packages/**', 'unity/ProjectSettings/**') }}
+          restore-keys: unity-library-web-
+      - name: Build
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity
+          targetPlatform: WebGL
+          buildMethod: Embervale.EditorTools.EmbervaleSetup.BuildWeb
+      - name: Keep the build log and files
+        uses: actions/upload-artifact@v4
+        with:
+          name: embervale-unity-web
+          path: unity/Build/Web
+          if-no-files-found: error
+      - name: Publish to gh-pages/unity
+        run: |
+          set -e
+          sudo chown -R "$(id -u):$(id -g)" unity/Build
+          git fetch origin gh-pages --depth 1
+          git worktree add -B gh-pages ../site origin/gh-pages
+          rm -rf ../site/unity
+          cp -r unity/Build/Web ../site/unity
+          touch ../site/.nojekyll
+          cd ../site
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Unity web build ${GITHUB_SHA::7}" || echo "nothing new"
+          git push origin gh-pages
