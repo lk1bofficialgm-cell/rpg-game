@@ -589,6 +589,8 @@ interface Enemy {
   mods?: string[];
   /** Shared party boss: its health bar is the whole party's */
   partyMax?: number;
+  /** Stance: hits wear it down; at zero the foe reels open and the next blow is a critical. */
+  stance?: number; stanceT?: number; broken?: number; critCd?: number; sus?: number;
 }
 const enemies: Enemy[] = [];
 const ELITE_MODS = ['Swift', 'Vampiric', 'Armored', 'Frenzied'] as const;
@@ -648,6 +650,24 @@ function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: numbe
   const soft = kb < 0; // a burn or drain tick: it hurts but never staggers or shoves
   if (soft) kb = 0;
   if (e.mods?.includes('Armored')) dmg = Math.max(1, Math.round(dmg * 0.6));
+  // Critical blows: stab a foe from behind before it sees you, or strike one that reels (parried or stance broken)
+  let critical = '';
+  if (!soft) {
+    if ((e.broken ?? 0) > 0) critical = 'RIPOSTE';
+    else if (!e.T.boss && (e.critCd ?? 0) <= 0 && e.state !== 'windup' && e.state !== 'strike' && isBehind(e)) critical = 'BACKSTAB';
+    if (critical) {
+      dmg = Math.round(dmg * (critical === 'BACKSTAB' ? 2.2 : 2.6));
+      crit = true;
+      e.broken = 0; e.critCd = 1.4;
+      e.bar.classList.remove('broken');
+      floatText(critical, e.x, e.y + 2.7, e.z, 'crit');
+      freeze = Math.max(freeze, 0.16);
+      shake = Math.max(shake, 0.45);
+      sparks.burst(e.x, e.y + 1.1, e.z, '#ff3b2a', 40, 9, 0.1, 0.5);
+      sparks.ring(e.x, e.y + 1.0, e.z, '#ffd27a', 22, 4, 0.08, 0.35);
+      sfx.clang();
+    }
+  }
   if (e.T.boss && partyBossHere()) { online.bossDmg += Math.max(0, Math.min(dmg, e.hp)); online.bossBase = e.T.hp; }
   e.hp -= dmg;
   e.flash = 0.15;
@@ -666,6 +686,102 @@ function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: numbe
   const d = Math.hypot(kx, kz) || 1;
   e.kbx = (kx / d) * kb;
   e.kbz = (kz / d) * kb;
+  if (critical) { if (!e.T.boss) { e.state = 'hurt'; e.t = -0.25; } return; }
+  // every blow wears the stance down (heavy blows more); a few seconds without a hit and it comes back
+  if (!soft) {
+    e.stance = (e.stance ?? stanceMax(e)) - dmg * (kb >= 10 ? 1.5 : 1);
+    e.stanceT = 0;
+    if (e.stance <= 0) breakStance(e);
+  }
+}
+
+/** The slow gold title over the screen when a great foe falls. */
+function felledBanner(name: string) {
+  document.querySelector('.felled')?.remove();
+  const el = document.createElement('div');
+  el.className = 'felled';
+  el.innerHTML = `<b>Great foe felled</b><span></span>`;
+  (el.lastChild as HTMLElement).textContent = name;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 6200);
+}
+
+// ---------- Stance, backstabs and ripostes ----------
+const stanceMax = (e: Enemy) => Math.max(24, e.T.hp * (e.T.boss ? 0.22 : 0.55));
+/** the hero stands behind the foe, close enough to stab */
+function isBehind(e: Enemy) {
+  const dx = P.x - e.x, dz = P.z - e.z, d = Math.hypot(dx, dz) || 1;
+  return d < e.T.r + 2.8 && (dx * Math.sin(e.face) + dz * Math.cos(e.face)) / d < -0.45;
+}
+function breakStance(e: Enemy) {
+  e.broken = e.T.boss ? 2.0 : 2.6;
+  e.stance = stanceMax(e); e.stanceT = 0;
+  if (e.state === 'recover') e.cdLeft = 0;
+  if (e.tg) e.tg.mark.g.visible = false;
+  e.state = 'hurt'; e.t = 0.35 - e.broken;
+  e.bar.classList.add('broken');
+  floatText('STANCE BROKEN', e.x, e.y + 3.0, e.z, 'crit');
+  sparks.ring(e.x, e.y + 0.9, e.z, '#ffd27a', 30, 5, 0.1, 0.6);
+  dust.burst(e.x, e.y + 0.3, e.z, '#c8b48a', 14, 3, 0.18, 0.7);
+  sfx.clang();
+  shake = Math.max(shake, 0.35);
+  freeze = Math.max(freeze, 0.08);
+  if (e.T.boss) toast(`${e.T.name} reels. Strike now!`, 'boss');
+}
+function tickStance(e: Enemy, dt: number) {
+  if (e.critCd) e.critCd = Math.max(0, e.critCd - dt);
+  if (e.broken) { e.broken = Math.max(0, e.broken - dt); if (!e.broken) e.bar.classList.remove('broken'); }
+  if (e.stance !== undefined) {
+    e.stanceT = (e.stanceT ?? 0) + dt;
+    if (e.stanceT > 2.5) e.stance = Math.min(stanceMax(e), e.stance + stanceMax(e) * 0.3 * dt);
+  }
+}
+
+// ---------- Lock on (T): the camera holds a foe in view, you face it and circle it, every blow goes to it ----------
+let lockOn: Enemy | 'boss' | null = null;
+const lockMark = document.createElement('div');
+lockMark.className = 'lockmark';
+function lockPos(t: Enemy | 'boss'): { x: number; y: number; z: number } | null {
+  if (t === 'boss') return !dungeon && !B.beaten && B.state !== 'sleep' && B.state !== 'dead' && B.state !== 'wake' ? { x: B.x, y: B.y + 3.2, z: B.z } : null;
+  if (t.state === 'dead' || !enemies.includes(t)) return null;
+  const top = t.T.kind === 'slime' ? 1.0 : t.m.top ? t.m.top * t.base * 0.62 : 1.3 * t.base;
+  return { x: t.x, y: t.y + top, z: t.z };
+}
+function pickLock(range = 24): Enemy | 'boss' | null {
+  const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw); // the way the camera looks
+  let best: Enemy | 'boss' | null = null, bs = 1e9;
+  const consider = (t: Enemy | 'boss', x: number, z: number) => {
+    const dx = x - P.x, dz = z - P.z, d = Math.hypot(dx, dz);
+    if (d > range) return;
+    const dot = (dx * fx + dz * fz) / (d || 1);
+    if (dot < -0.2 && d > 5) return; // behind the camera and not close: leave it
+    const sc = d * (1.8 - dot);
+    if (sc < bs) { bs = sc; best = t; }
+  };
+  for (const e of enemies) if (e.state !== 'dead') consider(e, e.x, e.z);
+  if (lockPos('boss')) consider('boss', B.x, B.z);
+  return best;
+}
+function toggleLock() {
+  if (mode !== 'play') return;
+  if (lockOn) { lockOn = null; return; }
+  lockOn = pickLock();
+  if (!lockOn) floatText('Nothing to lock on to', P.x, P.y + 2.4, P.z, 'info');
+}
+function updateLock(dt: number) {
+  if (!lockMark.isConnected) floatLayer.append(lockMark);
+  let p = lockOn ? lockPos(lockOn) : null;
+  if (lockOn && (!p || Math.hypot(p.x - P.x, p.z - P.z) > 30 || P.state === 'dead')) {
+    // the foe fell: hold on to the next one close by, if there is one
+    lockOn = p || P.state === 'dead' ? null : pickLock(12);
+    p = lockOn ? lockPos(lockOn) : null;
+  }
+  if (!lockOn || !p || mode !== 'play') { lockMark.style.display = 'none'; return; }
+  camYaw = angLerp(camYaw, Math.atan2(P.x - p.x, P.z - p.z), 1 - Math.exp(-dt * 5));
+  if (P.state === 'idle') P.face = angLerp(P.face, Math.atan2(p.x - P.x, p.z - P.z), 1 - Math.exp(-dt * 16));
+  const [sx, sy, vis] = project(p.x, p.y, p.z);
+  lockMark.style.display = vis ? 'block' : 'none';
+  lockMark.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%) rotate(45deg) scale(${1 + Math.sin(time * 7) * 0.08})`;
 }
 
 function killEnemy(e: Enemy) {
@@ -673,7 +789,8 @@ function killEnemy(e: Enemy) {
   if (botOn) { bot.kills++; if (e.T.boss) botLog(`Killed ${e.T.name}`); }
   e.t = 0;
   e.bar.remove();
-  if (e.T.boss) { bossBar.hidden = true; shake = 0.8; sfx.roar(); }
+  if (e.T.boss) { bossBar.hidden = true; shake = 0.8; sfx.roar(); felledBanner(e.T.name); }
+  if (lockOn === e && !enemies.some((o) => o !== e && o.state !== 'dead' && Math.hypot(o.x - P.x, o.z - P.z) < 12)) lockOn = null;
   if (e.mini) miniBossDefeated(e.mini);
   if (HERO_X) { // grim look: it breaks into bone-pale chips and soot, not gold glitter
     kit.onKill(e);
@@ -837,6 +954,7 @@ function updateEnemy(e: Enemy, dt: number) {
   const T = e.T;
   e.t += dt;
   e.flash = Math.max(0, e.flash - dt);
+  tickStance(e, dt);
   if (e.tg && e.state !== 'windup' && e.state !== 'strike') e.tg.mark.g.visible = false;
   if (e.state === 'dead') {
     if (e.m.anim) {
@@ -861,7 +979,12 @@ function updateEnemy(e: Enemy, dt: number) {
   const alive = P.state !== 'dead';
   switch (e.state) {
     case 'wander':
-      if (d < T.aggro && alive && mode === 'play') { e.state = 'chase'; floatText('!', e.x, e.y + 2.2, e.z, 'alert'); break; }
+      if (d < T.aggro && alive && mode === 'play') {
+        // a foe only half-hears someone creeping up behind it: short range, and it takes a moment
+        const seen = (dx * Math.sin(e.face) + dz * Math.cos(e.face)) / (d || 1) > -0.25;
+        e.sus = seen ? 9 : d < T.aggro * 0.4 ? (e.sus ?? 0) + dt : 0;
+        if (e.sus > 1.1 || P.state === 'roll' || P.state === 'cast') { e.sus = 0; e.state = 'chase'; floatText('!', e.x, e.y + 2.2, e.z, 'alert'); break; }
+      } else e.sus = 0;
       if (Math.hypot(e.wx - e.x, e.wz - e.z) < 0.5 || e.t > 5) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * e.zone.r;
         e.wx = e.zone.x + Math.cos(a) * r; e.wz = e.zone.z + Math.sin(a) * r; e.t = 0;
@@ -962,7 +1085,8 @@ function updateEnemy(e: Enemy, dt: number) {
     const k = e.m.anim;
     const busy = e.state === 'windup' || e.state === 'strike' || (e.state === 'recover' && e.t < 0.45);
     if (!busy) {
-      if (e.state === 'hurt') k.play('Block', { speed: 2.5, fade: 0.06 });
+      if (e.state === 'hurt' && (e.broken ?? 0) > 0.3 && k.has('Kneel')) k.play('Kneel', { once: true, speed: 2.2, fade: 0.08 });
+      else if (e.state === 'hurt') k.play('Block', { speed: 2.5, fade: 0.06 });
       else if (moving > 3) k.play('Run', { speed: clamp(moving / 6, 0.7, 1.5), fade: 0.2 });
       else if (moving > 0.3) k.play('Walk', { speed: clamp(moving / 2.4, 0.6, 1.6), fade: 0.2 });
       else k.play('Idle', { fade: 0.3 });
@@ -1143,6 +1267,7 @@ function damageBoss(dmg: number, crit: boolean) {
   if (B.hp <= 0) {
     B.hp = 0;
     B.state = 'dead';
+    felledBanner('The Stone Warden');
     B.t = 0;
     for (let i = 0; i < 5; i++) dropItem(makeItem(itemLevel() + 2, { find: G.find + 50, minRarity: i < 2 ? 2 : 1, legendaryBonus: 10 }), B.x + rand(-3, 3), B.z + rand(-3, 3) + 3);
     sfx.roar();
@@ -1416,7 +1541,7 @@ const kit = new HeroKit<Enemy>({
   boss: () => (!dungeon && !B.beaten && B.state !== 'sleep' && B.state !== 'dead' && B.state !== 'wake' ? { x: B.x, z: B.z, y: B.y, r: 2.2 } : null),
   damageEnemy, damageBoss, hitSecrets, atk, critChance, critMult, atkSpeed,
   G: () => G, walkable, groundY, moveDir,
-  pointer: () => ({ foe: attackTarget ?? (mouseSeen && !mobile ? enemyAt(mouseX, mouseY) : null), ground: mouseSeen && !mobile ? groundAt(mouseX, mouseY) : null }),
+  pointer: () => ({ foe: lockOn ?? attackTarget ?? (mouseSeen && !mobile ? enemyAt(mouseX, mouseY) : null), ground: mouseSeen && !mobile ? groundAt(mouseX, mouseY) : null }),
   time: () => time, playing: () => mode === 'play',
   floatText: (s, x, y, z, c) => { if (c === 'info') sfx.uiError(); floatText(s, x, y, z, c); }, sfx: kitSfx,
   light: (x, y, z, k) => { fireLight.position.set(x, y, z); fireLight.intensity = Math.max(fireLight.intensity, k); },
@@ -1646,6 +1771,8 @@ function parry(src: Enemy, fx: number, fz: number) {
   src.state = 'hurt';
   src.t = src.T.boss ? -0.35 : -0.9;
   src.cdLeft = 0;
+  src.broken = src.T.boss ? 0.9 : 1.5; // the next blow is a riposte
+  src.bar.classList.add('broken');
   const d = Math.hypot(src.x - P.x, src.z - P.z) || 1;
   src.kbx = ((src.x - P.x) / d) * 6; src.kbz = ((src.z - P.z) / d) * 6;
   src.flash = 0.2;
@@ -2979,6 +3106,9 @@ function showHowTo() {
           <div class="label">Staying alive</div>
           <ul class="tips">
             <li>Enemies flash red before they strike. Dodge through it or block.</li>
+            <li>Press ${firstKey('lock') || 'T'} or click the middle mouse button to lock on to a foe.</li>
+            <li>Strike a foe from behind for a backstab. Block just as a hit lands to parry, then strike back for a riposte.</li>
+            <li>Keep hitting and a foe's stance breaks: it reels, and your next blow is a critical.</li>
             <li>Bram the blacksmith forges stronger swords.</li>
             <li>${SECRET_TOTAL} secrets are hidden: cracked walls, rune stones, a fountain.</li>
           </ul>
@@ -3883,7 +4013,7 @@ let camYaw = 0, camPitch = 0.7, camDist = 11.5, camSens = 1; // lower and closer
 // E or F talk, B / I / Tab bag, M map, J journal, Esc menu. Old keys still work where nothing else took them.
 const KEY_ACTS: Partial<Record<Action, () => void>> = {
   attack: () => attack(), dodge: () => roll(), skill1: () => fire(), skill2: () => useSkill('whirl'), skill3: () => useSkill('cry'), skill4: () => useSkill('charge'),
-  potion: () => drinkPotion(), interact: () => interact(),
+  potion: () => drinkPotion(), interact: () => interact(), lock: () => toggleLock(),
 };
 addEventListener('keydown', (e) => {
   if (isListening()) return; // the Controls page is waiting for a key
@@ -3928,7 +4058,7 @@ addEventListener('blur', () => { keys.clear(); mouseBlock = false; mouseHeld = f
 
 // Mouse: the left button walks or attacks (Shift + click attacks where you point), the right button blocks while held,
 // the middle button drags the camera round. Touch drags on the open screen turn the camera too.
-let drag: { id: number; x: number; y: number; mouse: boolean } | null = null;
+let drag: { id: number; x: number; y: number; mouse: boolean; ox?: number; oy?: number; t0?: number; mid?: boolean } | null = null;
 let mouseForce = false; // this left press began with Shift: swing in place toward the pointer
 // No browser menu on a right click anywhere in the game (only on text boxes, where copy and paste live).
 addEventListener('contextmenu', (e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); });
@@ -3952,7 +4082,7 @@ canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 1) return;
     e.preventDefault(); // middle button: no auto-scroll, drag the camera instead
   }
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', ox: e.clientX, oy: e.clientY, t0: performance.now(), mid: e.pointerType === 'mouse' && e.button === 1 };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -3969,7 +4099,12 @@ canvas.addEventListener('pointermove', (e) => {
   camPitch = clamp(camPitch + (e.clientY - drag.y) * 0.004 * camSens, 0.12, 1.1);
   drag.x = e.clientX; drag.y = e.clientY;
 });
-const endDrag = (e: PointerEvent) => { if (drag?.id === e.pointerId && (!drag.mouse || !(e.buttons & 4))) drag = null; };
+const endDrag = (e: PointerEvent) => {
+  if (drag?.id !== e.pointerId || (drag.mouse && e.buttons & 4)) return;
+  // a quick middle click without dragging locks on (or lets go)
+  if (drag.mid && Math.hypot(e.clientX - (drag.ox ?? 0), e.clientY - (drag.oy ?? 0)) < 6 && performance.now() - (drag.t0 ?? 0) < 350) toggleLock();
+  drag = null;
+};
 canvas.addEventListener('pointerup', endDrag);
 const mouseRelease = (e: PointerEvent) => {
   if (e.pointerType !== 'mouse') return;
@@ -5091,6 +5226,7 @@ function loop(now: number) {
     if (mode === 'play' || mode === 'dead' || mode === 'victory') {
       updateClickControl();
       updatePlayer(dt);
+      updateLock(dt);
       updateSkills(dt);
       for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i]) updateEnemy(enemies[i], dt);
       updateShots(dt);
@@ -5123,6 +5259,7 @@ function loop(now: number) {
       saveT += dt;
       if (saveT > 8 && mode === 'play') { saveT = 0; save(); }
     }
+    if (mode !== 'play') lockMark.style.display = 'none';
     if (!dungeon) updateNPCs(dt);
     if (mode === 'dialog') updateDialog(realDt);
     updateHUD(realDt);
@@ -5195,6 +5332,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       cine, step: (ms: number) => loop(last + ms), groundY, applyFlags, bossStart, walkTo: (x: number, z: number) => { moveTarget = { x, z }; }, setCam: (yaw: number, pitch?: number, dist?: number) => { camYaw = yaw; if (pitch !== undefined) camPitch = pitch; if (dist !== undefined) camDist = dist; },
       /** game.picture('chunky' | 'crisp' | 'sharp') sets the Picture setting; game.picture() reports the chunky-pixel fit. */
       picture: (p?: Picture) => { if (p) setPicture(p); const b = renderer.getDrawingBufferSize(new THREE.Vector2()); return { picture, on: PIXEL_LOOK, gfx, ...(PIXEL_LOOK ? pictureFit() : {}), pr: renderer.getPixelRatio(), buf: [b.x, b.y], samples: composer?.renderTarget1.samples ?? 0 }; }, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number, quiet = false) => setHeroTier(t, !quiet), tierCanvases,attack, roll, fire, sparks, scene,
+      toggleLock, get lockOn() { return lockOn; }, felledBanner,
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       kit, vfxStats, clearVfx, setHeroClass, classAsset, CLASSES, CLASS_IDS, GRIP_TUNE, MOVE_TIMING, newGame, get heroClass() { return heroClass; }, get reaperBody() { return reaperBody; }, get freeze() { return freeze; }, get shake() { return shake; },

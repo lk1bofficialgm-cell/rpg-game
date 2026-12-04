@@ -1212,3 +1212,27 @@ body:has(#screen.dead:not([hidden]), #screen.victory:not([hidden])) #touch { vis
   .cp-foot .btn.primary { min-width: 0; }
 }
 .card .sub.warn { color: #e0806a; margin-top: 6px; }
+
+/* ---------- Lock on, stance break, great foe felled ---------- */
+.lockmark {
+  position: absolute; left: 0; top: 0; width: 22px; height: 22px; display: none; pointer-events: none; z-index: 3;
+  border: 2px solid var(--ember); box-shadow: 0 0 10px var(--ember), inset 0 0 6px rgba(255, 154, 60, 0.6);
+}
+.lockmark::after { content: ''; position: absolute; inset: 7px; background: #fff3d6; box-shadow: 0 0 8px #ffd27a; }
+.ebar.broken { border-color: #ffd27a; box-shadow: 0 0 10px #ffd27a; }
+.ebar.broken i { background: #ffd27a; }
+.felled {
+  position: fixed; left: 0; right: 0; top: 38%; z-index: 60; pointer-events: none; text-align: center;
+  padding: 26px 0 22px; background: linear-gradient(90deg, transparent, rgba(8, 6, 4, 0.78) 22%, rgba(8, 6, 4, 0.78) 78%, transparent);
+  animation: felled 6.2s ease forwards;
+}
+.felled b {
+  display: block; font-family: var(--font-px); font-weight: 700; font-size: clamp(44px, 8vw, 112px); line-height: 1; letter-spacing: 6px;
+  text-transform: uppercase; color: #f3c56a; text-shadow: 0 0 24px rgba(255, 190, 90, 0.55), 0 2px 0 #3a2208;
+}
+.felled span { display: block; margin-top: 10px; font-size: 17px; letter-spacing: 3px; color: var(--bone-2); text-transform: uppercase; }
+@keyframes felled {
+  0% { opacity: 0; transform: scale(1.06); } 12% { opacity: 1; transform: scale(1); }
+  80% { opacity: 1; } 100% { opacity: 0; transform: scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) { .felled { animation-duration: 0.01s; animation-delay: 5s; } }

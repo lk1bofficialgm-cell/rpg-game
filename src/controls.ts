@@ -5,7 +5,7 @@
 
 export type Action =
   | 'up' | 'down' | 'left' | 'right' | 'sprint'
-  | 'attack' | 'block' | 'dodge'
+  | 'attack' | 'block' | 'dodge' | 'lock'
   | 'skill1' | 'skill2' | 'skill3' | 'skill4'
   | 'potion' | 'interact' | 'bag' | 'map' | 'journal'
   | 'camLeft' | 'camRight';
@@ -21,6 +21,7 @@ export const ACTION_DEFS: ActionDef[] = [
   { id: 'attack', name: 'Attack', group: 'Fight', mouse: 'l' },
   { id: 'block', name: 'Block', group: 'Fight', hold: true, mouse: 'r' },
   { id: 'dodge', name: 'Dodge', group: 'Fight' },
+  { id: 'lock', name: 'Lock on to a foe', group: 'Fight' },
   { id: 'skill1', name: 'Skill 1', group: 'Skills' },
   { id: 'skill2', name: 'Skill 2', group: 'Skills' },
   { id: 'skill3', name: 'Skill 3', group: 'Skills' },
@@ -40,7 +41,7 @@ export const MAX_KEYS = 3;
 export const DEFAULT_KEYS: Record<Action, string[]> = {
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   sprint: ['ShiftLeft', 'ShiftRight'],
-  attack: ['KeyZ'], block: ['KeyX'], dodge: ['Space', 'KeyC'],
+  attack: ['KeyZ'], block: ['KeyX'], dodge: ['Space', 'KeyC'], lock: ['KeyT'],
   skill1: ['Digit1'], skill2: ['Digit2'], skill3: ['Digit3'], skill4: ['Digit4'],
   potion: ['KeyQ', 'KeyV'], interact: ['KeyE', 'KeyF'], bag: ['KeyB', 'KeyI', 'Tab'], map: ['KeyM'], journal: ['KeyJ'],
   camLeft: ['Comma'], camRight: ['Period'],
