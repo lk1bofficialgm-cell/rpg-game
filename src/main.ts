@@ -17,6 +17,7 @@ import { CLASSES, CLASS_IDS, classFromQuery, classOfSave, type HeroClass } from 
 import { addGrips, accentTier, GRIP_TUNE } from './grips';
 import { heroMoves, MOVE_TIMING } from './moves';
 import { HeroKit } from './heroskills';
+import { juice } from './juice';
 import { initVfx, updateVfx, clearVfx, vfxHooks, vfxStats, hitSpark, shards as fxShards } from './vfx';
 import { openClassPicker } from './classpick';
 import { actionOf, caps, controlsEditorHTML, controlsListHTML, firstKey, isDown, isListening, keyShort, keysOf, mouseCap, onKeysChanged, wireControlsEditor, cancelListening, type Action, type Names } from './controls';
@@ -458,7 +459,7 @@ const critMult = () => 1.8 + G.critDmg / 100;
 const atkSpeed = () => 1 + G.atkSpeed / 100;
 /** Share of damage your armor stops (War Cry adds some). */
 const armorCut = () => { const a = G.armor + (warCryT > 0 ? 20 : 0) + (buffs.iron > 0 ? 40 : 0); return Math.min(0.7, a / (a + 60 + 4 * P.lvl)); };
-const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1));
+const xpNeed = (l: number) => Math.floor(60 * Math.pow(1.45, l - 1) * Math.min(1, 0.45 + 0.11 * l)); // the first levels come fast
 
 const heroK = new Knight(heroStartAsset, PALETTES.hero, 0.9);
 const hero = heroK.asModel();
@@ -505,13 +506,13 @@ function setSwordGlow() {
 // UI helpers
 // =====================================================================
 const floatLayer = $('floaters');
-const floats: Array<{ el: HTMLElement; x: number; y: number; z: number; t: number }> = [];
+const floats: Array<{ el: HTMLElement; x: number; y: number; z: number; t: number; vx: number }> = [];
 function floatText(text: string, x: number, y: number, z: number, cls: string) {
   const el = document.createElement('div');
   el.className = `float ${cls}`;
   el.textContent = text;
   floatLayer.append(el);
-  floats.push({ el, x: x + rand(-0.3, 0.3), y, z: z + rand(-0.3, 0.3), t: 0 });
+  floats.push({ el, x: x + rand(-0.3, 0.3), y, z: z + rand(-0.3, 0.3), t: 0, vx: rand(-1.4, 1.4) });
 }
 let toastQueue: Array<[string, string]> = [];
 let toastT = 0;
@@ -672,7 +673,8 @@ function damageEnemy(e: Enemy, dmg: number, crit: boolean, kx: number, kz: numbe
   if (e.T.boss && partyBossHere()) { online.bossDmg += Math.max(0, Math.min(dmg, e.hp)); online.bossBase = e.T.hp; }
   e.hp -= dmg;
   e.flash = 0.15;
-  floatText(String(dmg), e.x, e.y + 1.8, e.z, crit ? 'crit' : 'dmg');
+  floatText(crit ? `${dmg}!` : String(dmg), e.x, e.y + 1.8, e.z, crit ? 'crit' : dmg >= atk() * 1.6 ? 'dmg big' : 'dmg');
+  if (!soft) { juice.hit(); achieveCombo(); }
   if (HERO_X && !soft) sfx.hit(matOf(e.T.name, e.mods), crit);
   if (!HERO_X) sparks.burst(e.x, e.y + 0.8, e.z, crit ? '#ffd23f' : '#ffffff', crit ? 18 : 10, 6, 0.08, 0.35);
   else if (!soft) hitSpark(e.x, e.y + Math.min(1.3, 0.5 + e.T.r), e.z, kx, kz, kit.pal, crit);
@@ -801,10 +803,14 @@ function killEnemy(e: Enemy) {
   sparks.burst(e.x, e.y + 0.8, e.z, '#ffe08a', e.T.boss ? 80 : 24, e.T.boss ? 10 : 7, 0.1, 0.7);
   dust.burst(e.x, e.y + 0.5, e.z, '#cccccc', 12, 3, 0.15, 0.8, -2, 1);
   }
-  const gold = Math.round(e.T.gold * (1 + (G.gold + (buffs.fortune > 0 ? 50 : 0)) / 100));
+  const mult = juice.mult();
+  const gold = Math.round(e.T.gold * (1 + (G.gold + (buffs.fortune > 0 ? 50 : 0)) / 100) * mult);
+  const xp = Math.round(e.T.xp * mult);
   P.gold += gold;
-  floatText(`+${e.T.xp} XP`, e.x, e.y + 2.4, e.z, 'xp');
+  floatText(`+${xp} XP`, e.x, e.y + 2.4, e.z, 'xp');
   floatText(`+${gold}g`, e.x + 0.6, e.y + 2.0, e.z, 'gold');
+  spawnBits(e.x, e.y + 1, e.z, e.T.boss ? 40 : Math.max(4, Math.min(16, Math.round(gold / 3))), e.T.boss ? 16 : Math.max(2, Math.min(8, Math.round(xp / 6))));
+  if (juice.kill() >= 3) achieve('streak3', 'Triple Kill', 60);
   if (G.powers.has('grovekeeper')) P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.04);
   // Loot
   const ilvl = itemLevel();
@@ -816,11 +822,84 @@ function killEnemy(e: Enemy) {
   if (Math.random() < 0.05) { P.potions++; floatText('+1 Potion', e.x - 0.6, e.y + 2.0, e.z, 'heal'); }
   sfx.coin();
   kills++;
-  gainXp(e.T.xp);
+  gainXp(xp);
+  achieveKills();
+  if (e.T.boss) achieve('boss', 'Giant Slayer', 1000);
   if (stage === 1) {
     if (kills - killsAtStage >= 6) setStage(2);
     else updateQuestUI();
   }
+}
+
+
+// =====================================================================
+// Coin showers and XP sparks: they burst out of a kill, bounce, then fly into you, each coin a rising chime
+// =====================================================================
+const coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.08, 16).rotateX(Math.PI / 2);
+const coinMat = new THREE.MeshStandardMaterial({ color: '#ffd84a', emissive: '#ffb000', emissiveIntensity: 1.6, metalness: 0.7, roughness: 0.3 });
+const orbGeo = new THREE.IcosahedronGeometry(0.19, 1);
+const orbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#62f4ff').multiplyScalar(2.2), toneMapped: false });
+interface Bit { m: THREE.Mesh; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; coin: boolean; gy: number }
+const bits: Bit[] = [];
+const bitPool: THREE.Mesh[] = [];
+let tinkN = 0, tinkT = 0, tinkGap = 0;
+function spawnBits(x: number, y: number, z: number, coins: number, orbs: number) {
+  for (let i = 0; i < coins + orbs; i++) {
+    const coin = i < coins;
+    const m = bitPool.find((b) => !b.visible && (b.geometry === coinGeo) === coin) ?? (() => { const n = new THREE.Mesh(coin ? coinGeo : orbGeo, coin ? coinMat : orbMat); scene.add(n); bitPool.push(n); return n; })();
+    m.visible = true;
+    const a = Math.random() * Math.PI * 2, sp = rand(2, 5.5);
+    bits.push({ m, x, y, z, vx: Math.cos(a) * sp, vy: rand(5, 9), vz: Math.sin(a) * sp, t: -i * 0.012, coin, gy: groundY(x, z) + 0.12 });
+  }
+}
+function updateBits(dt: number) {
+  tinkT -= dt; tinkGap -= dt;
+  if (tinkT <= 0) tinkN = 0;
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i];
+    b.t += dt;
+    if (b.t < 0) { b.m.visible = false; continue; }
+    b.m.visible = true;
+    if (b.t < 0.55) { // the burst: thrown up and out, bouncing on the ground
+      b.vy -= 22 * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+      if (b.y < b.gy) { b.y = b.gy; b.vy = Math.abs(b.vy) * 0.45; b.vx *= 0.6; b.vz *= 0.6; }
+    } else { // the pull: faster and faster into the hero's chest
+      const tx = P.x - b.x, ty = P.y + 1.1 - b.y, tz = P.z - b.z, d = Math.hypot(tx, ty, tz);
+      const sp = (8 + (b.t - 0.55) * 60) * dt;
+      if (d < 0.45 || d < sp) {
+        b.m.visible = false; bits.splice(i, 1);
+        if (b.coin) {
+          juice.coinIn();
+          if (tinkGap <= 0) { sfx.tink(tinkN++); tinkT = 0.45; tinkGap = 0.035; }
+        }
+        sparks.burst(P.x, P.y + 1.1, P.z, b.coin ? '#ffd23f' : '#62f4ff', 2, 2, 0.06, 0.25);
+        continue;
+      }
+      b.x += (tx / d) * sp; b.y += (ty / d) * sp; b.z += (tz / d) * sp;
+    }
+    b.m.position.set(b.x, b.y, b.z);
+    b.m.rotation.y += dt * 14;
+  }
+}
+
+// ---------- achievements: one-time goals that pay gold ----------
+function achieve(id: string, title: string, gold: number) {
+  if (!juice.achieve(id, title, `+${gold} gold`)) return;
+  P.gold += gold;
+  save();
+}
+function achieveKills() {
+  if (kills >= 1) achieve('blood', 'First Blood', 25);
+  if (kills >= 10) achieve('kills10', 'Monster Hunter', 50);
+  if (kills >= 50) achieve('kills50', 'Slayer', 150);
+  if (kills >= 200) achieve('kills200', 'Legend of the Vale', 500);
+}
+function achieveCombo() {
+  const c = juice.combo();
+  if (c >= 10) achieve('combo10', 'Combo Starter', 40);
+  if (c >= 25) achieve('combo25', 'Combo Master', 120);
+  if (c >= 50) achieve('combo50', 'Combo God', 300);
 }
 
 // =====================================================================
@@ -878,7 +957,10 @@ function dropItem(it: Item, x: number, z: number) {
   label.textContent = it.name;
   floatLayer.append(label);
   drops.push({ it, x, z, y, mesh: g, label, t: 0 });
-  sfx.loot(it.rarity); if (it.rarity >= 2) { sparks.burst(x, y + 1, z, RARITY[it.rarity].color, 24, 4, 0.1, 0.8, -2, 4); }
+  sfx.loot(it.rarity);
+  if (it.rarity === 3) { juice.pop('LEGENDARY DROP!', 'legend', it.name); achieve('legendary', 'LEGENDARY!', 250); }
+  else if (it.rarity === 2) { juice.pop('RARE DROP!', 'rare', it.name); achieve('rare', 'Shiny!', 50); }
+  if (it.rarity >= 2) { sparks.burst(x, y + 1, z, RARITY[it.rarity].color, 24, 4, 0.1, 0.8, -2, 4); }
 }
 function removeDrop(d: Drop) {
   scene.remove(d.mesh);
@@ -944,8 +1026,13 @@ function gainXp(n: number) {
     P.lvl++;
     { const C = CLASSES[heroClass]; P.maxHp += C.hpLvl; P.maxMp += C.mpLvl; P.baseAtk += C.atkLvl; }
     P.hp = P.maxHp; P.mp = P.maxMp;
-    toast(`You've reached|LEVEL ${P.lvl}`, 'level');
-    sfx.level();
+    { const C = CLASSES[heroClass]; juice.levelUp(P.lvl, [`+${C.hpLvl} HP`, `+${C.mpLvl} MP`, `+${C.atkLvl} ATK`, 'FULL HEAL']); }
+    freeze = Math.max(freeze, 0.3);
+    shake = Math.max(shake, 0.35);
+    sparks.burst(P.x, P.y + 0.5, P.z, '#7dff6a', 30, 7, 0.12, 1, -4, 6);
+    sparks.burst(P.x, P.y + 0.5, P.z, '#4fe3ff', 30, 7, 0.12, 1, -4, 6);
+    if (P.lvl === 5) achieve('lvl5', 'Rising Hero', 100);
+    if (P.lvl === 10) achieve('lvl10', 'Veteran', 300);
     sparks.ring(P.x, P.y + 0.3, P.z, '#ffd23f', 40, 6, 0.15, 0.8);
     sparks.burst(P.x, P.y + 1, P.z, '#fff3b0', 30, 4, 0.1, 1, -2, 4);
   }
@@ -3065,8 +3152,8 @@ function showTitle() {
     <div class="lobby">
       <div class="brand"><div class="emblem"><div class="etext">EMBERVALE</div><div class="esub tag">The Stone Warden awakens</div></div></div>
       <nav class="menu-list" id="title-menu">
-        ${s ? `<button id="b-continue" class="primary"><span>Continue</span><small>Level ${sumLvl} · ${sumSecrets} of ${SECRET_TOTAL} secrets found</small></button>` : ''}
-        <button id="b-new" class="${s ? '' : 'primary'}"><span>${s ? 'New game' : 'Start adventure'}</span></button>
+        <button id="b-play" class="playnow"><span>PLAY</span><small>${s ? `Continue · Level ${sumLvl} · ${sumSecrets} of ${SECRET_TOTAL} secrets` : 'Jump straight in. Free starter chest!'}</small></button>
+        <button id="b-new"><span>${s ? 'New game' : 'Choose your hero'}</span></button>
         <button id="b-online"><span>${online.signedIn ? `Online as ${online.name}` : 'Play online'}</span><small>${online.signedIn ? 'Cloud save is on. Press to sign out.' : 'Sign in to save to the cloud and team up'}</small></button>
         <button id="b-how"><span>How to play</span></button>
         <button id="b-sound"><span>Sound: ${isMuted() ? 'off' : 'on'}</span></button>
@@ -3082,7 +3169,7 @@ function showTitle() {
     $('b-yes').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } newGame(); };
     $('b-no').onclick = showTitle;
   };
-  if (s) $('b-continue').onclick = () => startGame(s);
+  $('b-play').onclick = () => { if (s) startGame(s); else quickStart(); };
   $('b-how').onclick = () => { audioStart(); sfx.ui(); showHowTo(); };
   $('b-online').onclick = () => { audioStart(); sfx.ui(); if (online.signedIn) { signOut(); showTitle(); } else showAccountPanel(); };
   $('b-sound').onclick = () => { audioStart(); toggleMute(); showTitle(); };
@@ -3182,8 +3269,53 @@ function startGame(s: Record<string, unknown> | null, cls?: HeroClass) {
     $('hud').hidden = false;
     camPos.set(P.x + Math.sin(camYaw) * 9, P.y + 4, P.z + Math.cos(camYaw) * 9);
     toast('Welcome back, hero');
+    setTimeout(dailyChest, 900);
   } else startIntro();
   save();
+}
+
+/** PLAY on a fresh browser: straight into the Hollow as a Rust Knight, no picker, no fly-in, a chest waiting */
+function quickStart() {
+  startGame(null, 'warrior');
+  endIntro();
+}
+// ---------- Reward chests ----------
+function itemLine(it: Item) { return { text: `<i class="ig">${SLOT_ICON[it.slot]}</i> ${it.name}`, cls: `r${it.rarity}` }; }
+function giveItem(it: Item) { if (bag.length < BAG_MAX) bag.push(it); else dropItem(it, P.x + 1, P.z); }
+/** a new hero's first gift: gold, potions and a rare piece of gear */
+function starterChest() {
+  if (flags.has('starter')) return;
+  flags.add('starter');
+  markDaily();
+  juice.chest('STARTER CHEST', 'A gift for a new hero', () => {
+    P.gold += 150; P.potions += 3;
+    const it = makeItem(itemLevel() + 1, { minRarity: 2, slot: 'weapon' });
+    giveItem(it);
+    save();
+    return [{ text: `${icon('gold', 30)} +150 GOLD`, cls: 'gold' }, { text: `${icon('potion', 30)} +3 POTIONS`, cls: 'heal' }, itemLine(it)];
+  }, () => toast('Open your bag to equip it!|Press Esc', 'quest'));
+}
+const DAILY_KEY = 'embervale-daily';
+const dayStamp = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+function dailyState(): { day: string; streak: number } { try { return JSON.parse(localStorage.getItem(DAILY_KEY) || '{"day":"","streak":0}'); } catch { return { day: '', streak: 0 }; } }
+function markDaily(streak = 1) { try { localStorage.setItem(DAILY_KEY, JSON.stringify({ day: dayStamp(), streak })); } catch { /* ignore */ } }
+/** once a day: a chest that grows with each day in a row (up to 7) */
+function dailyChest() {
+  const st = dailyState(), today = dayStamp();
+  if (st.day === today) return;
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const streak = st.day === dayStamp(y) ? Math.min(7, st.streak + 1) : 1;
+  markDaily(streak);
+  const pips = Array.from({ length: 7 }, (_, i) => `<i class="${i < streak ? 'on' : ''}">${i + 1}</i>`).join('');
+  juice.chest(`DAY ${streak} REWARD`, `<span class="pips">${pips}</span>Come back tomorrow for a bigger one!`, () => {
+    const gold = Math.round(40 * streak * (1 + P.lvl * 0.25));
+    const pots = streak >= 3 ? 2 : 1;
+    P.gold += gold; P.potions += pots;
+    const it = makeItem(itemLevel(), { minRarity: streak >= 5 ? 2 : 1 });
+    giveItem(it);
+    save();
+    return [{ text: `${icon('gold', 30)} +${gold} GOLD`, cls: 'gold' }, { text: `${icon('potion', 30)} +${pots} POTION${pots > 1 ? 'S' : ''}`, cls: 'heal' }, itemLine(it)];
+  });
 }
 
 // ---------- Intro fly-in ----------
@@ -3212,6 +3344,7 @@ function endIntro() {
   $('hud').hidden = false;
   if (introKind === 'reveal') { introKind = 'wake'; if (stage <= 1) toast('Clear the fields of monsters', 'quest'); return; }
   toast('Talk to Elder Maren', 'quest');
+  setTimeout(starterChest, 500);
 }
 
 // ---------- Tutorial ----------
@@ -4283,7 +4416,7 @@ function updateHUD(dt: number) {
     $('hpt').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
     $('mpt').textContent = `${Math.floor(P.mp)} / ${P.maxMp}`;
     $('lvl').textContent = String(P.lvl);
-    $('gold').textContent = String(P.gold);
+    juice.gold(P.gold, $('gold'));
     $('pots').textContent = String(P.potions);
     $('keys').textContent = String(P.keys);
     $('keybox').hidden = P.keys === 0;
@@ -5640,6 +5773,9 @@ function loop(now: number) {
   time += realDt;
   let dt = realDt;
   if (freeze > 0) { freeze -= realDt; dt = realDt * 0.05; }
+  juice.tick(realDt);
+  if (juice.busy()) dt = 0; // a reward chest is open: the world waits
+  updateBits(dt);
 
   world.update(time);
   $('letterbox').hidden = mode !== 'intro';
@@ -5709,10 +5845,12 @@ function loop(now: number) {
   for (let i = floats.length - 1; i >= 0; i--) {
     const f = floats[i];
     f.t += realDt;
-    const [x, y, vis] = project(f.x, f.y + f.t * 1.3, f.z);
-    f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${f.t < 0.1 ? 1.4 - f.t * 4 : 1})`;
+    const [x, y, vis] = project(f.x + f.vx * f.t * 0.6, f.y + f.t * 2.6 - f.t * f.t * 1.6, f.z);
+    // pops in big, wobbles down to size, drifts up and out in an arc
+    const sc = 1 + 1.1 * Math.exp(-f.t * 11) * Math.cos(f.t * 26);
+    f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${sc.toFixed(3)})`;
     f.el.style.opacity = vis ? String(Math.max(0, 1 - Math.max(0, f.t - 0.5) * 2.5)) : '0';
-    if (f.t > 0.9) { f.el.remove(); floats.splice(i, 1); }
+    if (f.t > 0.95) { f.el.remove(); floats.splice(i, 1); }
   }
   skyDome.position.copy(camera.position);
   if (mode === 'play' && !botOn && !cine.manual) autoGfx(realDt);
@@ -5762,7 +5900,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       get mode() { return mode; }, get dungeon() { return dungeon; }, get shards() { return shards; }, set shards(v: number) { shards = v; },
       GATE, boulderPos, FOUNTAIN, loreStones, hurtPlayer, walkable, camPos, get playTime() { return playTime; }, get kills() { return kills; },
       kit, vfxStats, clearVfx, setHeroClass, classAsset, CLASSES, CLASS_IDS, GRIP_TUNE, MOVE_TIMING, newGame, get heroClass() { return heroClass; }, get reaperBody() { return reaperBody; }, get freeze() { return freeze; }, get shake() { return shake; },
-      drops, bag, gear, heroGear, GEAR_TUNE, setSwordGlow, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
+      drops, bag, gear, heroGear, GEAR_TUNE, juice, setSwordGlow, useSkill, enterDepths, depthsEnt, front, heroK, get heroTier() { return heroTier; }, dropItem, makeItem, equip, project, killEnemy, damageEnemy, get G() { return G; }, get depthBest() { return depthBest; },
       openShop, closeShop, buffs, SHOPS, talkTo, atk, renderer, advance, hitSecrets, get secretTotal() { return SECRET_TOTAL; }, secretCount, LORE, saveData, save, interact, spots, drinkPotion, BAG_MAX, TYPES, zones, gainXp, xpNeed, armorCut, sellPrice, itemPrice, navRoute, setDay: (v: number) => { dayT = v; }, storm, get boulderPosV() { return boulderPos; }, get FOUNTAINV() { return FOUNTAIN; }, QUESTS, get attackTarget() { return attackTarget; }, get moveTarget() { return moveTarget; }, get warCryT() { return warCryT; }, get camera() { return camera; },
     },
   });

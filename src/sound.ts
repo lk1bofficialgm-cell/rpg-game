@@ -680,6 +680,48 @@ const SKILLS: Record<Cls, Partial<Record<string, Partial<Record<Phase, Fn>>>>> =
 /** the last sounds asked for (debug hook reads it) */
 const played: string[] = [];
 function note(s: string) { played.push(s); if (played.length > 300) played.shift(); }
+
+// --- dopamine: bright, sweet, rising; the rewards should feel like a slot machine paying out ---
+const PENTA = [0, 2, 4, 7, 9];
+const note12 = (base: number, step: number) => base * Math.pow(2, (PENTA[step % 5] + 12 * Math.floor(step / 5)) / 12);
+/** one coin landing in your purse; n climbs a pentatonic ladder so a shower of coins sings upwards */
+function tink(t: number, n: number) {
+  const f = note12(1046.5, Math.min(14, n));
+  osc(t, 'sine', f, f, 0.22, 0.07, { send: 0.25 });
+  osc(t, 'triangle', f * 2, f * 2, 0.08, 0.03);
+  metal(t, f * 1.5, 3.5, 0.6, 0.12, 0.02);
+}
+/** a combo step: a short square blip, higher every hit */
+function comboBlip(t: number, n: number) {
+  const f = note12(523.25, Math.min(19, n));
+  osc(t, 'square', f, f, 0.06, 0.025); osc(t, 'sine', f * 2, f * 2, 0.1, 0.03);
+}
+/** a hype word (DOUBLE KILL, AWESOME): a rising sweep into a bright major chord */
+function hype(t: number, k: number) {
+  whoosh(t, 0.3, 0.25, 300, 3000, 5000, 1.2, 0.8);
+  const root = 261.63 * Math.pow(2, Math.min(6, k) / 12);
+  [1, 1.26, 1.5, 2].forEach((m, i) => osc(t + 0.12 + i * 0.03, 'sawtooth', root * m, root * m, 0.5, 0.028, { a: 0.01, send: 0.3 }));
+  thump(t + 0.12, 120, 50, 0.25, 0.35);
+}
+/** level up, the loud way: a drum hit and a major arpeggio that keeps climbing, with sparkle on top */
+function fanfare(t: number) {
+  thump(t, 140, 45, 0.4, 0.5);
+  nz(t, 0.5, 0.2, 6000, 9000, { type: 'highpass' });
+  [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => {
+    osc(t + i * 0.07, 'square', f, f, 0.18, 0.035);
+    osc(t + i * 0.07, 'sine', f, f, 0.6, 0.05, { send: 0.4 });
+  });
+  [1046.5, 1318.5, 1568, 2093].forEach((f) => osc(t + 0.45, 'sawtooth', f / 2, f / 2, 1.1, 0.025, { a: 0.02, send: 0.5 }));
+  for (let i = 0; i < 10; i++) metal(t + 0.45 + i * 0.05, rnd(2500, 5000), 3, 0.5, 0.2, 0.015, { send: 0.4 });
+}
+/** a chest: wood creak, a lock pop, then a shimmer that rises while the lid swings */
+function chestPop(t: number) {
+  nz(t, 0.25, 0.12, 300, 900, { q: 3 });
+  thump(t + 0.25, 200, 60, 0.3, 0.4);
+  for (let i = 0; i < 14; i++) osc(t + 0.3 + i * 0.035, 'sine', note12(784, i), note12(784, i), 0.25, 0.035, { send: 0.4 });
+}
+/** a drum roll that builds while something is about to pay out */
+function roll2(t: number, len: number) { for (let i = 0; i < len / 0.05; i++) nz(t + i * 0.05, 0.04, 0.04 + i * 0.004, 900, 600, { type: 'lowpass' }); }
 function fire(fn: (t: number) => void, prio = 1) {
   if (!O) return;
   if (O.live && voices > MAX_VOICES * (prio >= 2 ? 1.3 : 1)) return;
@@ -721,6 +763,12 @@ export const sfx = {
   loot: (rarity = 0) => fire((t) => loot(t, rarity), rarity >= 2 ? 2 : 1),
   pickup: (rarity = 0) => fire((t) => pickup(t, rarity)),
   potion: () => fire(potion, 2),
+  tink: (n: number) => fire((t) => tink(t, n), 2),
+  combo: (n: number) => fire((t) => comboBlip(t, n), 2),
+  hype: (k: number) => fire((t) => hype(t, k), 2),
+  fanfare: () => fire(fanfare, 2),
+  chest: () => fire(chestPop, 2),
+  drumroll: (len: number) => fire((t) => roll2(t, len), 2),
   uiMove: () => fire(uiMove), uiConfirm: () => fire(uiConfirm), uiCancel: () => fire(uiCancel),
   uiEquip: () => fire(uiEquip), uiError: () => fire(uiError), uiTab: () => fire(uiTab),
   /** a class skill's sound at one phase (see SKILLS); unknown combinations stay silent */
