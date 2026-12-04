@@ -15,6 +15,8 @@ export const HOLLOW_RIM_Z = 305;
 /** the tunnel's centre line, from the cavern's north rim up to the light */
 const PATH: Array<[number, number]> = [[0, 306], [2.6, 297], [-1.8, 287], [2.2, 277], [0.4, 268], [0, 262]];
 const HALF = 2.5; // tunnel half width
+/** the tunnel, for the map */
+export const HOLLOW_TUNNEL = { path: PATH, half: HALF };
 export const HOLLOW_EXIT = { x: 0, z: 263 };
 /** where a new hero wakes, and where you appear when you rest at the heart: just south of the shrine, facing it */
 export const HOLLOW_WAKE = { x: 0, z: HOLLOW.z + 4.2, face: Math.PI };

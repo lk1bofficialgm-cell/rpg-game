@@ -36,7 +36,8 @@ import { makeRenderer, envMap, gpuSky, gpuBeam } from './gpu';
 import { Particles, audioStart, isMuted, kitSfx, matOf, musicTick, setMusic, sfx, soundProbe, toggleMute, weatherSfx } from './fx';
 import { createStorm } from './storm';
 import { prop, animProp, updateProps, preloadProps } from './props3d';
-import { HEART, HOLLOW, HOLLOW_RIM_Z, HOLLOW_ENTRY, HOLLOW_EXIT, HOLLOW_WAKE, SMITH, buildHollow, emberShrine, hollowCollide, hollowGround, hollowWalkable, inHollow, type EmberShrine } from './hollow';
+import { paintHollow, paintValley, inkText, type MapSheet } from './mapart';
+import { HEART, HOLLOW, HOLLOW_RIM_Z, HOLLOW_TUNNEL, HOLLOW_ENTRY, HOLLOW_EXIT, HOLLOW_WAKE, SMITH, buildHollow, emberShrine, hollowCollide, hollowGround, hollowWalkable, inHollow, type EmberShrine } from './hollow';
 import { POWERS, RARITY, SLOTS, SLOT_ICON, SLOT_NAMES, STAT_TEXT, isItem, makeItem, salvageValue, score, totals, type Item, type Slot, type Stat, type Totals } from './loot';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -3801,17 +3802,53 @@ function renderMenu() {
   } else if (menuTab === 'map') {
     // Legend pips use the colours drawMap paints with; the same filter as the map is applied to both in CSS.
     const pip = (c: string, t: string, cls = '') => `<span><i class="${cls}" style="background:${c}"></i>${t}</span>`;
-    body.innerHTML = `<div class="mapwrap"><canvas id="bigmap" width="440" height="440"></canvas>
+    const zoomable = !dungeon;
+    body.innerHTML = `<div class="mapwrap"><div class="mapframe"><canvas id="bigmap" width="960" height="960"></canvas>
+        ${zoomable ? '<div class="mapzoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">&minus;</button><button type="button" data-z="me" aria-label="Centre on you">&#9678;</button></div>' : ''}</div>
       <div class="mapside">
-        <div class="maptitle">${dungeon ? dungeon.def.name : 'The Valley of Embervale'}</div>
+        <div class="maptitle">${dungeon ? dungeon.def.name : inHollow(P.x, P.z) ? 'The Hollow' : 'The Valley of Embervale'}</div>
         <div class="label">Marks</div>
         <div class="legend">${dungeon
           ? pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#ffd23f', 'Key') + pip('#9a6a3a', 'Locked door') + pip('#8a4a4a', 'Spikes') + pip('#ff4a3a', 'Monster') + pip('#7fe3ff', 'Way out')
-          : pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#ffe14a', 'People') + pip('#ff4a3a', 'Monster') + pip('#c28a3a', 'Chest') + pip('#111', 'Cave', 'box') + pip('#7fe3ff', 'Rune stone you have read')}</div>
-        <p class="hint">${dungeon ? 'You only see the rooms you have walked through.' : 'The ring marks where your quest goes next.'}</p>
+          : pip('#fff', 'You') + pip('transparent', 'Quest', 'ring') + pip('#e8b923', 'People', 'dot') + pip('#b3261e', 'Monster', 'dot') + pip('#8a5a2a', 'Chest', 'chest') + pip('#120d09', 'Cave', 'cave') + pip('#ffb347', 'Ember shrine', 'gem') + pip('#7fe3ff', 'Rune stone you have read')}</div>
+        <p class="hint">${dungeon ? 'You only see the rooms you have walked through.' : 'Scroll or use + and &minus; to zoom. Drag to look around. The ring marks where your quest goes next.'}</p>
       </div></div>`;
     const c = $('bigmap') as HTMLCanvasElement;
-    drawMap(c.getContext('2d')!, c.width);
+    const cg = c.getContext('2d')!;
+    const redraw = () => drawMap(cg, c.width, true);
+    redraw();
+    if (zoomable) {
+      // zoom about a point on the canvas (in 0..1), keeping that point still
+      const zoomAt = (f: number, fx = 0.5, fy = 0.5) => {
+        const v = mapView(true); if (!v) return;
+        const wx = v.cx + (fx - 0.5) * v.span, wz = v.cz + (fy - 0.5) * v.span;
+        bigView.zoom = Math.max(1, Math.min(5, bigView.zoom * f));
+        const span = v.sh.span / bigView.zoom;
+        bigView.cx = wx - (fx - 0.5) * span; bigView.cz = wz - (fy - 0.5) * span;
+        redraw();
+      };
+      body.querySelectorAll<HTMLButtonElement>('.mapzoom button').forEach((b) => b.onclick = () => {
+        if (b.dataset.z === 'me') { bigView.zoom = Math.max(bigView.zoom, 2.5); bigView.cx = P.x; bigView.cz = P.z; redraw(); return; }
+        if (b.dataset.z === 'in' && bigView.zoom === 1) { bigView.cx = P.x; bigView.cz = P.z; }
+        zoomAt(b.dataset.z === 'in' ? 1.6 : 1 / 1.6, 0.5, 0.5);
+      });
+      c.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const r = c.getBoundingClientRect();
+        zoomAt(e.deltaY < 0 ? 1.25 : 0.8, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+      }, { passive: false });
+      let drag: { x: number; y: number; cx: number; cz: number } | null = null;
+      c.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, cx: bigView.cx, cz: bigView.cz }; c.setPointerCapture(e.pointerId); });
+      c.addEventListener('pointermove', (e) => {
+        if (!drag || bigView.zoom === 1) return;
+        const v = mapView(true); if (!v) return;
+        const k = v.span / c.getBoundingClientRect().width;
+        bigView.cx = drag.cx - (e.clientX - drag.x) * k; bigView.cz = drag.cz - (e.clientY - drag.y) * k;
+        redraw();
+      });
+      c.addEventListener('pointerup', () => { drag = null; });
+      c.addEventListener('dblclick', () => { bigView.zoom = 1; redraw(); });
+    }
   } else {
     body.innerHTML = `
     <div class="cols">
@@ -4324,10 +4361,45 @@ function updateHUD(dt: number) {
   } else arrow.hidden = true;
 }
 
-/** Draws the outdoor map or the current dungeon (only the parts you have seen). */
-function drawMap(g: CanvasRenderingContext2D, S: number) {
+// ---------- The painted maps ----------
+// Painted once, after the fonts load (the place names are baked in); until then the map is just marks on soot.
+let valleySheet: MapSheet | null = null, hollowSheet: MapSheet | null = null;
+function paintMaps() {
+  const big = (t: string, x: number, z: number, size = 30, alpha = 0.72) => ({ text: t, x, z, size, spread: size * 0.3, alpha });
+  valleySheet = paintValley(mobile ? 1280 : 1792, [
+    big('THE ASHEN PEAKS', -66, -64, 24, 0.75), big('THE ASHEN PEAKS', 66, -64, 24, 0.75),
+    big("WARDEN'S PASS", -18, -50, 18, 0.9),
+    big('WESTERN WILDS', -58, -14), big('GOBLIN HILLS', 60, -2),
+    big('SLIME MEADOWS', -46, 37), big('EASTERN FIELDS', 58, 70),
+    big('EMBERVALE', VILLAGE.x, VILLAGE.z - 19, 30, 0.95),
+  ]);
+  hollowSheet = paintHollow(mobile ? 800 : 1100, HOLLOW, HOLLOW_TUNNEL.path, HOLLOW_TUNNEL.half, [
+    { text: 'Ember Shrine', x: HEART.x, z: HEART.z, kind: 'shrine', dx: 10.5, dy: 0 },
+    { text: "Bram's forge", x: SMITH.x, z: SMITH.z, kind: 'forge', dx: -2, dy: 3.9 },
+    { text: 'Up to the valley', x: HOLLOW_EXIT.x, z: HOLLOW_EXIT.z + 3, kind: 'exit', dy: -3.2 },
+  ]);
+}
+document.fonts.ready.then(() => setTimeout(paintMaps, 30)).catch(() => setTimeout(paintMaps, 30));
+
+/** the full map's zoom and centre (zoom 1 shows the whole sheet) */
+const bigView = { zoom: 1, cx: 0, cz: 0 };
+/** what a map canvas shows: the sheet, its centre and how many metres across */
+function mapView(big: boolean) {
+  const sh = inHollow(P.x, P.z) ? hollowSheet : valleySheet;
+  if (!sh) return null;
+  const span = big ? sh.span / bigView.zoom : sh === hollowSheet ? 44 : 76;
+  const half = span / 2, lo = (v: number, o: number) => Math.max(o + half, Math.min(o + sh.span - half, v));
+  const cx = big && bigView.zoom === 1 ? sh.x0 + sh.span / 2 : lo(big ? bigView.cx : P.x, sh.x0);
+  const cz = big && bigView.zoom === 1 ? sh.z0 + sh.span / 2 : lo(big ? bigView.cz : P.z, sh.z0);
+  if (big) { bigView.cx = cx; bigView.cz = cz; }
+  return { sh, cx, cz, span };
+}
+
+/** Draws the outdoor map or the current dungeon (only the parts you have seen). big: the full map screen (names, zoom). */
+function drawMap(g: CanvasRenderingContext2D, S: number, big = false) {
   g.clearRect(0, 0, S, S);
-  const dot = (x: number, y: number, c: string, r = 1.5) => { g.fillStyle = c; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  const u = S / 300; // one "map pixel": marks keep their size on screen whatever the zoom
+  const dot = (x: number, y: number, c: string, r = 1.5) => { g.fillStyle = c; g.fillRect(x - r * u, y - r * u, r * 2 * u, r * 2 * u); };
   let toM: (x: number, z: number) => [number, number];
   if (dungeon) {
     const d = dungeon;
@@ -4350,43 +4422,65 @@ function drawMap(g: CanvasRenderingContext2D, S: number) {
     for (const k of d.keys) if (k.mesh.visible && d.seen.has(`${k.r},${k.c}`)) dot(...toM(...d.toW(k.c, k.r)), '#ffd23f', 3);
     for (const [x, z] of d.exits) dot(...toM(x, z), '#7fe3ff', 3);
     if (d.reward.shard.visible) dot(...toM(d.reward.x, d.reward.z), '#ff8c1a', 3.5);
-    g.fillStyle = '#ff4a3a';
     for (const e of enemies) if (e.state !== 'dead' && d.seen.has(`${d.cell(e.x, e.z)[1]},${d.cell(e.x, e.z)[0]}`)) dot(...toM(e.x, e.z), '#ff4a3a', e.T.boss ? 3.5 : 2);
   } else {
-    g.drawImage(world.minimap, 0, 0, S, S);
-    toM = (x, z) => [(x / SIZE + 0.5) * S, (z / SIZE + 0.5) * S];
-    const k = S / 150;
-    for (const e of enemies) if (e.state !== 'dead') dot(...toM(e.x, e.z), '#ff4a3a', 1.5 * k);
-    for (const n of npcs) dot(...toM(n.x, n.z), '#ffe14a', 1.5 * k);
-    for (const c of chests) if (!c.opened && c.where === 'out') dot(...toM(c.x, c.z), '#c28a3a', 2 * k);
-    for (const e of entrances) {
-      if (e.d.def.secret && !flags.has('secret:boulder')) continue;
-      const [x, y] = toM(e.x, e.z);
-      g.fillStyle = '#111'; g.strokeStyle = '#ddd'; g.lineWidth = 1;
-      g.fillRect(x - 3 * k, y - 3 * k, 6 * k, 6 * k); g.strokeRect(x - 3 * k, y - 3 * k, 6 * k, 6 * k);
+    const v = mapView(big);
+    if (v) {
+      const { sh, cx, cz, span } = v, W = sh.img.width / sh.span;
+      g.fillStyle = sh.paper; g.fillRect(0, 0, S, S);
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      g.drawImage(sh.img, (cx - span / 2 - sh.x0) * W, (cz - span / 2 - sh.z0) * W, span * W, span * W, 0, 0, S, S);
+      toM = (x, z) => [((x - (cx - span / 2)) / span) * S, ((z - (cz - span / 2)) / span) * S];
+    } else {
+      g.fillStyle = '#1a140f'; g.fillRect(0, 0, S, S);
+      toM = (x, z) => [(x / SIZE + 0.5) * S, (z / SIZE + 0.5) * S];
     }
-    for (const l of loreStones) if (flags.has(`secret:lore:${l.i}`)) dot(...toM(l.x, l.z), '#7fe3ff', 2 * k);
-    if (flags.has('secret:fountain')) dot(...toM(FOUNTAIN.x, FOUNTAIN.z), '#ff9ce6', 2.5 * k);
-    if (!flags.has('gate')) { const [x, y] = toM(GATE.x, GATE.z); g.fillStyle = '#ff7a1a'; g.fillRect(x - 5 * k, y - 1, 10 * k, 2 * k); }
-    if (!B.beaten) { const [x, y] = toM(B.x, B.z); g.fillStyle = '#ff8c1a'; g.beginPath(); g.arc(x, y, 3.5 * k, 0, Math.PI * 2); g.fill(); }
+    const ink = '#2a1f16';
+    const ring = (x: number, y: number, fill: string, r: number) => { g.fillStyle = fill; g.strokeStyle = ink; g.lineWidth = 1.2 * u; g.beginPath(); g.arc(x, y, r * u, 0, Math.PI * 2); g.fill(); g.stroke(); };
+    const name = (t: string, x: number, y: number, dy = 11) => { if (big) inkText(g, t.toUpperCase(), x, y + dy * u, 8.5 * u, { spread: 1.2 * u }); };
+    const cave = (x: number, y: number, glow: string) => {
+      g.fillStyle = '#120d09'; g.strokeStyle = glow; g.lineWidth = 1.6 * u;
+      g.beginPath(); g.moveTo(x - 5 * u, y + 3.5 * u); g.lineTo(x - 5 * u, y - 0.5 * u); g.arc(x, y - 0.5 * u, 5 * u, Math.PI, 0); g.lineTo(x + 5 * u, y + 3.5 * u); g.closePath(); g.fill(); g.stroke();
+    };
+    if (!inHollow(P.x, P.z)) {
+      for (const e of entrances) {
+        if (e.d.def.secret && !flags.has('secret:boulder')) continue;
+        const [x, y] = toM(e.x, e.z); cave(x, y, e.d.def.torch); name(e.d.def.name, x, y);
+      }
+      { const [x, y] = toM(hollowMouth.x, hollowMouth.z); cave(x, y, '#ff7a32'); name('The Hollow', x, y, 11); }
+      for (const sh of SHRINES) {
+        if (sh.id === 'hollow') continue;
+        const [x, y] = toM(sh.x, sh.z), lit = kindled(sh);
+        g.fillStyle = lit ? '#ffb347' : '#6d655a'; g.strokeStyle = ink; g.lineWidth = 1.2 * u;
+        g.beginPath(); g.moveTo(x, y - 5 * u); g.lineTo(x + 3.5 * u, y); g.lineTo(x, y + 5 * u); g.lineTo(x - 3.5 * u, y); g.closePath(); g.fill(); g.stroke();
+        if (lit && sh.id !== 'cliff') name(sh.name, x, y);
+      }
+      for (const c of chests) if (!c.opened && c.where === 'out') { const [x, y] = toM(c.x, c.z); g.fillStyle = '#8a5a2a'; g.strokeStyle = '#f0c060'; g.lineWidth = u; g.fillRect(x - 2.6 * u, y - 2 * u, 5.2 * u, 4 * u); g.strokeRect(x - 2.6 * u, y - 2 * u, 5.2 * u, 4 * u); }
+      for (const l of loreStones) if (flags.has(`secret:lore:${l.i}`)) { const [x, y] = toM(l.x, l.z); g.fillStyle = '#7fe3ff'; g.strokeStyle = ink; g.lineWidth = u; g.fillRect(x - 1.6 * u, y - 3 * u, 3.2 * u, 6 * u); g.strokeRect(x - 1.6 * u, y - 3 * u, 3.2 * u, 6 * u); }
+      if (flags.has('secret:fountain')) { const [x, y] = toM(FOUNTAIN.x, FOUNTAIN.z); ring(x, y, '#ff9ce6', 3); name('Fairy fountain', x, y); }
+      if (!flags.has('gate')) { const [x, y] = toM(GATE.x, GATE.z); g.fillStyle = '#ff7a1a'; g.strokeStyle = ink; g.lineWidth = u; g.fillRect(x - 6 * u, y - 1.5 * u, 12 * u, 3 * u); g.strokeRect(x - 6 * u, y - 1.5 * u, 12 * u, 3 * u); name('Warden seal', x, y, -9); }
+      if (!B.beaten) { const [x, y] = toM(B.x, B.z); ring(x, y, '#ff8c1a', 4.5); g.strokeStyle = '#ff8c1a'; g.lineWidth = 1.2 * u; g.beginPath(); g.arc(x, y, 7.5 * u, 0, Math.PI * 2); g.stroke(); }
+      for (const e of enemies) if (e.state !== 'dead') { const [x, y] = toM(e.x, e.z); ring(x, y, e.T.boss ? '#e0401e' : '#b3261e', e.T.boss ? 3.6 : 2.1); }
+    }
+    for (const n of npcs) { const [x, y] = toM(n.x, n.z); ring(x, y, '#e8b923', 2.4); if (big && bigView.zoom > 1.6) name(n.name, x, y, 8); }
   }
   const target = questTarget();
   if (target) {
     const [x, y] = toM(target[0], target[1]);
     g.strokeStyle = '#ffd23f';
-    g.lineWidth = 2;
+    g.lineWidth = 2 * u;
     g.beginPath();
-    g.arc(x, y, (S / 30) + Math.sin(time * 5) * 1.5, 0, Math.PI * 2);
+    g.arc(x, y, 8 * u + Math.sin(time * 5) * 1.5 * u, 0, Math.PI * 2);
     g.stroke();
   }
   const [px, py] = toM(P.x, P.z);
-  const a = S / 150;
+  const a = u * 1.25;
   g.save();
   g.translate(px, py);
   g.rotate(-P.face + Math.PI);
   g.fillStyle = '#ffffff';
   g.strokeStyle = '#000';
-  g.lineWidth = 1;
+  g.lineWidth = 1.2 * u;
   g.beginPath();
   g.moveTo(0, -6 * a); g.lineTo(4 * a, 4 * a); g.lineTo(0, 2 * a); g.lineTo(-4 * a, 4 * a); g.closePath();
   g.fill(); g.stroke();
@@ -5329,7 +5423,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       P, B, enemies, npcs, engine, setStage, startGame, chests, SHRINES, restAtShrine, flaskMax, get lostGold() { return lostGold; }, arenaFog, entrances, dungeons, flags, enterDungeon, exitDungeon,
       spawnAt, aiReady, beastReady, toast, floatText,
       openMenu, closeMenu, renderMenu, showDeath, victory, showHowTo, showTitle, online, setHeroView: (v: 'bag' | 'stats') => { heroView = v; }, pick: (id: string | null) => { selItem = id; },
-      cine, step: (ms: number) => loop(last + ms), groundY, applyFlags, bossStart, walkTo: (x: number, z: number) => { moveTarget = { x, z }; }, setCam: (yaw: number, pitch?: number, dist?: number) => { camYaw = yaw; if (pitch !== undefined) camPitch = pitch; if (dist !== undefined) camDist = dist; },
+      cine, paintMaps, bigView, get mapSheets() { return [valleySheet, hollowSheet]; }, step: (ms: number) => loop(last + ms), groundY, applyFlags, bossStart, walkTo: (x: number, z: number) => { moveTarget = { x, z }; }, setCam: (yaw: number, pitch?: number, dist?: number) => { camYaw = yaw; if (pitch !== undefined) camPitch = pitch; if (dist !== undefined) camDist = dist; },
       /** game.picture('chunky' | 'crisp' | 'sharp') sets the Picture setting; game.picture() reports the chunky-pixel fit. */
       picture: (p?: Picture) => { if (p) setPicture(p); const b = renderer.getDrawingBufferSize(new THREE.Vector2()); return { picture, on: PIXEL_LOOK, gfx, ...(PIXEL_LOOK ? pictureFit() : {}), pr: renderer.getPixelRatio(), buf: [b.x, b.y], samples: composer?.renderTarget1.samples ?? 0 }; }, setGrade: (vig: number, sat: number) => { grade.uniforms.uVig.value = vig; grade.uniforms.uSat.value = sat; }, setBloom: (v: number) => { bloom.strength = v; }, setTier: (t: number, quiet = false) => setHeroTier(t, !quiet), tierCanvases,attack, roll, fire, sparks, scene,
       toggleLock, get lockOn() { return lockOn; }, felledBanner,

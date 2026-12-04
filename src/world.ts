@@ -105,9 +105,13 @@ export function walkable(x: number, z: number) {
 
 // ---------- Colliders ----------
 interface Circle { x: number; z: number; r: number }
-interface Box { x0: number; x1: number; z0: number; z1: number }
+export interface Box { x0: number; x1: number; z0: number; z1: number }
 const circles: Circle[] = [];
 const boxes: Box[] = [];
+/** what the painted map draws: trees (x, z, kind 0 round / 1 pine / 2 dead, size), rocks (x, z, size) and every building or stall footprint */
+export const mapTrees: number[] = [];
+export const mapRocks: number[] = [];
+export const mapBoxes: ReadonlyArray<Box> = boxes;
 const grid = new Map<string, Circle[]>();
 const CELL = 4;
 function addCircle(x: number, z: number, r: number) {
@@ -172,7 +176,6 @@ export interface World {
   /** Grim look: a warm light pool on the ground (a lantern or fire set down outside world.ts). */
   addPool(x: number, z: number, r: number): void;
   setSeeThrough(hero: THREE.Vector3, cam: THREE.Vector3): void;
-  minimap: HTMLCanvasElement;
 }
 
 /** A tiling grain texture for the ground (blotches + speckles), so it never looks like flat plastic. */
@@ -481,6 +484,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
       put(rounds, x + 0.7 * s, y + 1.35 * s, z + 0.3 * s, 0.9 * s, 0.8 * s, 0.9 * s, ry + 1, t2.clone().offsetHSL(0, 0, -0.04));
       put(rounds, x - 0.5 * s, y + 2.25 * s, z - 0.4 * s, 0.85 * s, 0.75 * s, 0.85 * s, ry + 2, t2.clone().offsetHSL(0.02, 0, 0.05));
     }
+    mapTrees.push(x, z, isPine ? 1 : GRIM ? 2 : 0, s);
     if (height(x, z) < 2.9) addCircle(x, z, 0.5 * s);
     shade(x, z, isPine ? 3.4 * s : 2.4 * s, isPine ? 0.34 : 0.2);
   }
@@ -502,6 +506,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
     const rk = rand(); // dark, wet rock in the grim look
     rocks.setColorAt(rocks.count, GRIM ? new THREE.Color().setHSL(0.6, 0.08, 0.07 + rk * 0.07) : new THREE.Color().setHSL(0.08, 0.06, 0.42 + rk * 0.15));
     rocks.count++;
+    mapRocks.push(x, z, s);
     if (h < 2.9 && s > 0.5) addCircle(x, z, s * 0.9);
     if (h < 3) shade(x, z, s * 1.9, 0.28);
   }
@@ -1148,36 +1153,7 @@ export function buildWorld(scene: THREE.Object3D, clearings: Array<[number, numb
   const stars = new THREE.Points(starGeo, starMat);
   scene.add(stars);
 
-  // ---------- Minimap picture ----------
-  const minimap = document.createElement('canvas');
-  minimap.width = minimap.height = 120;
-  const mctx = minimap.getContext('2d')!;
-  const img = mctx.createImageData(120, 120);
-  for (let j = 0; j < 120; j++) for (let i = 0; i < 120; i++) {
-    const x = (i / 120 - 0.5) * SIZE, z = (j / 120 - 0.5) * SIZE;
-    const h = height(x, z);
-    let col: [number, number, number];
-    if (GRIM) {
-      // an old parchment map: ink-dark water, bone paths, dull moss ground
-      if (h < WATER_Y) col = [38, 58, 70];
-      else if (h > 3) col = h > 13 ? [150, 152, 156] : [74, 71, 68];
-      else if (Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r) col = [112, 106, 98];
-      else if (pathDist(x, z) < 2) col = [176, 158, 124];
-      else if (fbm(x * 0.03 + 50, z * 0.03) > 0.55) col = [62, 66, 50];
-      else col = [98, 94, 66];
-    } else if (h < WATER_Y) col = [60, 130, 210];
-    else if (h > 3) col = h > 13 ? [235, 235, 240] : [120, 112, 104];
-    else if (Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r) col = [150, 145, 135];
-    else if (pathDist(x, z) < 2) col = [190, 150, 100];
-    else if (fbm(x * 0.03 + 50, z * 0.03) > 0.55) col = [50, 110, 50];
-    else col = [90, 160, 70];
-    const o = (j * 120 + i) * 4;
-    img.data.set([...col, 255], o);
-  }
-  mctx.putImageData(img, 0, 0);
-
   return {
-    minimap,
     update(t: number) {
       timeU.value = t;
       clouds.children.forEach((cg, i) => {
