@@ -793,6 +793,15 @@ function killEnemy(e: Enemy) {
   if (e.T.boss) { bossBar.hidden = true; shake = 0.8; sfx.roar(); felledBanner(e.T.name); }
   if (lockOn === e && !enemies.some((o) => o !== e && o.state !== 'dead' && Math.hypot(o.x - P.x, o.z - P.z) < 12)) lockOn = null;
   if (e.mini) miniBossDefeated(e.mini);
+  if (e.T.kind === 'warlord' && stage === 10) storyWhenFree(() => story([{
+    name: 'Malgrath, Orc Warlord', lines: [
+      'Hah... hahh... The little lantern-carrier...',
+      'I broke a kingdom with this anchor. I broke the mountain. I would have broken the sky.',
+      'Keep your Heart, then. Its fire will not last. Nothing lasts...',
+    ],
+  }, {
+    name: 'The Anchor', lines: ['The warlord falls. His great anchor sinks into the mud.', 'Carved deep into the iron is one word: SORRAN.'],
+  }], () => setStage(11)), 1800);
   if (HERO_X) { // grim look: it breaks into bone-pale chips and soot, not gold glitter
     kit.onKill(e);
     fxShards(e.x, e.y + 0.8, e.z, '#cfc6b0', e.T.boss ? 40 : 10, e.T.boss ? 10 : 7, 0.11, 0.6, { up: 3 });
@@ -1244,6 +1253,10 @@ function bossStart() {
   bossName.textContent = 'The Stone Warden';
   toast('THE STONE WARDEN', 'boss');
   if (stage < 6) setStage(6);
+  if (!flags.has('wardenWoke')) {
+    flags.add('wardenWoke');
+    openDialog({ name: 'The Stone Warden', lines: ['SMALL... ONE...', 'YOU CARRY... THE SHARDS... OF THE HEART.', 'A HUNDRED YEARS... I HAVE GUARDED IT. NO HAND... WILL TAKE IT.', 'IF YOU WANT IT... TAKE IT... FROM MY STONE.'] });
+  }
 }
 function bossReset() {
   B.state = 'sleep';
@@ -1469,7 +1482,17 @@ function updateBossInner(dt: number) {
         P.gold += 300;
         gainXp(500);
         setStage(7);
-        victory();
+        storyWhenFree(() => story([{
+          name: 'The Stone Warden', lines: [
+            'Enough... You fight like the ones who made me.',
+            'Listen, small one. I did not wake on my own. Something struck my seal. Again and again.',
+            'An orc. Huge. He drags an iron anchor on a chain. He wants the Heart.',
+            'He thinks it will make him a god. It would only burn your valley down.',
+            'Take the Heart from my chest... Keep it from him...',
+          ],
+        }, {
+          name: 'The Ember Heart', lines: ['The Warden crumbles. A warm, beating light rolls out of the stone and into your hands.', 'The Ember Heart. It is yours to carry now.'],
+        }], () => victory(1)), 600);
       }
       break;
   }
@@ -2051,7 +2074,37 @@ addNPC('elder', 'Elder Maren', elder, HOLLOW.x - 3.6, HOLLOW.z + 5.4, Math.atan2
   };
   if (stage <= 4) return { name: E, lines: [`Ember Shards found: ${shards} of 2.`, 'The Mossy Crypt is west, past the slime fields. The Ember Mines are east, beyond the goblin camps.', 'Dungeons hide many secrets. If a wall looks cracked... hit it.'] };
   if (stage < 7) return { name: E, lines: ['The shards will open the Seal. The Warden waits beyond it.', 'When it slams the ground, leave the red circle! When it glows, roll!'] };
-  return { name: E, lines: ['The Warden sleeps once more. The whole valley sings your name, hero!', `They say there are still secrets out there. You have found ${secretCount()} of ${SECRET_TOTAL}.`] };
+  if (stage === 7) return {
+    name: E, lines: [
+      'The Warden spoke to you? In all my years, it never said a single word.',
+      'An orc who drags an anchor... I know that tale. Malgrath. Sailors call him the Anchor Lord.',
+      'He sank a whole kingdom across the sea, then dragged its ships ashore to build his war camps.',
+      'Kaito came here from across that same sea. Go to the village and ask him what he knows.',
+      'And keep the Heart close. Its light is warm in your hands. In his, it would burn everything.',
+    ], onEnd: () => setStage(8),
+  };
+  if (stage < 12) return { name: E, lines: ['Malgrath is out there, and he wants the Heart.', stage < 10 ? 'Kaito and Mira may know where he hides.' : 'His war camp is in the far west, past the woods. Be careful, hero.'] };
+  if (stage === 12) return {
+    name: E, lines: [
+      'You came back. And you still have the Heart. I can see its glow through your fingers.',
+      'Kaito told me everything. The Anchor Lord is gone. You have done more than any of us dared to hope.',
+      'Now set the Heart in the Ember Shrine. Let it burn where the whole valley can share it.',
+    ], onEnd: () => story([{
+      name: 'The Ember Heart', lines: [
+        'You set the Heart into the Ember Shrine. It beats once, like a drum.',
+        'Light runs down into every root of the Hollow, and up into every lantern in the valley.',
+        'For the first time in a hundred years, all of Embervale is lit from one flame.',
+      ],
+    }], () => {
+      sparks.burst(P.x, P.y + 1.5, P.z, '#ffd23f', 120, 9, 0.14, 1.6);
+      sfx.level();
+      P.gold += 500;
+      gainXp(800);
+      setStage(13);
+      victory(2);
+    }),
+  };
+  return { name: E, lines: ['Every lantern in the valley burns from the Heart now. Look how bright the Hollow is!', `They say there are still secrets out there. You have found ${secretCount()} of ${SECRET_TOTAL}.`] };
 });
 addNPC('healer', 'Healer Lysa', knightModel('healer', 0.88, 'healer'), 9.5, 70.5, Math.PI, () => ({
   name: 'Healer Lysa', lines: ['Hold still... let the light mend you.', 'Your HP and MP are fully restored!'],
@@ -2082,6 +2135,31 @@ const kaito = animeVillager('Kaito', {
 }, 1.25, (c) => backSword(c, 0xff3a4a));
 addNPC('kaito', 'Kaito the Wanderer', kaito, -4.2, 89, Math.PI, () => {
   const K = 'Kaito the Wanderer';
+  if (stage === 8) return {
+    name: K, lines: [
+      'Malgrath.',
+      'So he is here. I knew this day would come. That anchor he drags... it came off my father\'s ship.',
+      'I grew up in a harbor town called Sorran. One night his orcs came out of the fog. By morning, nothing was left.',
+      'For six years I have followed his trail across the sea. I lost it in these hills.',
+      'If he wants the Heart, he is close. Mira reads the stars. She can find what hides. Ask her.',
+    ], onEnd: () => setStage(9),
+  };
+  if (stage === 11) return {
+    name: K, lines: [
+      'You are back. Is he... is he really gone?',
+      'Six years. I thought I would feel something huge. I just feel tired. And light, somehow.',
+      'There was a name carved on the anchor? Sorran. My father carved that. I will take it home, back to the sea.',
+      'Here. This was my father\'s blade. He said it was meant for whoever ended Malgrath. That is you.',
+      'Now take the Heart to Elder Maren. It belongs in the Hollow, where it can light every lantern again.',
+    ], onEnd: () => {
+      const it = makeItem(itemLevel() + 2, { slot: 'weapon', minRarity: 3 });
+      it.rarity = 3;
+      if (bag.length < BAG_MAX) { bag.push(it); toast(`Kaito gave you ${it.name}! Equip it in the menu.`); }
+      else dropItem(it, P.x + 1, P.z);
+      sfx.level();
+      setStage(12);
+    },
+  };
   if (!flags.has('kaitoGift')) return {
     name: K, lines: [
       'You carry yourself like a fighter. Good.',
@@ -2105,7 +2183,15 @@ npcById('kaito').shop = 'kaito';
 addNPC('mira', 'Mira the Star Mage', animeVillager('Mira', {
   hair: 'long', outfit: 'jacket', extra: 'none', accent: 0x6fd3ff, hairColor: 0x2b2f7a,
   colors: { top: 0xeef2ff, cloth: 0x2b2f5a, cloth2: 0x3a4080 },
-}, 1.2), 11, 77.5, Math.PI * 1.2, () => null);
+}, 1.2), 11, 77.5, Math.PI * 1.2, () => stage === 9 ? {
+  name: 'Mira the Star Mage', lines: [
+    'You carry the Heart. I can feel it from here, like sun on my face.',
+    'Let me look... The stars over the valley are wrong tonight. One is red, and it hangs over the far west.',
+    'There. Past the western woods, near the marsh. Smoke, banners and iron. His war camp.',
+    'He is the strongest thing in this valley now. Get stronger first, and take these. You will need them.',
+    'You received 3 potions!',
+  ], onEnd: () => { P.potions += 3; sfx.coin(); setStage(10); },
+} : null);
 npcById('mira').shop = 'mira';
 addNPC('juno', 'Juno', animeVillager('Juno', {
   hair: 'buns', outfit: 'vest', extra: 'scarf', accent: 0xffb020, hairColor: 0xc9a27a,
@@ -2663,6 +2749,18 @@ function takeReward(d: Dungeon) {
   if (d.def.reward === 'shard') {
     shards++;
     toast(`Ember Shard  ${shards} / 2`, 'big');
+    const vision = shards === 1 ? [
+      'The shard is warm. When you touch it, the world goes white...',
+      'You see villagers, long ago, carrying a burning heart up the mountain.',
+      'A giant of stone kneels in front of them. They set the heart in its chest, and its eyes open.',
+      'The vision fades. In your hand is one piece of that heart.',
+    ] : [
+      'The second shard pulls you into a darker vision...',
+      'Fog over the sea. Black ships. A huge orc drags an iron anchor out of the waves.',
+      'He looks up, straight at you, and smiles. "I can smell it," he says. "The Heart."',
+      'The vision breaks. Your hands are shaking.',
+    ];
+    storyWhenFree(() => openDialog({ name: 'A vision', lines: vision }), 1400);
     if (stage === 4 && shards >= 2) setStage(5); else updateQuestUI();
   } else {
     if (P.sword < 3) { P.sword = 3; setSwordGlow(); }
@@ -2749,7 +2847,10 @@ function applyFlags() {
 // Quests
 const QUEST_TITLES = [
   'Meet Elder Maren', 'Clear the fields of monsters', 'Report back to the Elder', "Forge a better sword",
-  'Recover the two Ember Shards', 'Open the Warden Seal', 'Defeat the Stone Warden', 'Save the valley',
+  'Recover the two Ember Shards', 'Open the Warden Seal', 'Defeat the Stone Warden',
+  // Chapter 2: the Anchor Lord
+  'Tell the Elder what the Warden said', 'Ask Kaito about the warlord', 'Ask Mira to read the stars',
+  'Defeat Malgrath, Orc Warlord', 'Bring Kaito the news', 'Relight the Ember Heart', 'Peace in Embervale',
 ];
 const entranceOf = (id: string) => entrances.find((e) => e.d.def.id === id)!;
 const QUESTS: Array<{ text: () => string; target: () => [number, number] | null }> = [
@@ -2767,7 +2868,13 @@ const QUESTS: Array<{ text: () => string; target: () => [number, number] | null 
   },
   { text: () => 'Open the Warden Seal on the mountain pass', target: () => [GATE.x, GATE.z + 3] },
   { text: () => 'Defeat the Stone Warden!', target: () => [ARENA.x, ARENA.z] },
-  { text: () => `The valley is safe! Secrets found: ${secretCount()}/${SECRET_TOTAL}`, target: () => null },
+  { text: () => 'Tell Elder Maren what the Warden said', target: () => [npcById('elder').x, npcById('elder').z] },
+  { text: () => 'Ask Kaito what he knows about the orc with the anchor', target: () => [npcById('kaito').x, npcById('kaito').z] },
+  { text: () => 'Ask Mira to find the war camp in the stars', target: () => [npcById('mira').x, npcById('mira').z] },
+  { text: () => 'Defeat Malgrath, Orc Warlord, at his war camp in the far west', target: () => [MALGRATH_CAMP.x, MALGRATH_CAMP.z] },
+  { text: () => 'Bring Kaito the news', target: () => [npcById('kaito').x, npcById('kaito').z] },
+  { text: () => 'Bring the Ember Heart to Elder Maren in the Hollow', target: () => [npcById('elder').x, npcById('elder').z] },
+  { text: () => `Embervale is lit again! Secrets found: ${secretCount()}/${SECRET_TOTAL}`, target: () => null },
 ];
 function questTarget(): [number, number] | null {
   if (dungeon) {
@@ -2796,7 +2903,8 @@ function updateQuestUI() {
   $('qtext').textContent = depth
     ? (flags.has(`boss:${dungeon!.def.id}`) ? `Floor ${depth}: step into the portal to go deeper` : `Floor ${depth}: defeat the floor guardian`)
     : QUESTS[stage].text();
-  for (const n of npcs) n.mark.visible = (n.id === 'elder' && (stage === 0 || stage === 2)) || (n.id === 'smith' && stage === 3);
+  const wants: Record<number, string> = { 0: 'elder', 2: 'elder', 3: 'smith', 7: 'elder', 8: 'kaito', 9: 'mira', 11: 'kaito', 12: 'elder' };
+  for (const n of npcs) n.mark.visible = wants[stage] === n.id;
 }
 
 // Dialog
@@ -2867,7 +2975,7 @@ function spots(): Spot[] {
   const h = here();
   for (const c of chests) if (!c.opened && c.where === h) out.push({ x: c.x, z: c.z, label: 'Open chest', act: () => openChest(c) });
   if (!dungeon) {
-    for (const n of npcs) out.push({ x: n.x, z: n.z, label: n.shop && (n.id !== 'kaito' || flags.has('kaitoGift')) ? `Shop at ${SHOPS[n.shop].name}` : `Talk to ${n.name}`, act: () => talkTo(n) });
+    for (const n of npcs) out.push({ x: n.x, z: n.z, label: n.shop && !n.mark.visible && (n.id !== 'kaito' || flags.has('kaitoGift')) ? `Shop at ${SHOPS[n.shop].name}` : `Talk to ${n.name}`, act: () => talkTo(n) });
     for (const e of entrances) {
       if (e.d.def.secret && !flags.has('secret:boulder')) continue;
       const [x, z] = front(e, 2.4);
@@ -3931,16 +4039,29 @@ function showDeath() {
     save();
   };
 }
-function victory() {
+// Story scenes: several talks in a row, then something happens
+function story(parts: Dialog[], done?: () => void) {
+  const [first, ...rest] = parts;
+  openDialog({ ...first, onEnd: () => { first.onEnd?.(); if (rest.length) story(rest, done); else done?.(); } });
+}
+/** wait until the hero is free (not in a menu, a talk or dead), then play a story moment */
+function storyWhenFree(fn: () => void, delay = 400) {
+  const go = () => { if (mode === 'play' && P.state !== 'dead') fn(); else setTimeout(go, 400); };
+  setTimeout(go, delay);
+}
+function victory(chapter = 1) {
   mode = 'victory';
   const mins = Math.floor(playTime / 60);
+  const text = chapter === 1
+    ? { kick: 'Chapter 1 complete', h: 'The Warden sleeps', sub: 'You earned 300 gold and 500 XP. But the Warden was never the real danger. Someone is coming for the Ember Heart. Talk to Elder Maren.', btn: 'Start Chapter 2' }
+    : { kick: 'Chapter 2 complete', h: 'Embervale is lit again', sub: 'Malgrath is gone, Kaito is going home, and the Ember Heart burns in the Hollow. You earned 500 gold and 800 XP.', btn: 'Keep exploring' };
   setTimeout(() => {
     screen.hidden = false;
     screen.className = 'victory';
-    screen.innerHTML = `<div class="card"><div class="kicker tag">Victory</div><h1>The valley is saved</h1>
-      <div class="sub">The Stone Warden sleeps again. You earned 300 gold and 500 XP.</div>
+    screen.innerHTML = `<div class="card"><div class="kicker tag">${text.kick}</div><h1>${text.h}</h1>
+      <div class="sub">${text.sub}</div>
       <div class="stats"><div><b>${P.lvl}</b>Level</div><div><b>${kills}</b>Monsters slain</div><div><b>${mins}m</b>Time played</div><div><b>${chests.filter((c) => c.opened).length}<small>of ${chests.length}</small></b>Chests opened</div></div>
-      <div class="btns"><button id="b-keep" class="primary">Keep exploring</button></div>
+      <div class="btns"><button id="b-keep" class="primary">${text.btn}</button></div>
       <div class="note">${SECRET_TOTAL - secretCount() > 0 ? `The Endless Depths and ${SECRET_TOTAL - secretCount()} hidden secrets are still out there.` : 'The Endless Depths go down forever. See how far you get.'}</div></div>`;
     $('b-keep').onclick = () => { screen.hidden = true; mode = 'play'; save(); };
   }, 1200);
