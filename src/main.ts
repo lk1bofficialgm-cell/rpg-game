@@ -5107,6 +5107,7 @@ function updateStorm(dt: number) {
 }
 
 const camPos = new THREE.Vector3(0, 30, 120);
+let talkCam = 0;
 function updateCamera(dt: number) {
   if (cine.cam) {
     // film mode (?debug only): the camera is placed from outside, frame by frame
@@ -5179,11 +5180,15 @@ function updateCamera(dt: number) {
   const fast = Math.hypot(pvx, pvz) < 30; // ignore teleports
   camLead.x += ((fast ? pvx : 0) * 0.22 - camLead.x) * Math.min(1, dt * 2.5);
   camLead.z += ((fast ? pvz : 0) * 0.22 - camLead.z) * Math.min(1, dt * 2.5);
-  const tx = P.x + camLead.x, ty = P.y + 1.3, tz = P.z + camLead.z;
+  // In a talk the camera leans in and frames the hero and whoever is speaking
+  talkCam += ((mode === 'dialog' && talkingTo && !dungeon ? 1 : 0) - talkCam) * Math.min(1, dt * 3);
+  const midX = talkingTo ? (talkingTo.x - P.x) * 0.5 : 0, midZ = talkingTo ? (talkingTo.z - P.z) * 0.5 : 0;
+  const tx = P.x + camLead.x + midX * talkCam, ty = P.y + 1.3 + 0.3 * talkCam, tz = P.z + camLead.z + midZ * talkCam;
+  const tDist = dist * (1 - 0.42 * talkCam), tPitch = pitch - 0.22 * talkCam * (hol ? 0.5 : 1);
   const want = new THREE.Vector3(
-    tx + Math.sin(camYaw) * Math.cos(pitch) * dist,
-    ty + Math.sin(pitch) * dist,
-    tz + Math.cos(camYaw) * Math.cos(pitch) * dist,
+    tx + Math.sin(camYaw) * Math.cos(tPitch) * tDist,
+    ty + Math.sin(tPitch) * tDist,
+    tz + Math.cos(camYaw) * Math.cos(tPitch) * tDist,
   );
   if (hol && P.z > HOLLOW_RIM_Z) {
     // keep the camera inside the cavern walls
@@ -5801,6 +5806,7 @@ function loop(now: number) {
       // Respawn monsters
       if (!dungeon) for (const z of zones) {
         const count = enemies.filter((e) => e.zone === z && e.state !== 'dead').length;
+        if (z.types[0] === 'malgrath' && stage >= 11) continue; // the story ended him for good
         if (count < z.max) { z.timer += dt; if (z.timer > (z.respawn ?? 9)) { z.timer = 0; spawn(z); } }
       }
       saveT += dt;
